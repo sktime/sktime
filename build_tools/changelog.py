@@ -215,6 +215,8 @@ def render_changelog(prs, assigned, label_to_subsection=None, module_order=None)
     """
     from dateutil import parser
 
+import utils.transport
+import utils.session
     SECTION_ORDER = ["Enhancements", "Documentation", "Maintenance", "Fixes", "Other"]
     for title in SECTION_ORDER:
         if title not in assigned:
