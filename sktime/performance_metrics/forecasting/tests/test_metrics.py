@@ -866,7 +866,8 @@ def test_mase_sample_weight():
     # Values chosen so naive training error = mean(|3-1|, |5-3|, |7-5|) = 2.0.
     # Absolute errors: |5-5| = 0.0, |6-7| = 1.0.
     # Non-uniform weights [1.0, 3.0] verify per-index mapping.
-    # Correct weighted values: [0.0 * 1.0 / 2.0, 1.0 * 3.0 / 2.0] = [0.0, 1.5].
+    # Weights are normalized to mean 1: [0.5, 1.5].
+    # Correct weighted values: [0.0 * 0.5 / 2.0, 1.0 * 1.5 / 2.0] = [0.0, 0.75].
     y_train = pd.DataFrame({"y": [1.0, 3.0, 5.0, 7.0]})
     y_true = pd.DataFrame({"y": [5.0, 6.0]})
     y_pred = pd.DataFrame({"y": [5.0, 7.0]})
@@ -876,9 +877,22 @@ def test_mase_sample_weight():
     by_index = mase.evaluate_by_index(
         y_true, y_pred, y_train=y_train, sample_weight=sample_weight
     )
-    assert np.allclose(by_index.to_numpy().ravel(), [0.0, 1.5])
+    assert np.allclose(by_index.to_numpy().ravel(), [0.0, 0.75])
 
     # Aggregate check: evaluate averages by_index over time points:
-    # (0.0 + 1.5) / 2 = 0.75
+    # (0.0 + 0.75) / 2 = 0.375
     loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
-    assert np.isclose(loss, 0.75)
+    assert np.isclose(loss, 0.375)
+
+
+def test_sample_weight_is_weighted_average():
+    """sample_weight should give a weighted average, not sum(w * err) / n."""
+    from sktime.performance_metrics.forecasting import MeanAbsoluteError
+
+    y_true = np.array([1.0, 2.0, 3.0, 4.0])
+    y_pred = np.array([2.0, 2.0, 3.0, 8.0])
+    w = np.array([1.0, 1.0, 1.0, 5.0])
+
+    res = MeanAbsoluteError()(y_true, y_pred, sample_weight=w)
+
+    assert np.isclose(res, np.average(np.abs(y_true - y_pred), weights=w))
