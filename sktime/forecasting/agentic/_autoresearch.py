@@ -511,7 +511,7 @@ class AutoResearchForecaster(BaseForecaster):
 
     Examples
     --------
-    >>> from sktime_autoresearch import AutoResearchForecaster
+    >>> from sktime.forecasting.agentic import AutoResearchForecaster
     >>> from sktime.datasets import load_airline
     >>> from sktime.split import SingleWindowSplitter
     >>> y = load_airline()
@@ -529,7 +529,7 @@ class AutoResearchForecaster(BaseForecaster):
         # packaging info
         # --------------
         "authors": ["benheid"],
-        "python_dependencies": ["litellm"],
+        "python_dependencies": ["litellm!=1.106.0"],
         # estimator type
         # --------------
         "category": ["agentic"],
@@ -833,6 +833,11 @@ class AutoResearchForecaster(BaseForecaster):
     def _predict(self, fh, X=None):
         """Predict using the best blueprint forecaster."""
         return self.best_forecaster_.predict(fh=fh, X=X)
+
+    def _update(self, y, X=None, update_params=True):
+        """Update the best blueprint forecaster with new data."""
+        self.best_forecaster_.update(y=y, X=X, update_params=update_params)
+        return self
 
     def summary(self):
         """Return a summary DataFrame of all evaluated blueprints.
