@@ -65,7 +65,12 @@ from sktime.datatypes import (
     update_data,
 )
 from sktime.datatypes._dtypekind import DtypeKind
-from sktime.forecasting.base._fh import ForecastingHorizon
+from sktime.forecasting.base._fh import (
+    ForecastingHorizon,
+    _filter_df_by_instances,
+    _resolve_instances,
+    _typed_key,
+)
 from sktime.utils.datetime import _shift
 from sktime.utils.validation.forecasting import check_alpha, check_cv, check_fh, check_X
 from sktime.utils.validation.series import check_equal_time_index
@@ -155,6 +160,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # forecasting horizon
         self._fh = None
         self._cutoff = None  # reference point for relative fh
+        self._fitted_instance_index = None
 
         self._converter_store_y = dict()  # storage dictionary for in/output conversion
 
@@ -182,6 +188,198 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         * any soft dependency imports in the constructor
         """
         pass
+
+    def _strip_fh_instances(self, fh):
+        """Return ``fh`` with ``instances=None`` when present."""
+        if fh is not None and fh.instances is not None:
+            return fh._new(instances=None)
+        return fh
+
+    def _set_fitted_instance_index(self, y_inner, y_schema):
+        """Store unique fitted Panel/Hierarchical instance keys for fh validation."""
+        if y_schema is not None:
+            if y_schema.is_scitype == "Series":
+                inst_idx = None
+            elif y_schema.iterate_as == "Series":
+                inst_idx = y_schema.iter_indices[0]
+            else:
+                inst_idx = y_inner.index.droplevel(-1).unique()
+        else:
+            y_scitype = self._y_metadata.get("scitype")
+            if y_scitype in ("Panel", "Hierarchical"):
+                if isinstance(getattr(y_inner, "index", None), pd.MultiIndex):
+                    inst_idx = y_inner.index.droplevel(-1).unique()
+                else:
+                    y_mi = convert_to(
+                        y_inner,
+                        to_type=["pd-multiindex", "pd_multiindex_hier"],
+                        as_scitype=y_scitype,
+                    )
+                    inst_idx = y_mi.index.droplevel(-1).unique()
+            else:
+                inst_idx = None
+        self._fitted_instance_index = inst_idx
+
+    def _resolve_fh_instances(self, fh):
+        """Resolve ``fh.instances`` against fitted Panel/Hierarchical instances."""
+        if fh is None or fh.instances is None:
+            return None
+        return _resolve_instances(self._fitted_instance_index, fh.instances)
+
+    def _validate_global_X_for_instances(self, X_inner, matched_instances):
+        """Validate exogenous ``X`` for non-vectorized global subset prediction."""
+        if (
+            matched_instances is None
+            or X_inner is None
+            or not isinstance(getattr(X_inner, "index", None), pd.MultiIndex)
+        ):
+            return X_inner
+
+        x_inst_idx = X_inner.index.droplevel(-1).unique()
+        x_keys = {_typed_key(key) for key in x_inst_idx}
+
+        missing_requested = [
+            key for key in matched_instances if _typed_key(key) not in x_keys
+        ]
+        if missing_requested:
+            raise ValueError(
+                f"Requested instance(s) {missing_requested!r} not found in "
+                "exogenous `X`."
+            )
+
+        if (
+            self.get_tag("capability:exogenous", False)
+            and self._fitted_instance_index is not None
+        ):
+            missing_fitted = [
+                key
+                for key in self._fitted_instance_index
+                if _typed_key(key) not in x_keys
+            ]
+            if missing_fitted:
+                raise ValueError(
+                    "Non-vectorized global forecasters with exogenous `X` require "
+                    "all fitted instances in `X` during prediction (whereas "
+                    "vectorized local forecasters accept subset `X`). Missing fitted "
+                    f"instance(s) from `X`: {missing_fitted!r}."
+                )
+
+        return X_inner
+
+    def _filter_output_by_instances(self, y_pred, matched_instances):
+        """Filter a global Panel/Hierarchical forecast to ``matched_instances``."""
+        if matched_instances is None:
+            return y_pred
+        if isinstance(getattr(y_pred, "index", None), pd.MultiIndex):
+            return _filter_df_by_instances(y_pred, matched_instances)
+        y_scitype = self._y_metadata.get("scitype")
+        y_pred_mi = convert_to(
+            y_pred,
+            to_type=["pd-multiindex", "pd_multiindex_hier"],
+            as_scitype=y_scitype,
+        )
+        return _filter_df_by_instances(y_pred_mi, matched_instances)
+
+    def _filter_dist_by_instances(self, pred_dist, matched_instances):
+        """Filter a global predictive distribution to ``matched_instances``."""
+        if (
+            matched_instances is None
+            or not hasattr(pred_dist, "index")
+            or not isinstance(pred_dist.index, pd.MultiIndex)
+        ):
+            return pred_dist
+        if pred_dist.index.nlevels - 1 <= 0:
+            return pred_dist
+        groups = {}
+        for pos, key in enumerate(pred_dist.index.droplevel(-1)):
+            groups.setdefault(_typed_key(key), []).append(pos)
+        missing = [key for key in matched_instances if _typed_key(key) not in groups]
+        if missing:
+            raise ValueError(
+                f"Requested instance(s) {missing!r} not found in "
+                "prediction distribution."
+            )
+        row_iloc = [pos for key in matched_instances for pos in groups[_typed_key(key)]]
+        if row_iloc == list(range(len(pred_dist.index))):
+            return pred_dist
+        return pred_dist.iloc[row_iloc]
+
+    def _prepare_vectorized_predict_subset(self, X, fh, matched_instances):
+        """Subset vectorized schema, forecasters, ``X``, and ``fh``."""
+        if matched_instances is None:
+            return self._y_schema, self.forecasters_, X, fh, False
+
+        iter_row_ix = self._y_schema.iter_indices[0]
+        if iter_row_ix is None:
+            _resolve_instances(None, matched_instances)
+
+        if self._y_schema.iterate_as == "Series":
+            target_row_ix = matched_instances
+            needs_post_filter = False
+        else:
+            n_outer = iter_row_ix.nlevels
+            outer_keys = []
+            seen_outer = set()
+            for key in matched_instances:
+                outer_key = key[0] if n_outer == 1 else key[:n_outer]
+                tkey = _typed_key(outer_key)
+                if tkey not in seen_outer:
+                    seen_outer.add(tkey)
+                    outer_keys.append(outer_key)
+            if n_outer == 1:
+                target_row_ix = pd.Index(outer_keys, name=iter_row_ix.name)
+            else:
+                target_row_ix = pd.MultiIndex.from_tuples(
+                    outer_keys, names=iter_row_ix.names
+                )
+            needs_post_filter = True
+
+        pred_schema = self._y_schema.subset_rows(target_row_ix)
+        pred_forecasters = self.forecasters_.loc[target_row_ix]
+
+        X_inner, X_schema = X if isinstance(X, tuple) else (X, None)
+        if X_inner is not None and hasattr(X_schema, "subset_rows"):
+            if (
+                needs_post_filter
+                and matched_instances.nlevels == X_inner.index.nlevels - 1
+            ):
+                _filter_df_by_instances(
+                    X_inner, matched_instances, context="exogenous `X`"
+                )
+            X_sub = _filter_df_by_instances(
+                X_inner,
+                target_row_ix,
+                n_inst_levels=target_row_ix.nlevels,
+                context="exogenous `X`",
+            )
+            pred_X = (X_sub, X_schema.subset_rows(target_row_ix))
+        else:
+            pred_X = X
+
+        inner_fh = self._strip_fh_instances(fh)
+        return pred_schema, pred_forecasters, pred_X, inner_fh, needs_post_filter
+
+    def _dispatch_predict_method(
+        self, methodname, fh, X_inner, X_schema, **method_kwargs
+    ):
+        """Run private or vectorized predict method with ``fh.instances`` support."""
+        matched_instances = self._resolve_fh_instances(fh)
+        if not self._is_vectorized:
+            X_checked = self._validate_global_X_for_instances(
+                X_inner, matched_instances
+            )
+            inner_fh = self._strip_fh_instances(fh)
+            res = getattr(self, f"_{methodname}")(
+                fh=inner_fh, X=X_checked, **method_kwargs
+            )
+            return self._filter_output_by_instances(res, matched_instances)
+        return self._vectorize(
+            methodname,
+            fh=fh,
+            X=(X_inner, X_schema),
+            matched_instances=matched_instances,
+            **method_kwargs,
+        )
 
     def __mul__(self, other):
         """Magic * method, return (right) concatenated TransformedTargetForecaster.
@@ -454,9 +652,12 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
         self._update_y_X(y_inner, X_inner)
+        self._set_fitted_instance_index(y_inner, y_schema)
 
         # check forecasting horizon and coerce to ForecastingHorizon object
         fh = self._check_fh(fh)
+        self._resolve_fh_instances(fh)
+        inner_fh = self._strip_fh_instances(fh)
 
         # checks and conversions complete, pass to inner fit
         #####################################################
@@ -464,14 +665,14 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         self._is_vectorized = vectorization_needed
         # we call the ordinary _fit if no looping/vectorization needed
         if not vectorization_needed:
-            self._fit(y=y_inner, X=X_inner, fh=fh)
+            self._fit(y=y_inner, X=X_inner, fh=inner_fh)
         else:
             # otherwise we call the vectorized version of fit
             self._vectorize(
                 "fit",
                 y=(y_inner, y_schema),
                 X=(X_inner, X_schema),
-                fh=fh,
+                fh=inner_fh,
             )
 
         # this should happen last
@@ -540,12 +741,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # check fh and coerce to ForecastingHorizon, if not already passed in fit
         fh = self._check_fh(fh)
 
-        # we call the ordinary _predict if no looping/vectorization needed
-        if not self._is_vectorized:
-            y_pred = self._predict(fh=fh, X=X_inner)
-        else:
-            # otherwise we call the vectorized version of predict
-            y_pred = self._vectorize("predict", X=(X_inner, X_schema), fh=fh)
+        y_pred = self._dispatch_predict_method(
+            "predict", fh=fh, X_inner=X_inner, X_schema=X_schema
+        )
 
         # convert to output mtype, identical with last y mtype seen
         y_out = convert_to(
@@ -654,9 +852,12 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
         self._update_y_X(y_inner, X_inner)
+        self._set_fitted_instance_index(y_inner, y_schema)
 
         # check fh and coerce to ForecastingHorizon
         fh = self._check_fh(fh)
+        self._resolve_fh_instances(fh)
+        inner_fh = self._strip_fh_instances(fh)
 
         # apply fit and then predict
         vectorization_needed = y_schema is not None
@@ -664,14 +865,14 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # we call the ordinary _fit if no looping/vectorization needed
         if not vectorization_needed:
             self._y_schema = None
-            self._fit(y=y_inner, X=X_inner, fh=fh)
+            self._fit(y=y_inner, X=X_inner, fh=inner_fh)
         else:
             # otherwise we call the vectorized version of fit
             self._vectorize(
                 "fit",
                 y=(y_inner, y_schema),
                 X=(X_inner, X_schema),
-                fh=fh,
+                fh=inner_fh,
             )
 
         self._state = "fitted"
@@ -764,19 +965,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # input check and conversion for X
         X_inner, X_schema = self._check_X(X=X)
 
-        # we call the ordinary _predict_quantiles if no looping/vectorization needed
-        if not self._is_vectorized:
-            quantiles = self._predict_quantiles(fh=fh, X=X_inner, alpha=alpha)
-        else:
-            # otherwise we call the vectorized version of predict_quantiles
-            quantiles = self._vectorize(
-                "predict_quantiles",
-                fh=fh,
-                X=(X_inner, X_schema),
-                alpha=alpha,
-            )
-
-        return quantiles
+        return self._dispatch_predict_method(
+            "predict_quantiles",
+            fh=fh,
+            X_inner=X_inner,
+            X_schema=X_schema,
+            alpha=alpha,
+        )
 
     def predict_interval(self, fh=None, X=None, coverage=0.90):
         """Compute/return prediction interval forecasts.
@@ -865,19 +1060,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # check and convert X
         X_inner, X_schema = self._check_X(X=X)
 
-        # we call the ordinary _predict_interval if no looping/vectorization needed
-        if not self._is_vectorized:
-            pred_int = self._predict_interval(fh=fh, X=X_inner, coverage=coverage)
-        else:
-            # otherwise we call the vectorized version of predict_interval
-            pred_int = self._vectorize(
-                "predict_interval",
-                fh=fh,
-                X=(X_inner, X_schema),
-                coverage=coverage,
-            )
-
-        return pred_int
+        return self._dispatch_predict_method(
+            "predict_interval",
+            fh=fh,
+            X_inner=X_inner,
+            X_schema=X_schema,
+            coverage=coverage,
+        )
 
     def predict_var(self, fh=None, X=None, cov=False):
         """Compute/return variance forecasts.
@@ -958,16 +1147,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # check and convert X
         X_inner, X_schema = self._check_X(X=X)
 
-        # we call the ordinary _predict_interval if no looping/vectorization needed
-        if not self._is_vectorized:
-            pred_var = self._predict_var(fh=fh, X=X_inner, cov=cov)
-        else:
-            # otherwise we call the vectorized version of predict_interval
-            pred_var = self._vectorize(
-                "predict_var", fh=fh, X=(X_inner, X_schema), cov=cov
-            )
-
-        return pred_var
+        return self._dispatch_predict_method(
+            "predict_var",
+            fh=fh,
+            X_inner=X_inner,
+            X_schema=X_schema,
+            cov=cov,
+        )
 
     def predict_proba(self, fh=None, X=None, marginal=True):
         """Compute/return fully probabilistic forecasts.
@@ -1064,20 +1250,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         # check fh and coerce to ForecastingHorizon, if not already passed in fit
         fh = self._check_fh(fh, pred_int=True)
+        matched_instances = self._resolve_fh_instances(fh)
 
         # check and convert X
         X_inner, _ = self._check_X(X=X)
+        X_checked = self._validate_global_X_for_instances(X_inner, matched_instances)
+        inner_fh = self._strip_fh_instances(fh)
 
         # pass to inner _predict_proba
         try:  # try/except for handling notification about missing skpro softdep
-            pred_dist = self._predict_proba(fh=fh, X=X_inner, marginal=marginal)
+            pred_dist = self._predict_proba(fh=inner_fh, X=X_checked, marginal=marginal)
         except ImportError as e:
             if non_default_pred_proba and not skpro_present:
                 raise ImportError(msg)
             else:
                 raise e
 
-        return pred_dist
+        return self._filter_dist_by_instances(pred_dist, matched_instances)
 
     def pretrain(self, y, X=None, fh=None):
         """Pre-train forecaster on panel (global) data.
@@ -2274,7 +2463,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # - fh already passed, and estimator is fitted
             # - fh that was passed in fit is not the same as seen in predict
             # note that elif means: optfh == False, and self.is_fitted == True
-            elif self._fh and not np.array_equal(fh, self._fh):
+            elif self._fh and not np.array_equal(
+                self._strip_fh_instances(fh), self._strip_fh_instances(self._fh)
+            ):
                 # raise error if existing fh and new one don't match
                 raise ValueError(
                     "A different forecasting horizon `fh` has been "
@@ -2285,6 +2476,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                     "horizon, please re-fit the forecaster. " + msg
                 )
             # if existing one and new match, ignore new one
+        effective_fh = self._fh if fh is None else fh
         in_sample_pred = (
             self.get_tag("capability:insample")
             if not pred_int
@@ -2292,18 +2484,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         )
         if (
             not in_sample_pred
-            and self._fh is not None
-            and not self._fh.is_all_out_of_sample(self._cutoff)
+            and effective_fh is not None
+            and not effective_fh.is_all_out_of_sample(self._cutoff)
         ):
             msg = (
                 f"{self.__class__.__name__} "
                 f"can not perform in-sample prediction. "
                 f"Found fh with in sample index: "
-                f"{fh}"
+                f"{effective_fh}"
             )
             raise NotImplementedError(msg)
 
-        return self._fh
+        return effective_fh
 
     def _vectorize(self, methodname, **kwargs):
         """Vectorized/iterated loop over method of BaseForecaster.
@@ -2333,6 +2525,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         X = kwargs.pop("X", None)
         y = kwargs.get("y", None)
         y_schema = y[1] if y else None
+        matched_instances = kwargs.pop("matched_instances", None)
 
         kwargs["args_rowvec"] = {"X": X}
         kwargs["rowname_default"] = "forecasters"
@@ -2345,6 +2538,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # fit-like methods: store y schema, then run method; clone first if fit
         if methodname in FIT_METHODS:
             self._y_schema = y_schema
+            if "fh" in kwargs:
+                kwargs["fh"] = self._strip_fh_instances(kwargs["fh"])
 
             if methodname == "fit":
                 forecasters_ = self._y_schema.vectorize_est(
@@ -2372,8 +2567,20 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         elif methodname in PREDICT_METHODS:
             if methodname == "update_predict_single":
                 self._y_schema = y_schema
-            y_preds = self._y_schema.vectorize_est(
-                self.forecasters_,
+            (
+                pred_schema,
+                pred_forecasters,
+                pred_X,
+                inner_fh,
+                needs_post_filter,
+            ) = self._prepare_vectorized_predict_subset(
+                X=X, fh=kwargs.get("fh"), matched_instances=matched_instances
+            )
+            kwargs["args_rowvec"] = {"X": pred_X}
+            if "fh" in kwargs:
+                kwargs["fh"] = inner_fh
+            y_preds = pred_schema.vectorize_est(
+                pred_forecasters,
                 method=methodname,
                 return_type="list",
                 backend=backend,
@@ -2383,14 +2590,16 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
             # if we vectorize over columns,
             #   we need to replace top column level with variable names - part 1
-            m = len(self.forecasters_.columns)
+            m = len(pred_forecasters.columns)
             col_multiindex = "multiindex" if m > 1 else "none"
-            y_pred = self._y_schema.reconstruct(
+            y_pred = pred_schema.reconstruct(
                 y_preds, overwrite_index=True, col_multiindex=col_multiindex
             )
             # if vectorize over columns replace top column level with variable names
             if col_multiindex == "multiindex":
                 y_pred.columns = y_pred.columns.droplevel(1)
+            if needs_post_filter:
+                y_pred = _filter_df_by_instances(y_pred, matched_instances)
             return y_pred
 
     def _fit(self, y, X, fh):
