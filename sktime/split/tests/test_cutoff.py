@@ -39,6 +39,10 @@ def test_cutoff_window_splitter(y, cutoffs, fh, window_length):
             CutoffSplitter(cutoffs, fh=fh, window_length=window_length)
 
 
+@pytest.mark.skipif(
+    not run_test_for_class([CutoffSplitter, ForecastingHorizon]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_cutoff_splitter_get_cutoffs_with_index():
     """Test CutoffSplitter.get_cutoffs with a pandas Index."""
     idx = pd.date_range("2020-01-01", periods=10, freq="D")
