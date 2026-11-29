@@ -96,3 +96,44 @@ def test_toto_exogenous_predictions_match_source_reference():
         rtol=1e-5,
         atol=1e-4,
     )
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(TotoForecaster, severity="none"),
+    reason="run test only if TotoForecaster soft dependencies are present",
+)
+@pytest.mark.parametrize("marginal", [True, False])
+def test_toto_predict_proba_consistent_with_predict_quantiles(marginal):
+    """predict_proba quantiles agree with predict_quantiles, see #10566."""
+    pytest.importorskip("skpro")
+    from skpro.distributions import Empirical
+
+    y_train = load_airline().iloc[:-16]
+    fh = [1, 2, 5]
+    num_samples = 8
+    forecaster = TotoForecaster(
+        model_path="Datadog/Toto-Open-Base-1.0",
+        device="cpu",
+        seed=0,
+        num_samples=num_samples,
+        samples_per_batch=num_samples,
+    )
+    forecaster.fit(y_train, fh=fh)
+
+    # includes levels on and between the steps of the empirical cdf
+    alpha = [0.1, 0.25, 0.3, 0.5, 0.6, 0.75, 0.9]
+    q_direct = forecaster.predict_quantiles(alpha=alpha)
+    pred_dist = forecaster.predict_proba(marginal=marginal)
+
+    assert isinstance(pred_dist, Empirical)
+    assert pred_dist.time_indep == marginal
+    assert len(pred_dist.spl) == num_samples * len(fh)
+    pd.testing.assert_index_equal(pred_dist.index, q_direct.index)
+
+    q_proba = pred_dist.quantile(alpha=alpha)
+    np.testing.assert_allclose(q_proba.to_numpy(), q_direct.to_numpy())
+
+    # quantiles are sample values, no interpolation between samples
+    spl = pred_dist.spl.to_numpy().reshape(num_samples, len(fh))
+    for i in range(len(fh)):
+        assert np.isin(q_direct.to_numpy()[i], spl[:, i]).all()
