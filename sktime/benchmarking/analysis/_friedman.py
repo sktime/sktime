@@ -38,23 +38,6 @@ class FriedmanTest(BaseBenchmarkAnalyzer):
     >>> friedman.evaluate(results).round(3)
        statistic  p_value
     0        8.0    0.018
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     """
 
     _tags = {"property:analyzer_type": "omnibus"}
