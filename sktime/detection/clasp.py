@@ -149,10 +149,15 @@ def _segmentation(X, clasp, n_change_points=None, exclusion_radius=0.05):
 
         for ranges in [left_range, right_range]:
             # create and enqueue left local profile
-            if len(ranges) > period_size:
+            # ClaSP needs at least three sliding windows for nearest neighbours.
+            if len(ranges) >= period_size + 2:
                 profile = clasp.transform(X[ranges])
                 change_point = np.argmax(profile)
                 score = profile[change_point]
+
+                # Do not enqueue a segment boundary or an invalid score.
+                if change_point == 0 or not np.isfinite(score):
+                    continue
 
                 full_profile = np.zeros(len(X))
                 full_profile.fill(0.5)
