@@ -88,16 +88,16 @@ class WeightedEnsembleClassifier(_HeterogenousMetaEstimator, BaseClassifier):
     _tags = {
         # packaging info
         # --------------
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         # estimator type
         # --------------
         "capability:multivariate": True,
         "capability:missing_values": True,
         "capability:predict_proba": True,
+        # drop outdated nested_univ (part of #10716)
         "X_inner_mtype": [
             "pd-multiindex",
             "df-list",
-            "nested_univ",
             "numpy3D",
         ],
         "capability:random_state": True,
@@ -179,8 +179,8 @@ class WeightedEnsembleClassifier(_HeterogenousMetaEstimator, BaseClassifier):
         X : guaranteed to be of a type in self.get_tag("X_inner_mtype")
             if self.get_tag("X_inner_mtype") = "numpy3D":
                 3D np.ndarray of shape = [n_instances, n_dimensions, series_length]
-            if self.get_tag("X_inner_mtype") = "nested_univ":
-                pd.DataFrame with each column a dimension, each cell a pd.Series
+            if self.get_tag("X_inner_mtype") = "pd-multiindex":
+                pd.DataFrame with MultiIndex (instance, time), columns = variables
             for list of other mtypes, see datatypes.SCITYPE_REGISTER
             for specifications, see examples/AA_datatypes_and_datasets.ipynb
         y : 1D np.array of int, of shape [n_instances] - class labels for fitting
