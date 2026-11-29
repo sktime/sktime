@@ -153,3 +153,65 @@ def test_t0_forecaster_update_context_length_truncation():
         f"context_ should be capped at context_length=15, "
         f"got {forecaster.context_.shape[1]}"
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(T0Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies(
+        "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
+    ),
+    reason="skip test if tfc-t0 dependencies are not installed",
+)
+def test_t0_forecaster_update_exogenous():
+    """Test that past covariates are kept in fit and extended in update.
+
+    Regression test: covariates used to be read from ``self._X``, which is not
+    stored by default, so predict with X failed after fit with X.
+    """
+    index = pd.date_range("2020-01-01", periods=20, freq="D")
+    y = pd.DataFrame({"a": np.arange(20, dtype=float)}, index=index)
+    X = pd.DataFrame(
+        {"c": np.arange(30, dtype=float)},
+        index=pd.date_range(index[0], periods=30, freq="D"),
+    )
+
+    forecaster = T0Forecaster(model_path=None, license_accepted=True, context_length=15)
+    forecaster.fit(y.iloc[:15], X=X.iloc[:15])
+    assert forecaster.context_X_.shape == (15, 1)
+
+    forecaster.update(y.iloc[15:], X=X.iloc[15:20])
+    assert forecaster.context_.shape[1] == 15
+    assert forecaster.context_X_.shape == (15, 1)
+    # the stored covariates are the latest ones, aligned with the context
+    np.testing.assert_array_equal(forecaster.context_X_[:, 0], np.arange(5, 20))
+
+    y_pred = forecaster.predict(fh=[1, 2, 3], X=X.iloc[20:23])
+    assert len(y_pred) == 3
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(T0Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies(
+        "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
+    ),
+    reason="skip test if tfc-t0 dependencies are not installed",
+)
+def test_t0_forecaster_exogenous_missing_in_fit():
+    """Test that predict with X raises a clear error if X was not seen in fit."""
+    index = pd.date_range("2020-01-01", periods=20, freq="D")
+    y = pd.Series(np.arange(20, dtype=float), index=index, name="a")
+    X = pd.DataFrame(
+        {"c": np.arange(23, dtype=float)},
+        index=pd.date_range(index[0], periods=23, freq="D"),
+    )
+
+    forecaster = T0Forecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y)
+    with pytest.raises(ValueError, match="X was not provided in fit"):
+        forecaster.predict(fh=[1, 2, 3], X=X.iloc[20:])
