@@ -92,6 +92,7 @@ class Chronos2Forecaster(BaseForecaster):
         "X-y-must-have-same-index": False,
         "capability:missing_values": False,
         "capability:pred_int": True,
+        "capability:pred_int:insample": False,
         "y_inner_mtype": "pd.DataFrame",
         "X_inner_mtype": "pd.DataFrame",
         "capability:multivariate": True,
