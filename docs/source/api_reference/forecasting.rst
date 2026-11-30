@@ -985,6 +985,7 @@ Intermittent time series forecasters
     :template: class.rst
 
     StatsForecastADIDA
+    StatsForecastIMAPA
 
 .. currentmodule:: sktime.forecasting.tsb
 
