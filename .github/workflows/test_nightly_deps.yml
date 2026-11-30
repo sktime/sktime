@@ -11,6 +11,10 @@ on:
 
   workflow_dispatch:
 
+  push:
+    branches:
+      - ci-nightly-deps
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
