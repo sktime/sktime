@@ -24,9 +24,9 @@ class Chronos2Forecaster(BaseForecaster):
     Probabilistic forecasts via ``predict_proba`` are a ``skpro`` ``HistogramQPD``
     parameterized by the native quantile grid of the model,
     ``model_pipeline.quantiles``. Like ``Chronos2Pipeline.predict_quantiles``,
-    ``predict_quantiles`` interpolates linearly between adjacent native quantiles,
-    and clamps levels outside the native grid to the nearest native quantile,
-    so it agrees with the quantiles of ``predict_proba``.
+    it interpolates linearly between adjacent native quantiles, and clamps levels
+    outside the native grid to the nearest native quantile.
+    ``predict_quantiles`` and ``predict_interval`` are derived from it.
     Quantile forecasts are sorted in order of level, so they never cross.
 
     Parameters
@@ -241,61 +241,26 @@ class Chronos2Forecaster(BaseForecaster):
         self._y_index_names = y.index.names
         return self
 
-    def _predict(self, fh, X=None):
-        """Forecast time series at future horizon.
+    def _get_predict_tensor(self, fh, X=None):
+        """Run the Chronos-2 pipeline, shared by ``_predict`` and ``_predict_proba``.
 
         Parameters
         ----------
         fh : ForecastingHorizon
         X : pd.DataFrame, optional
-            Future exogenous covariates (known-future). Column names must be
-            a subset of X provided in fit.
+            Future exogenous covariates (known-future).
 
         Returns
         -------
-        y_pred : pd.DataFrame
-        """
-        pred_tensor, prediction_length = self._predict_tensor(fh, X)
-
-        quantiles = self.model_pipeline.quantiles
-        median_idx = quantiles.index(0.5)
-        point_forecast = pred_tensor[:, median_idx, :].numpy()
-
-        index = (
-            ForecastingHorizon(range(1, prediction_length + 1))
-            .to_absolute(self._cutoff)
-            ._values
-        )
-        pred_out = fh.get_expected_pred_idx(self._context, cutoff=self.cutoff)
-
-        pred_df = pd.DataFrame(
-            point_forecast.T,
-            index=index,
-            columns=self._get_varnames(),
-        )
-        pred_df.index.names = self._y_index_names
-
-        dateindex = pred_df.index.get_level_values(-1).map(lambda x: x in pred_out)
-        return pred_df.loc[dateindex]
-
-    def _predict_tensor(self, fh, X=None):
-        """Run the underlying Chronos-2 pipeline and return the raw prediction tensor.
-
-        Parameters
-        ----------
-        fh : ForecastingHorizon
-        X : pd.DataFrame, optional
-            Future exogenous covariates (known-future). Column names must be
-            a subset of X provided in fit.
-
-        Returns
-        -------
-        pred_tensor : torch.Tensor
-            Raw prediction tensor of shape
-            ``(n_variates, n_quantiles, prediction_length)``
-            as returned by ``Chronos2Pipeline.predict``.
-        prediction_length : int
-            Number of steps ahead the tensor was generated for.
+        pred_tensor : torch.Tensor of shape (n_variates, n_quantiles, prediction_length)
+            Quantile forecasts at the native levels ``quantiles``,
+            for all steps up to the largest step in ``fh``.
+        quantiles : list of float
+            Native quantile levels of the model.
+        index : array-like of length prediction_length
+            Absolute time index of all steps up to the largest step in ``fh``.
+        pred_out : pd.Index
+            Time index of the steps in ``fh``, a subset of ``index``.
         """
         import transformers
 
@@ -339,62 +304,20 @@ class Chronos2Forecaster(BaseForecaster):
             limit_prediction_length=self._config["limit_prediction_length"],
         )
 
-        return predictions[0], prediction_length
-
-    def _predict_native_quantiles(self, fh, X=None):
-        """Return the native quantile forecasts of the model, at the steps in ``fh``.
-
-        Shared by ``_predict_quantiles`` and ``_predict_proba``, so both use
-        the same forward pass and the same quantile values.
-
-        Parameters
-        ----------
-        fh : ForecastingHorizon
-        X : pd.DataFrame, optional
-            Future exogenous covariates (known-future).
-
-        Returns
-        -------
-        levels : list of float
-            Native quantile levels ``model_pipeline.quantiles``, sorted ascending.
-        values : np.ndarray of shape (n_levels, len(fh), n_variates)
-            Quantile forecasts at ``levels``, sorted along the level axis,
-            so quantiles never cross.
-        index : pd.Index
-            Time index of the steps in ``fh``, as in ``predict``.
-        """
-        pred_tensor, prediction_length = self._predict_tensor(fh, X)
+        pred_tensor = predictions[0]
+        quantiles = self.model_pipeline.quantiles
 
         index = (
             ForecastingHorizon(range(1, prediction_length + 1))
             .to_absolute(self._cutoff)
             ._values
         )
-        pred_out = fh.get_expected_pred_idx(self._context, cutoff=self.cutoff)
-        in_fh = np.asarray([x in pred_out for x in index])
-        index = pd.Index(index[in_fh])
-        index.names = self._y_index_names
+        pred_out = fh.get_expected_pred_idx(context, cutoff=self.cutoff)
 
-        quantiles = self.model_pipeline.quantiles
-        order = np.argsort(quantiles, kind="stable")
-        levels = [float(quantiles[i]) for i in order]
+        return pred_tensor, quantiles, index, pred_out
 
-        # (n_variates, n_levels, n_steps) -> (n_levels, n_steps, n_variates)
-        values = pred_tensor.detach().float().cpu().numpy()
-        values = values[:, order][:, :, in_fh].transpose(1, 2, 0)
-        # random or poorly trained weights can give crossing quantiles
-        values = np.sort(values, axis=0)
-
-        return levels, values, index
-
-    def _predict_quantiles(self, fh, X=None, alpha=None):
-        """Compute/return prediction quantiles for a forecast.
-
-        The underlying Chronos-2 pipeline natively outputs a grid of quantile
-        forecasts (``model_pipeline.quantiles``). This method interpolates that
-        grid linearly onto the requested ``alpha`` levels, and clamps levels
-        outside the grid to the nearest native quantile,
-        like ``Chronos2Pipeline.predict_quantiles``.
+    def _predict(self, fh, X=None):
+        """Forecast time series at future horizon.
 
         Parameters
         ----------
@@ -402,38 +325,28 @@ class Chronos2Forecaster(BaseForecaster):
         X : pd.DataFrame, optional
             Future exogenous covariates (known-future). Column names must be
             a subset of X provided in fit.
-        alpha : list of float
-            A list of probabilities at which quantile forecasts are computed.
 
         Returns
         -------
-        quantiles : pd.DataFrame
-            Column has multi-index: first level is variable name from y in fit,
-            second level being the values of alpha passed to the function.
-            Row index is fh. Entries are quantile forecasts, for var in col index,
-            at quantile probability in second col index, for the row index.
+        y_pred : pd.DataFrame
         """
-        levels, values, index = self._predict_native_quantiles(fh, X)
-        n_levels, n_steps, n_vars = values.shape
+        pred_tensor, quantiles, index, pred_out = self._get_predict_tensor(fh, X)
 
-        flat = values.reshape(n_levels, n_steps * n_vars)
-        quantile_vals = np.stack(
-            [np.interp(alpha, levels, flat[:, k]) for k in range(flat.shape[1])],
-            axis=1,
+        median_idx = quantiles.index(0.5)
+        point_forecast = pred_tensor[:, median_idx, :].numpy()
+
+        pred_df = pd.DataFrame(
+            point_forecast.T,
+            index=index,
+            columns=self._get_varnames(),
         )
-        # (n_alpha, n_steps, n_vars) -> (n_steps, n_vars * n_alpha)
-        quantile_vals = quantile_vals.reshape(len(alpha), n_steps, n_vars)
-        quantile_vals = quantile_vals.transpose(1, 2, 0).reshape(n_steps, -1)
+        pred_df.index.names = self._y_index_names
 
-        columns = pd.MultiIndex.from_product([self._get_varnames(), alpha])
-        return pd.DataFrame(quantile_vals, index=index, columns=columns)
+        dateindex = pred_df.index.get_level_values(-1).map(lambda x: x in pred_out)
+        return pred_df.loc[dateindex]
 
     def _predict_proba(self, fh, X=None, marginal=True):
         """Compute/return fully probabilistic forecasts.
-
-        The distribution is a ``HistogramQPD`` with the native quantile grid
-        ``model_pipeline.quantiles`` as knots, so its quantiles agree with
-        ``predict_quantiles``.
 
         Parameters
         ----------
@@ -447,16 +360,29 @@ class Chronos2Forecaster(BaseForecaster):
         Returns
         -------
         pred_dist : skpro HistogramQPD
-            predictive distribution
+            predictive distribution, parameterized by the native quantile grid
+            ``model_pipeline.quantiles``
         """
         from skpro.distributions import HistogramQPD
 
-        levels, values, index = self._predict_native_quantiles(fh, X)
-        columns = self._get_varnames()
+        pred_tensor, quantiles, index, pred_out = self._get_predict_tensor(fh, X)
 
+        # keep only the steps in fh, as in _predict
+        in_fh = np.asarray([x in pred_out for x in index])
+        index = pd.Index(index[in_fh], name=self._y_index_names[-1])
+        # (n_variates, n_quantiles, n_steps) -> (n_quantiles, n_steps, n_variates)
+        values = pred_tensor.float().numpy()[:, :, in_fh].transpose(1, 2, 0)
+
+        # sort values in order of level so quantiles never cross,
+        # HistogramQPD requires monotone quantile functions
+        order = np.argsort(quantiles, kind="stable")
+        quantiles = [quantiles[i] for i in order]
+        values = np.sort(values[order], axis=0)
+
+        columns = self._get_varnames()
         # rows of q_df are (quantile level, time index), see HistogramQPD docs
-        row_index = pd.MultiIndex.from_product([levels, index])
-        data = values.reshape(len(levels) * len(index), -1)
+        row_index = pd.MultiIndex.from_product([quantiles, index])
+        data = values.reshape(len(quantiles) * len(index), -1)
         q_df = pd.DataFrame(data, index=row_index, columns=columns)
 
         return HistogramQPD(q_df, tails="mass", index=index, columns=columns)
