@@ -238,27 +238,20 @@ def test_zero_variance():
 )
 @pytest.mark.parametrize(
     "n_obs",
-    [22, 25, 30],
-    ids=["n_obs_22", "n_obs_25", "n_obs_30"],
+    [1, 2, 3],
+    ids=["n_obs_1", "n_obs_2", "n_obs_3"],
 )
-def test_dobin_auto_k_clamped_below_n_obs(n_obs):
-    """Test that auto-computed k_ is always strictly less than n_obs.
+def test_dobin_too_few_observations_raises(n_obs):
+    """Test that DOBIN raises an informative ValueError when n_obs < 4.
 
-    With k=None the formula min(20, max(n_obs // 20, 2)) produces k_=2 for
-    all n_obs < 40, which would cause NearestNeighbors(n_neighbors=k_+1=3) to
-    request more neighbours than are available when n_obs <= 2, raising an
-    unhelpful sklearn ValueError.  The fix caps k_ at n_obs-1.
-
-    This test uses n_obs values where the formula would naively set k_=1 (i.e.
-    n_obs // 20 == 1) but n_obs-1 is still the safe bound, verifying that the
-    attribute is always valid.
+    DOBIN requires enough observations to form nearest-neighbour spaces and
+    calculate a valid basis. With n_obs < 4, it previously crashed with obscure
+    IndexError, shapes mismatch, or sklearn NearestNeighbors ValueError.
     """
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(42)
     X = rng.standard_normal((n_obs, 3))
-    dobin = DOBIN()
-    dobin.fit(X)
-    # After fix: k_ < n_obs must hold, so n_neighbors = k_+1 <= n_obs
-    assert dobin.k_ < n_obs, f"k_ (={dobin.k_}) must be < n_obs (={n_obs})"
+    with pytest.raises(ValueError, match="at least 4 observations"):
+        DOBIN().fit(X)
 
 
 @pytest.mark.skipif(
@@ -272,6 +265,19 @@ def test_dobin_explicit_k_too_large_raises():
     observations, NearestNeighbors would fail with a cryptic sklearn message.
     The fix raises an informative ValueError before entering fit.
     """
-    X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
     with pytest.raises(ValueError, match="k < n_obs"):
-        DOBIN(k=3).fit(X)
+        DOBIN(k=4).fit(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DOBIN),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_dobin_minimum_valid_observations():
+    """Test that DOBIN works with the minimum valid number of observations (4)."""
+    rng = np.random.default_rng(42)
+    X = rng.standard_normal((4, 3))
+    dobin = DOBIN()
+    res = dobin.fit_transform(X)
+    assert res.shape == (4, 3)
