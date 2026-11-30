@@ -24,6 +24,8 @@ pytestmark = pytest.mark.skipif(
 #   NX-AI/TiRex-1.1-gifteval  01b1ebc83a87e82b119f907fe7e43d015db23e9d
 # The generator script is in the description of sktime PR #11543.
 # Cases store the first and last three forecast values.
+# All fh stay within the output patch size of 32, i.e. one rollout step. Later
+# steps feed forecasts back in and drift too much across platforms to pin down.
 _TIREX_REFERENCE_CASES = [
     pytest.param(
         "NX-AI/TiRex",
@@ -31,14 +33,6 @@ _TIREX_REFERENCE_CASES = [
         [415.618652, 393.354736, 451.315674],
         [454.431152, 388.240601, 423.835266],
         id="tirex-fh12",
-    ),
-    # fh beyond the output patch size of 32 takes a second rollout step
-    pytest.param(
-        "NX-AI/TiRex",
-        list(range(1, 49)),
-        [415.618652, 393.354736, 451.315674],
-        [499.955109, 439.484497, 460.58255],
-        id="tirex-fh48",
     ),
     # non-contiguous fh, checks the steps are selected by fh
     pytest.param(
