@@ -212,7 +212,7 @@ class HFTransformersForecaster(BaseForecaster):
     ...    },
     ... ) # doctest: +SKIP
     >>> forecaster.fit(y) # doctest: +SKIP
-    >>> fh = [1, 2, 3]
+    >>> fh = 3
     >>> y_pred = forecaster.predict(fh) # doctest: +SKIP
 
     **Using PEFT for Fine-Tuning**
@@ -244,7 +244,7 @@ class HFTransformersForecaster(BaseForecaster):
     ...    ) # doctest: +SKIP
     ... ) # doctest: +SKIP
     >>> forecaster.fit(y) # doctest: +SKIP
-    >>> fh = [1, 2, 3]
+    >>> fh = 3
     >>> y_pred = forecaster.predict(fh) # doctest: +SKIP
 
     **Using an Initialized Model**
@@ -280,7 +280,7 @@ class HFTransformersForecaster(BaseForecaster):
     ... )
 
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> fh = [1, 2, 3] # doctest: +SKIP
+    >>> fh = 3 # doctest: +SKIP
     >>> y_pred = forecaster.predict(fh) # doctest: +SKIP
     """
 
@@ -291,6 +291,7 @@ class HFTransformersForecaster(BaseForecaster):
         "maintainers": ["benheid", "geetu040"],
         # estimator type
         # --------------
+        "category": ["deep_learning"],
         "capability:exogenous": True,
         "requires-fh-in-fit": False,
         "X-y-must-have-same-index": True,
@@ -308,7 +309,13 @@ class HFTransformersForecaster(BaseForecaster):
         "tests:vm": True,
         "tests:specific": ["sktime.forecasting.tests.test_hf_transformers_forecaster"],
         "tests:python_dependencies": ["peft"],
-        "tests:skip_by_name": ["test_get_test_params_coverage"],
+        # test skip flags
+        # ---------------
+        "tests:skip_by_name": [
+            # networks do not support negative fh
+            "test_predict_time_index_in_sample_full",
+            "test_get_test_params_coverage",
+        ],
     }
 
     def __init__(
@@ -359,6 +366,8 @@ class HFTransformersForecaster(BaseForecaster):
             )
 
     def _fit(self, y, X, fh):
+        self._cur_y = y
+        self._cur_X = X
         from transformers import AutoConfig, PreTrainedModel, Trainer, TrainingArguments
 
         if isinstance(self.model_path, PreTrainedModel):
@@ -520,10 +529,10 @@ class HFTransformersForecaster(BaseForecaster):
         self.model.eval()
         from torch import from_numpy
 
-        hist = self._y.values.reshape((1, -1))
+        hist = self._cur_y.values.reshape((1, -1))
         if X is not None:
-            hist_x = self._X.values.reshape((1, -1, self._X.shape[-1]))
-            x_ = X.values.reshape((1, -1, self._X.shape[-1]))
+            hist_x = self._cur_X.values.reshape((1, -1, self._cur_X.shape[-1]))
+            x_ = X.values.reshape((1, -1, self._cur_X.shape[-1]))
             if x_.shape[1] < self.model.config.prediction_length:
                 # TODO raise exception here?
                 x_ = np.resize(
@@ -567,8 +576,8 @@ class HFTransformersForecaster(BaseForecaster):
             index=ForecastingHorizon(range(1, len(pred) + 1))
             .to_absolute(self._cutoff)
             ._values,
-            # columns=self._y.columns
-            name=self._y.name,
+            # columns=self._cur_y.columns
+            name=self._cur_y.name,
         )
         return pred.loc[fh.to_absolute(self.cutoff)._values]
 

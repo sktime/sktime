@@ -107,7 +107,7 @@ class _ArpsDcaBase(BaseForecaster):
 
     def _get_varnames(self):
         """Return variable names from the training series."""
-        return self._y.columns.tolist()
+        return self._cur_y.columns.tolist()
 
     @staticmethod
     def _index_to_float_array(index):
@@ -193,6 +193,8 @@ class _ArpsDcaBase(BaseForecaster):
         -------
         self : reference to self
         """
+        self._cur_y = y
+        self._cur_X = X
         self._pred_int_available_ = True
 
         t_all = self._index_to_float_array(y.index)
@@ -469,9 +471,13 @@ class ArpsExponential(_ArpsDcaBase):
     >>> q = 1000 * np.exp(-0.1 * t)
     >>> y = pd.Series(q, index=t)
     >>> forecaster = ArpsExponential()
-    >>> forecaster.fit(y, fh=[1, 2, 3])
+    >>> forecaster.fit(y, fh=3)
     ArpsExponential(...)
     """
+
+    _tags = {
+        "category": ["statistical"],
+    }
 
     def __init__(
         self,
@@ -593,9 +599,13 @@ class ArpsHyperbolic(_ArpsDcaBase):
     >>> q = 1000 / (1 + 0.5 * 0.1 * t) ** (1 / 0.5)
     >>> y = pd.Series(q, index=t)
     >>> forecaster = ArpsHyperbolic()
-    >>> forecaster.fit(y, fh=[1, 2, 3])
+    >>> forecaster.fit(y, fh=3)
     ArpsHyperbolic(...)
     """
+
+    _tags = {
+        "category": ["statistical"],
+    }
 
     def __init__(
         self,
@@ -718,9 +728,13 @@ class ArpsHarmonic(_ArpsDcaBase):
     >>> q = 1000 / (1 + 0.1 * t)
     >>> y = pd.Series(q, index=t)
     >>> forecaster = ArpsHarmonic()
-    >>> forecaster.fit(y, fh=[1, 2, 3])
+    >>> forecaster.fit(y, fh=3)
     ArpsHarmonic(...)
     """
+
+    _tags = {
+        "category": ["statistical"],
+    }
 
     def __init__(
         self,
