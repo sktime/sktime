@@ -26,7 +26,6 @@ from typing import Literal, NamedTuple, Union, get_args, get_origin, get_type_hi
 import numpy as np
 from skbase.base import BaseObject
 
-from sktime.detection.hampel import HampelDetector
 from sktime.forecasting.model_evaluation import evaluate as sktime_evaluate
 from sktime.performance_metrics.forecasting import MeanAbsolutePercentageError
 from sktime.registry import all_estimators, craft
@@ -261,6 +260,8 @@ def estimator_docs_from_spec(spec):
 
 def _outlier_line(y):
     """Describe outliers in a series, found by sktime's ``HampelDetector``."""
+    from sktime.detection.hampel import HampelDetector
+
     # window of about two seasons, shorter windows flag regular seasonal peaks
     detector = HampelDetector(window_length=min(25, len(y)))
     try:
