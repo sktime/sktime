@@ -139,8 +139,8 @@ def test_chronos2_multivariate_cross_learning_matches_source_reference():
 
 
 @pytest.mark.skipif(
-    not _check_estimator_deps(Chronos2Forecaster, severity="none"),
-    reason="Chronos2Forecaster soft dependencies not available",
+    not run_test_for_class(Chronos2Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
 )
 def test_chronos2_predict_quantiles_median_matches_point_forecast():
     """The median quantile forecast equals the point forecast.
@@ -176,8 +176,8 @@ def test_chronos2_predict_quantiles_median_matches_point_forecast():
 
 
 @pytest.mark.skipif(
-    not _check_estimator_deps(Chronos2Forecaster, severity="none"),
-    reason="Chronos2Forecaster soft dependencies not available",
+    not run_test_for_class(Chronos2Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
 )
 def test_chronos2_predict_quantiles_are_monotone_in_alpha():
     """Quantile forecasts are non-decreasing in the quantile level alpha."""
@@ -215,8 +215,8 @@ def test_chronos2_predict_quantiles_are_monotone_in_alpha():
 
 
 @pytest.mark.skipif(
-    not _check_estimator_deps(Chronos2Forecaster, severity="none"),
-    reason="Chronos2Forecaster soft dependencies not available",
+    not run_test_for_class(Chronos2Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
 )
 def test_chronos2_predict_interval_bounds_enclose_median():
     """Prediction intervals returned via predict_interval enclose the median."""
