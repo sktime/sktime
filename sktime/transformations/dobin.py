@@ -139,7 +139,19 @@ class DOBIN(BaseTransformer):
             self._X_pca = X
             _, n_dim = X.shape
 
-        self.k_ = min(20, max(n_obs // 20, 2)) if self.k is None else self.k
+        if self.k is None:
+            self.k_ = min(20, max(n_obs // 20, 2))
+            # Cap at n_obs - 1 so NearestNeighbors(n_neighbors=k_+1) stays valid.
+            # For very small inputs this auto-clamp avoids a confusing sklearn error.
+            self.k_ = min(self.k_, n_obs - 1)
+        else:
+            self.k_ = self.k
+            if self.k_ >= n_obs:
+                raise ValueError(
+                    f"DOBIN requires k < n_obs (number of observations). "
+                    f"Got k={self.k_} with n_obs={n_obs}. "
+                    f"Either reduce k or supply more observations."
+                )
 
         X_copy = X.copy()
         B = np.identity(n_dim)

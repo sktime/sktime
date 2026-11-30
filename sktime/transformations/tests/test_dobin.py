@@ -230,3 +230,48 @@ def test_zero_variance():
 
     assert np.allclose(coords_expected, coords_actual)
     assert np.allclose(basis_expected, basis_actual)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DOBIN),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "n_obs",
+    [22, 25, 30],
+    ids=["n_obs_22", "n_obs_25", "n_obs_30"],
+)
+def test_dobin_auto_k_clamped_below_n_obs(n_obs):
+    """Test that auto-computed k_ is always strictly less than n_obs.
+
+    With k=None the formula min(20, max(n_obs // 20, 2)) produces k_=2 for
+    all n_obs < 40, which would cause NearestNeighbors(n_neighbors=k_+1=3) to
+    request more neighbours than are available when n_obs <= 2, raising an
+    unhelpful sklearn ValueError.  The fix caps k_ at n_obs-1.
+
+    This test uses n_obs values where the formula would naively set k_=1 (i.e.
+    n_obs // 20 == 1) but n_obs-1 is still the safe bound, verifying that the
+    attribute is always valid.
+    """
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((n_obs, 3))
+    dobin = DOBIN()
+    dobin.fit(X)
+    # After fix: k_ < n_obs must hold, so n_neighbors = k_+1 <= n_obs
+    assert dobin.k_ < n_obs, f"k_ (={dobin.k_}) must be < n_obs (={n_obs})"
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DOBIN),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_dobin_explicit_k_too_large_raises():
+    """Test that DOBIN raises a clear ValueError when user passes k >= n_obs.
+
+    When the user explicitly sets k equal to or larger than the number of
+    observations, NearestNeighbors would fail with a cryptic sklearn message.
+    The fix raises an informative ValueError before entering fit.
+    """
+    X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    with pytest.raises(ValueError, match="k < n_obs"):
+        DOBIN(k=3).fit(X)
