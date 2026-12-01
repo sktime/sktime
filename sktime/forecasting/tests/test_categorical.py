@@ -11,20 +11,20 @@ __author__ = ["Abhay-Lejith"]
 import numpy as np
 import pandas as pd
 import pytest
+from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 from sktime.forecasting.compose import SkforecastAutoreg
 from sktime.forecasting.compose._reduce import YfromX
 from sktime.forecasting.dummy import ForecastKnownValues
 from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
-from sktime.utils.dependencies import _check_soft_dependencies
 
 
 def test_dummy_est_with_categorical_capability():
     """Test that categorical data works when native support is available.
 
     This test uses the dummy forecaster with modified tags to imitate a forecaster
-    which supports categorical natively in exogeneous X for checking whether
+    which supports categorical natively in exogenous X for checking whether
     categorical data passes through the boilerplate checks without error.
     """
     y = pd.DataFrame(range(9))
@@ -40,7 +40,7 @@ def test_dummy_est_with_categorical_capability():
     X = pd.DataFrame({"col_0": ["a", "b", "c", "a", "b", "c", "a", "b", "c"]})
     Xt = X[:6]
 
-    est.fit(yt, Xt, fh=[1, 2, 3])
+    est.fit(yt, Xt, fh=3)
     est.predict(X=X[6:])
     est.update(y[6:], X[6:])
 

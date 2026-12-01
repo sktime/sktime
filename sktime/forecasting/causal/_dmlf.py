@@ -133,7 +133,7 @@ class DoubleMLForecaster(BaseForecaster):
     ... )
     >>>
     >>> # Fit and predict
-    >>> fh = [1, 2, 3]
+    >>> fh = 3
     >>> dml_forecaster.fit(y_train, X=X_train, fh=fh)
     DoubleMLForecaster(exposure_vars=['GNP'], outcome_fcst=NaiveForecaster(),
                        residual_fcst=RecursiveTabularRegressionForecaster(estimator=LinearRegression(),
@@ -167,15 +167,17 @@ class DoubleMLForecaster(BaseForecaster):
     """
 
     _tags = {
+        "category": ["machine_learning"],
         "authors": ["geetu040", "XAheli"],
         "maintainers": ["geetu040", "XAheli"],
-        "scitype:y": "univariate",
+        "capability:multivariate": False,
         "capability:exogenous": True,
         "capability:insample": True,
         "capability:pred_int": True,
         "capability:pred_int:insample": True,
         "capability:missing_values": True,
         "capability:categorical_in_X": True,
+        "capability:unequal_length": False,
         "y_inner_mtype": ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"],
         "X_inner_mtype": ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"],
         "requires-fh-in-fit": False,

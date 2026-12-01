@@ -58,13 +58,13 @@ class Logger(BaseTransformer):
     >>> from sktime.transformations.compose import DataLog, Logger
     >>> from sktime.datasets import load_airline
     >>> from sktime.forecasting.naive import NaiveForecaster
-    >>> from sktime.transformations.series.detrend import Detrender
+    >>> from sktime.transformations.detrend import Detrender
     >>>
     >>> # create a logger
     >>> logger = Logger(logger="foo", log_methods="all", logger_backend="datalog")
     >>> # create a pipeline that logs after detrending and before forecasting
     >>> pipe = Detrender() * logger * NaiveForecaster(sp=12)
-    >>> pipe.fit(load_airline(), fh=[1, 2, 3])
+    >>> pipe.fit(load_airline(), fh=3)
     TransformedTargetForecaster(...)
     >>> # get the log
     >>> log = DataLog("foo").get_log()

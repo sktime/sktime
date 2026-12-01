@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
+from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
@@ -20,7 +21,6 @@ from sktime.utils._testing.hierarchical import (
     _make_hierarchical,
     _make_index,
 )
-from sktime.utils.dependencies import _check_soft_dependencies
 
 # get all the methods
 METHOD_LIST = [x for x in ReconcilerForecaster.METHOD_LIST if not x.endswith("nonneg")]
@@ -119,7 +119,7 @@ def test_reconcilerforecaster_exog(n_columns):
 
     forecaster = SARIMAX()
     estimator_instance = ReconcilerForecaster(forecaster, method="mint_shrink")
-    fh = [1, 2]
+    fh = 2
     estimator_instance.fit(y=y_train, X=X_train, fh=fh)
     estimator_instance.predict(X=X_test)
     estimator_instance.update(y=y_test, X=X_test)
@@ -165,7 +165,7 @@ def test_reconcilerforecaster_return_totals(method, return_totals):
     estimator_instance = ReconcilerForecaster(
         forecaster, method=method, return_totals=return_totals
     )
-    fh = [1, 2]
+    fh = 2
     estimator_instance.fit(y=y_train, X=X_train, fh=fh)
     y_pred = estimator_instance.predict(X=X_test)
     if return_totals:
@@ -193,7 +193,7 @@ def test_reconcilerforecaster_singular(alpha):
     index = pd.MultiIndex.from_product(
         levels + [time_index], names=level_names + ["time"]
     )
-    input_data = np.array([i for i in range(24)])
+    input_data = np.array([*range(24)])
     input_data = np.stack([input_data, input_data], 1)
     n_columns = 2
 
@@ -207,4 +207,4 @@ def test_reconcilerforecaster_singular(alpha):
     )
     if alpha == 0:
         with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
-            forecaster.fit(df, fh=[1]).predict()
+            forecaster.fit(df, fh=1).predict()

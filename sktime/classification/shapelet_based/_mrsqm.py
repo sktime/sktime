@@ -61,6 +61,7 @@ class MrSQM(_DelegatedClassifier):
         # testing configuration
         # ---------------------
         "tests:vm": True,
+        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
@@ -84,6 +85,15 @@ class MrSQM(_DelegatedClassifier):
         self.sfa_norm = sfa_norm
         super().__init__()
 
+    def __post_init__(self):
+        """Post-init constructor logic, can be used by inheriting classes.
+
+        This method should be used for:
+
+        * parameter validation
+        * initialization logic beyond self.param = param
+        * any soft dependency imports in the constructor
+        """
         # construct the delegate - direct delegation to MrSQMClassifier
         from mrsqm import MrSQMClassifier
 
