@@ -53,7 +53,8 @@ class TotoForecaster(BaseForecaster):
     ``num_samples`` sample paths drawn by Toto, and ``predict_quantiles`` returns
     the quantiles of that distribution, i.e., the inverse of the empirical cdf of
     the samples, without interpolation between samples. Both require
-    ``num_samples`` to be an integer.
+    ``num_samples`` to be an integer, otherwise the ``capability:pred_int`` tag is
+    set to ``False`` and the probabilistic methods raise an error.
 
     Parameters
     ----------
@@ -187,6 +188,10 @@ class TotoForecaster(BaseForecaster):
         self.seed = seed
         self._seed = np.random.randint(0, 2**31) if seed is None else seed
         super().__init__()
+
+        # probabilistic forecasts are computed from the samples
+        if self.num_samples is None:
+            self.set_tags(**{"capability:pred_int": False})
 
     def _get_toto_key(self):
         """Get a unique key for the Toto model based on configuration parameters.
