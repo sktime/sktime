@@ -245,8 +245,12 @@ def test_plot_series_uniform_treatment_of_int64_range_index_types():
     or not _check_soft_dependencies("matplotlib", severity="none"),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_plot_series_interval():
-    """Test prediction interval plotting functionality in plot_series."""
+@pytest.mark.parametrize("with_history", [False, True])
+def test_plot_series_interval(with_history):
+    """The interval for a short forecast uses the forecast scatter color."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_rgb
+
     from sktime.forecasting.base import ForecastingHorizon
     from sktime.forecasting.naive import NaiveForecaster
 
@@ -256,7 +260,14 @@ def test_plot_series_interval():
     fh = ForecastingHorizon(y[-3:].index, is_relative=False)
     pred = model.predict(fh)
     interval = model.predict_interval(fh)
-    plot_series(y[:-3], y[-3:], pred, pred_interval=interval)
+    series = (y[:-3], y[-3:], pred) if with_history else (pred,)
+    fig, ax = plot_series(*series, pred_interval=interval)
+    try:
+        fig.canvas.draw()
+        scatter, band = ax.collections[-2:]
+        assert to_rgb(band.get_facecolor()[0]) == to_rgb(scatter.get_facecolor()[0])
+    finally:
+        plt.close(fig)
 
 
 # Generically test whether plots only accepting univariate input run

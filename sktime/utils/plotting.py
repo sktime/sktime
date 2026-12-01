@@ -236,14 +236,22 @@ def plot_interval(ax, interval_df):
     _check_soft_dependencies("seaborn")
 
     import seaborn as sns
+    from matplotlib.collections import PathCollection
+    from matplotlib.lines import Line2D
 
     var_name = interval_df.columns.levels[0][0]
 
     n = len(interval_df.columns.levels[1])
+    colors = sns.color_palette("colorblind", n_colors=n)
     if n == 1:
-        colors = [ax.get_lines()[-1].get_c()]
-    else:
-        colors = sns.color_palette("colorblind", n_colors=n)
+        # Match the most recently plotted series, including short scatter series.
+        for artist in reversed(ax.get_children()):
+            if isinstance(artist, Line2D):
+                colors[0] = artist.get_color()
+                break
+            if isinstance(artist, PathCollection) and len(artist.get_facecolors()):
+                colors[0] = artist.get_facecolors()[0]
+                break
 
     for i, cov in enumerate(interval_df.columns.levels[1]):
         ax.fill_between(
