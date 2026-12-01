@@ -133,7 +133,13 @@ class TotoForecaster(BaseForecaster):
         ],
         "maintainers": ["JATAYU000"],
         "python_version": ">= 3.10",
-        "python_dependencies": ["torch>=2.5", "toto-ts>=0.1.3", "setuptools<82"],
+        # toto-ts pins numpy==1.26.4, but pyarrow>=26 needs numpy>=2
+        "python_dependencies": [
+            "torch>=2.5",
+            "toto-ts>=0.1.3",
+            "setuptools<82",
+            "pyarrow<26",
+        ],
         # CI and test flags
         # -----------------
         "capability:pretrain": True,
