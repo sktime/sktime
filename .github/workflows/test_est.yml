@@ -7,6 +7,9 @@ on:
 
 env:
   HF_TOKEN: ${{ secrets.HF_READ_TOKEN }}
+  # Preserve the active test name and traceback when a native dependency crashes.
+  PYTHONFAULTHANDLER: "1"
+  PYTHONUNBUFFERED: "1"
 
 jobs:
   test-est:
@@ -74,6 +77,26 @@ jobs:
 
       - name: Show dependencies
         run: uv pip list
+
+      - name: Show runtime and CPU capabilities
+        if: steps.python_compatibility.outputs.compatible == 'true'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import platform
+          import sys
+          from importlib.util import find_spec
+
+          print(sys.version)
+          print(platform.platform(), platform.machine(), platform.processor())
+          if find_spec("torch") is not None:
+              import torch
+
+              print("PyTorch:", torch.__version__)
+              print("CPU capability:", torch.backends.cpu.get_cpu_capability())
+              print("CPU threads:", torch.get_num_threads())
+              print(torch.__config__.show())
+          PY
 
       - name: Run general API conformance tests for ${{ matrix.flag }}
         if: steps.python_compatibility.outputs.compatible == 'true'
