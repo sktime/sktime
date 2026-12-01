@@ -136,12 +136,13 @@ class TotoForecaster(BaseForecaster):
         # toto-ts pins numpy==1.26.4, but pyarrow>=26 needs numpy>=2
         "python_dependencies": [
             "torch>=2.5",
-            "toto-ts>=0.1.3",
+            "toto-ts>=0.1.3; platform_system != 'Windows' or python_version < '3.13'",
             "setuptools<82",
             "pyarrow<26",
         ],
-        # numpy==1.26.4 (pinned by toto-ts) has no Windows wheel for Python 3.13+,
-        # the source build segfaults there, same as for NeuralProphet
+        # numpy==1.26.4 (pinned by toto-ts) has no wheel for Python 3.13+, and the
+        # MinGW source build on Windows segfaults on import. The marker on toto-ts
+        # keeps it from being installed there, env_marker then skips the estimator.
         "env_marker": 'platform_system != "Windows" or python_version < "3.13"',
         # CI and test flags
         # -----------------
