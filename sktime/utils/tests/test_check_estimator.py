@@ -116,6 +116,47 @@ def test_check_estimator_subset_tests():
     assert results_tests == expected_tests
 
 
+@pytest.mark.parametrize("estimator_kind", ["class", "instance", "dynamic"])
+def test_check_estimator_respects_skip_all(estimator_kind):
+    """Skip the full suite for class and instance test tags."""
+
+    class SkippedExponentTransformer(ExponentTransformer):
+        _tags = {"tests:skip_all": True}
+
+    if estimator_kind == "class":
+        estimator = SkippedExponentTransformer
+    elif estimator_kind == "instance":
+        estimator = SkippedExponentTransformer()
+    else:
+        estimator = ExponentTransformer().set_tags(**{"tests:skip_all": True})
+    assert check_estimator(estimator, verbose=False) == {}
+
+
+@pytest.mark.parametrize("estimator_kind", ["class", "instance", "dynamic"])
+def test_check_estimator_respects_skip_by_name(estimator_kind):
+    """Combine tagged test exclusions with explicit exclusions."""
+
+    class TaggedExponentTransformer(ExponentTransformer):
+        _tags = {"tests:skip_by_name": ["test_clone"]}
+
+    if estimator_kind == "class":
+        estimator = TaggedExponentTransformer
+    elif estimator_kind == "instance":
+        estimator = TaggedExponentTransformer()
+    else:
+        estimator = ExponentTransformer().set_tags(
+            **{"tests:skip_by_name": ["test_clone"]}
+        )
+    results = check_estimator(
+        estimator,
+        verbose=False,
+        tests_to_run=["test_clone", "test_repr", "test_get_params"],
+        tests_to_exclude="test_repr",
+    )
+
+    assert {name.split("[")[0] for name in results} == {"test_get_params"}
+
+
 @pytest.mark.skipif(
     not run_test_for_class(_get_test_names_for_obj),
     reason="run test only if softdeps are present and incrementally (if requested)",

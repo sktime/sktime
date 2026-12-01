@@ -3,6 +3,8 @@
 __author__ = ["fkiraly"]
 __all__ = ["check_estimator"]
 
+from inspect import isclass
+
 
 def check_estimator(
     estimator,
@@ -40,6 +42,7 @@ def check_estimator(
     ----------
     estimator : estimator class or estimator instance
         class or instance of the estimator to be tested
+        Estimators with the ``tests:skip_all`` tag run no tests.
 
         * if class: tests are run on the class, and all instances
           constructed via its ``create_test_instances_and_names`` method
@@ -71,6 +74,7 @@ def check_estimator(
 
     tests_to_exclude : str or list of str, names of tests to exclude. default = None
         removes tests that should not be run, after subsetting via tests_to_run.
+        Tests in the estimator's ``tests:skip_by_name`` tag are also excluded.
 
     fixtures_to_exclude : str or list of str, fixtures to exclude. default = None
         removes test-fixture combinations that should not be run.
@@ -143,6 +147,19 @@ def check_estimator(
         " `pip install sktime[dev]`"
     )
     _check_soft_dependencies("pytest", msg=msg)
+
+    if hasattr(estimator, "get_class_tag"):
+        get_tag = estimator.get_class_tag if isclass(estimator) else estimator.get_tag
+        if get_tag("tests:skip_all", False):
+            return {}
+
+        tagged_exclusions = get_tag("tests:skip_by_name", None) or []
+        if isinstance(tests_to_exclude, str):
+            tests_to_exclude = [tests_to_exclude]
+        tests_to_exclude = list(tests_to_exclude or [])
+        tests_to_exclude.extend(
+            name for name in tagged_exclusions if name not in tests_to_exclude
+        )
 
     try:
         _check_estimator_deps(estimator)
