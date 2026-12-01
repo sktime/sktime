@@ -140,6 +140,9 @@ class TotoForecaster(BaseForecaster):
             "setuptools<82",
             "pyarrow<26",
         ],
+        # numpy==1.26.4 (pinned by toto-ts) has no Windows wheel for Python 3.13+,
+        # the source build segfaults there, same as for NeuralProphet
+        "env_marker": 'platform_system != "Windows" or python_version < "3.13"',
         # CI and test flags
         # -----------------
         "capability:pretrain": True,
