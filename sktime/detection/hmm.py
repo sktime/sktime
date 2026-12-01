@@ -298,6 +298,11 @@ class HMM(BaseDetector):
             The callables should take a value and return a probability when passed
             a single observation. All functions should be properly normalized PDFs
             over the same space as the observed data.
+            For speed, each callable is first tried on the whole observation array,
+            and called once per observation only if that fails, or if the result is
+            not a numeric array of shape [num_observations] that agrees with scalar
+            calls on a few sampled observations. Callables that accept arrays should
+            therefore be elementwise.
         observations : 1D np.ndarray, shape = [num_observations]
             Observations to apply labels to.
 
@@ -310,18 +315,48 @@ class HMM(BaseDetector):
             could havbe been generated (ie emitted) from each of the hidden states
             Each entry should be between 0 and 1
         """
-        # assign emission probabilities from each state to each position:
+        num_obs = len(observations)
+        num_checks = 5  # number of observations to check against scalar calls
+        check_ids = np.linspace(0, num_obs - 1, num_checks, dtype=int)
 
-        emi_probs = np.zeros(shape=(len(emission_funcs), len(observations)))
+        # assign emission probabilities from each state to each position:
+        emi_probs = np.zeros(shape=(len(emission_funcs), num_obs))
         for state_id, emission in enumerate(emission_funcs):
             if isinstance(emission, tuple):
-                emission_func = emission[0]
-                kwargs = emission[1]
-                emi_probs[state_id, :] = np.array(
-                    [emission_func(x, **kwargs) for x in observations]
-                )
+                emission_func, kwargs = emission[0], emission[1]
             else:
-                emi_probs[state_id, :] = np.array([emission(x) for x in observations])
+                emission_func, kwargs = emission, {}
+
+            # fast path: a single call on all observations. Not worth it if there
+            # are no more observations than scalar calls needed for the check.
+            if num_obs > num_checks:
+                try:
+                    # pass a copy, so in-place callables cannot alter observations
+                    probs = np.asarray(emission_func(observations.copy(), **kwargs))
+                    if probs.shape == (num_obs,) and probs.dtype.kind in "biuf":
+                        # evenly spaced, as neighbors tend to be in the same state
+                        expected = [
+                            emission_func(x, **kwargs) for x in observations[check_ids]
+                        ]
+                        # atol=0, as densities can be arbitrarily small
+                        if np.allclose(
+                            probs[check_ids],
+                            expected,
+                            rtol=1e-10,
+                            atol=0,
+                            equal_nan=True,
+                        ):
+                            emi_probs[state_id, :] = probs
+                            continue
+                except Exception:  # noqa: S110
+                    # callable does not support arrays. Genuine errors are not
+                    # hidden, they are raised again by the scalar calls below.
+                    pass
+
+            # fallback: one call per observation
+            emi_probs[state_id, :] = np.array(
+                [emission_func(x, **kwargs) for x in observations]
+            )
         return emi_probs
 
     @staticmethod
