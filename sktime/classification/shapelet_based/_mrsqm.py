@@ -58,7 +58,7 @@ class MrSQM(_DelegatedClassifier):
     >>> model = MrSQM(random_state=42)  # doctest: +SKIP
     >>> _ = model.fit(X_train, y_train)  # doctest: +SKIP
     >>> y_pred = model.predict(X_test)  # doctest: +SKIP
-    >>> y_pred.shape # doctest: +SKIP
+    >>> y_pred.shape  # doctest: +SKIP
     """
 
     _tags = {
