@@ -4235,8 +4235,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/120083366?v=4",
       "profile": "https://github.com/hasanfaesal",
       "contributions": [
+        "bug",
         "code",
-        "doc"
+        "doc",
+        "test"
       ]
     },
     {
@@ -4436,6 +4438,27 @@
       "profile": "https://www.markstudios.com",
       "contributions": [
         "doc"
+      ]
+    },
+    {
+      "login": "AdrianJBHughes",
+      "name": "Adrian Hughes",
+      "avatar_url": "https://avatars.githubusercontent.com/u/6243296?v=4",
+      "profile": "https://github.com/AdrianJBHughes",
+      "contributions": [
+        "bug",
+        "code",
+        "test"
+      ]
+    },
+    {
+      "login": "YuvrajVerma09arch",
+      "name": "Yuvraj Verma",
+      "avatar_url": "https://avatars.githubusercontent.com/u/222043891?v=4",
+      "profile": "https://github.com/YuvrajVerma09arch",
+      "contributions": [
+        "doc",
+        "code"
       ]
     },
     {
