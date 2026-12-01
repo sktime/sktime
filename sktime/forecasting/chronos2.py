@@ -313,9 +313,18 @@ class Chronos2Forecaster(BaseForecaster):
     @classmethod
     def get_test_params(cls, parameter_set="default"):
         """Return testing parameter settings for the estimator."""
+        # Match the reference tests' portable float32 CPU inference settings.
+        # bfloat16 inference can select hardware-specific native CPU kernels.
         return [
-            {"model_path": "amazon/chronos-2"},
-            {"model_path": "amazon/chronos-2", "seed": 42},
+            {
+                "model_path": "amazon/chronos-2",
+                "config": {"device_map": "cpu", "torch_dtype": "float32"},
+            },
+            {
+                "model_path": "amazon/chronos-2",
+                "config": {"device_map": "cpu", "torch_dtype": "float32"},
+                "seed": 42,
+            },
         ]
 
 
