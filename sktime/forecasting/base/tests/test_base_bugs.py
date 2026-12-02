@@ -47,7 +47,7 @@ def test_heterogeneous_get_fitted_params():
     fh = 2
 
     N_t = len(y_agg.index.get_level_values(2).unique())
-    initial_window_cv_len = N_t - (N_cv_fold - 1) * step_cv - fh[-1]
+    initial_window_cv_len = N_t - (N_cv_fold - 1) * step_cv - fh
 
     cv = ExpandingWindowSplitter(
         initial_window=initial_window_cv_len,
