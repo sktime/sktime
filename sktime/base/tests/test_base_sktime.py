@@ -3,6 +3,8 @@
 
 __author__ = ["fkiraly"]
 
+import pytest
+
 
 def test_get_fitted_params_sklearn():
     """Tests fitted parameter retrieval with sklearn components.
@@ -66,46 +68,50 @@ def test_clone_nested_sklearn():
     assert original_model.get_params()["estimator__random_state"] == 5
 
 
-def test_load_warns_on_version_mismatch():
-    """Tests that loading an object saved with a different sktime version warns.
-
-    Raises
-    ------
-    AssertionError if a UserWarning mentioning the sktime version mismatch is
-    not raised when deserializing an object saved with a different version.
-    """
-    import warnings
-
+def _save_load(obj, to_file, tmp_path):
+    """Save ``obj`` in memory or to a file, then load it back with ``load``."""
     from sktime.base import load
+
+    if to_file:
+        obj.save(tmp_path / "estimator")
+        return load(tmp_path / "estimator.zip")
+    return load(obj.save())
+
+
+@pytest.mark.parametrize("to_file", [False, True])
+def test_load_warns_on_version_mismatch(to_file, tmp_path):
+    """Tests that loading an object saved with another sktime version warns."""
     from sktime.forecasting.naive import NaiveForecaster
 
     forecaster = NaiveForecaster()
     # simulate an object that was saved by an older sktime version
     forecaster.set_tags(sktime_version="0.0.0")
-    cls, stored = forecaster.save()
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        load((cls, stored))
+    with pytest.warns(UserWarning, match="saved with sktime version 0.0.0"):
+        loaded = _save_load(forecaster, to_file, tmp_path)
 
-    version_warnings = [w for w in caught if "sktime version" in str(w.message)]
-    assert len(version_warnings) == 1
-    assert issubclass(version_warnings[0].category, UserWarning)
+    assert isinstance(loaded, NaiveForecaster)
 
 
-def test_load_no_warning_on_version_match():
-    """Tests that no version-mismatch warning is raised when versions match."""
+@pytest.mark.parametrize("to_file", [False, True])
+@pytest.mark.parametrize("has_version_tag", [True, False])
+def test_load_no_warning_on_version_match(to_file, has_version_tag, tmp_path):
+    """Tests that no version warning is raised for same-version or older dumps.
+
+    Dumps made before ``sktime_version`` was set as a dynamic tag carry no
+    version information, and should load without warning.
+    """
     import warnings
 
-    from sktime.base import load
     from sktime.forecasting.naive import NaiveForecaster
 
     forecaster = NaiveForecaster()
-    cls, stored = forecaster.save()
+    if not has_version_tag:
+        # simulate a dump made before the sktime_version tag was dynamic
+        del forecaster._tags_dynamic["sktime_version"]
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        load((cls, stored))
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*sktime version")
+        loaded = _save_load(forecaster, to_file, tmp_path)
 
-    version_warnings = [w for w in caught if "sktime version" in str(w.message)]
-    assert len(version_warnings) == 0
+    assert isinstance(loaded, NaiveForecaster)
