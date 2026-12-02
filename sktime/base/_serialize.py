@@ -32,6 +32,14 @@ def load(serial):
     -------
     Deserialized self resulting in output `serial`, of `cls.save`
 
+    Warns
+    -----
+    UserWarning
+        If the object was saved with a different ``sktime`` version than the
+        one currently installed. Serialized objects are not guaranteed to be
+        compatible across ``sktime`` versions, and loading may succeed but
+        produce an invalid object.
+
     Examples
     --------
     Example 1: saving an estimator in-memory and loading it back
