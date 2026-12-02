@@ -555,7 +555,7 @@ class ARARForecaster(BaseForecaster):
             The forecasting horizon with the steps ahead to predict.
         X : pd.DataFrame, optional (default=None)
             Exogenous time series (ignored, not supported by ARAR).
-        coverage : float or list of float, optional (default=0.90)
+        coverage : list of float (guaranteed not None and floats in [0,1] interval)
             Nominal coverage(s) of the prediction intervals.
 
         Returns
