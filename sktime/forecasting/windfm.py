@@ -16,6 +16,20 @@ from sktime.utils.singleton import _multiton
 from sktime.utils.warnings import warn
 
 
+def _resolve_device(device):
+    """Resolve automatic device selection while preserving explicit values."""
+    if device != "auto":
+        return device
+
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 class WindFMForecaster(BaseForecaster):
     """WindFM zero-shot forecaster for wind power data.
 
@@ -35,7 +49,8 @@ class WindFMForecaster(BaseForecaster):
         The default is the WindFM-Tokenizer checkpoint [5]_. The released
         WindFM-Tokenizer-robust is also available [6]_.
     device : str, default="cpu"
-        Device used for model and tokenizer inference.
+        Device used for model and tokenizer inference. ``"auto"`` selects CUDA,
+        then MPS, then CPU.
     columns : list of str or None, default=None
         Optional mapping from columns in ``X`` to WindFM weather covariates.
         If provided, it must contain five entries ordered as ``"wind_speed"``,
@@ -67,7 +82,12 @@ class WindFMForecaster(BaseForecaster):
     and ``X`` to contain the historical weather covariates required by WindFM:
     wind speed, wind direction, density, temperature, and pressure. WindFM
     generates sample paths internally; this wrapper returns the median across
-    those samples as a point forecast.
+    those samples as a point forecast. ``predict_proba`` returns an ``skpro``
+    ``Empirical`` distribution over the sample paths, and ``predict_quantiles``
+    returns the quantiles of that distribution, i.e., the inverse of the
+    empirical cdf of the samples, without interpolation between samples.
+    The number of samples is set via ``sample_count`` in ``predict_kwargs``,
+    and defaults to 1, in which case all quantiles coincide.
 
     WindFM was trained with UTC timestamps. If the input index is not
     datetime-like, synthetic timestamps are generated from ``start`` and
@@ -142,6 +162,7 @@ class WindFMForecaster(BaseForecaster):
     """
 
     _tags = {
+        "category": ["deep_learning", "foundation_model"],
         "y_inner_mtype": "pd.Series",
         "X_inner_mtype": "pd.DataFrame",
         "X-y-must-have-same-index": True,
@@ -164,6 +185,20 @@ class WindFMForecaster(BaseForecaster):
         ],
         "tests:vm": True,
         "tests:libs": ["sktime.libs.windfm"],
+        "tests:specific": ["sktime.forecasting.tests.test_windfm"],
+        # Shorthands
+        # ----------
+        "shorthands": {
+            "windfm": (
+                'WindFMForecaster(model_path="NeoQuasar/WindFM", '
+                'tokenizer_path="NeoQuasar/WindFM-Tokenizer", deterministic=True)'
+            ),
+            "windfm_robust": (
+                'WindFMForecaster(model_path="NeoQuasar/WindFM-robust", '
+                'tokenizer_path="NeoQuasar/WindFM-Tokenizer-robust", '
+                "deterministic=True)"
+            ),
+        },
     }
 
     _target_col = "power"
@@ -198,6 +233,10 @@ class WindFMForecaster(BaseForecaster):
         self.deterministic = deterministic
 
         super().__init__()
+
+    def __post_init__(self):
+        """Post-initialization setup."""
+        self._device = _resolve_device(self.device)
 
     def _fit(self, y, X=None, fh=None):
         """Fit forecaster to training data.
@@ -295,7 +334,7 @@ class WindFMForecaster(BaseForecaster):
         ----------
         fh : guaranteed to be ForecastingHorizon
             The forecasting horizon with the steps ahead to to predict.
-        X :  sktime time series object, optional (default=None)
+        X : sktime time series object, optional (default=None)
             guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
             Exogeneous time series for the forecast
         alpha : list of float (guaranteed not None and floats in [0,1] interval)
@@ -313,9 +352,58 @@ class WindFMForecaster(BaseForecaster):
         """
         pred_df, y_index = self._predict_samples(fh)
 
-        quantiles = np.quantile(pred_df.to_numpy(), q=alpha, axis=1).T
+        # inverse empirical cdf, same as the Empirical quantiles in _predict_proba
+        samples = np.sort(pred_df.to_numpy(), axis=1)
+        cumulative_probability = np.arange(1, samples.shape[1] + 1) / samples.shape[1]
+        quantile_indices = np.searchsorted(cumulative_probability, np.asarray(alpha))
+        quantiles = samples[:, quantile_indices]
         columns = pd.MultiIndex.from_product([self._get_varnames(), alpha])
         return pd.DataFrame(quantiles, index=y_index, columns=columns)
+
+    def _predict_proba(self, fh, X=None, marginal=True):
+        """Compute/return fully probabilistic forecasts.
+
+        private _predict_proba containing the core logic,
+            called from predict_proba and probabilistic prediction methods
+
+        State required:
+            Requires state to be "fitted".
+
+        Accesses in self:
+            Fitted model attributes ending in "_"
+            self.cutoff
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to to predict.
+        X : sktime time series object, optional (default=None)
+            guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
+            Exogeneous time series for the forecast
+        marginal : bool, optional (default=True)
+            whether returned distribution is marginal by time index
+
+        Returns
+        -------
+        pred_dist : sktime BaseDistribution
+            predictive distribution
+            if marginal=True, will be marginal distribution by time point
+            if marginal=False and implemented by method, will be joint
+        """
+        from skpro.distributions import Empirical
+
+        pred_df, y_index = self._predict_samples(fh)
+
+        sample_index = pd.MultiIndex.from_product(
+            [pred_df.columns, y_index], names=["sample", y_index.name]
+        )
+        samples = pd.DataFrame(
+            pred_df.to_numpy().T.reshape(-1, 1),
+            index=sample_index,
+            columns=self._get_varnames(),
+        )
+
+        return Empirical(samples, time_indep=marginal)
 
     def _predict_samples(self, fh):
         """Generate WindFM sample paths for a future horizon."""
@@ -352,7 +440,7 @@ class WindFMForecaster(BaseForecaster):
         return WindFMPredictor(
             self.model_,
             self.tokenizer_,
-            device=self.device,
+            device=self._device,
             max_context=self.max_context_,
             clip=self.clip,
         )
@@ -447,7 +535,7 @@ class WindFMForecaster(BaseForecaster):
             key=self._get_unique_key(),
             model_path=self.model_path,
             tokenizer_path=self.tokenizer_path,
-            device=self.device,
+            device=self._device,
         ).load()
 
         return tokenizer, model
@@ -457,7 +545,7 @@ class WindFMForecaster(BaseForecaster):
         key = {
             "model_path": self.model_path,
             "tokenizer_path": self.tokenizer_path,
-            "device": self.device,
+            "device": self._device,
         }
         return str(sorted(key.items()))
 

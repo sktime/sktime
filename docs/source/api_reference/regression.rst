@@ -65,6 +65,7 @@ Deep learning
     cnn.CNNRegressorTorch
     cntc.CNTCRegressor
     cntc.CNTCRegressorTorch
+    convtimenet.ConvTimeNetRegressor
     convtran.ConvTranRegressorTorch
     fcn.FCNRegressor
     fcn.FCNRegressorTorch
@@ -79,6 +80,7 @@ Deep learning
     mlp.MLPRegressor
     mlp.MLPRegressorTorch
     resnet.ResNetRegressor
+    resnet.ResNetRegressorTorch
     rnn.SimpleRNNRegressor
     rnn.SimpleRNNRegressorTorch
     tapnet.TapNetRegressor

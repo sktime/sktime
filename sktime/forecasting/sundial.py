@@ -47,7 +47,8 @@ class SundialForecaster(BaseForecaster):
         fine-tuning is recommended before forecasting.
     device : str, int, or torch.device, default="cpu"
         Device on which to place the model, for example ``"cpu"``,
-        ``"cuda"``, or ``"cuda:0"``.
+        ``"cuda"``, ``"cuda:0"``, or ``"auto"``. ``"auto"`` is passed to
+        transformers ``device_map`` and selects an available accelerator.
     dtype : torch.dtype or str, optional (default=None)
         Data type used for model loading, following the ``transformers``
         ``dtype`` convention, for example ``torch.float16``,
@@ -95,7 +96,7 @@ class SundialForecaster(BaseForecaster):
     >>> y = load_airline()
     >>> forecaster = SundialForecaster()  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Running with explicit device, dtype, and sampling settings:
 
@@ -109,7 +110,7 @@ class SundialForecaster(BaseForecaster):
     ...     forward_kwargs={"num_samples": 20},
     ...     random_state=42,
     ... )
-    >>> y_pred = forecaster.fit(y).predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.fit(y).predict(fh=3)  # doctest: +SKIP
 
     Passing Sundial and Transformers generation options through
     ``forward_kwargs``:
@@ -120,7 +121,7 @@ class SundialForecaster(BaseForecaster):
     >>> forecaster = SundialForecaster(  # doctest: +SKIP
     ...     forward_kwargs={"num_samples": 20, "revin": False},
     ... )
-    >>> y_pred = forecaster.fit(y).predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.fit(y).predict(fh=3)  # doctest: +SKIP
 
     Quantile prediction from generated samples:
 
@@ -132,7 +133,7 @@ class SundialForecaster(BaseForecaster):
     ... )
     >>> forecaster.fit(y)  # doctest: +SKIP
     >>> y_pred = forecaster.predict_quantiles(  # doctest: +SKIP
-    ...     fh=[1, 2, 3],
+    ...     fh=3,
     ...     alpha=[0.1, 0.5, 0.9],
     ... )
 
@@ -170,10 +171,11 @@ class SundialForecaster(BaseForecaster):
     ... )
     >>> forecaster.pretrain(y_panel)  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
     """
 
     _tags = {
+        "category": ["deep_learning", "foundation_model"],
         "y_inner_mtype": "pd.DataFrame",
         "capability:multivariate": True,
         "capability:exogenous": False,
@@ -188,6 +190,7 @@ class SundialForecaster(BaseForecaster):
         "python_dependencies": ["transformers[torch]~=4.40.0"],
         "tests:vm": True,
         "tests:libs": ["sktime.libs.sundial"],
+        "tests:specific": ["sktime.forecasting.tests.test_sundial_golden"],
     }
 
     def __init__(
@@ -456,7 +459,7 @@ class SundialForecaster(BaseForecaster):
             alpha = [0.1, 0.5, 0.9]
         alpha = [round(i, 3) for i in alpha]
 
-        preds = np.quantile(samples, q=alpha, axis=1)
+        preds = np.quantile(samples, q=alpha, axis=1, method="inverted_cdf")
         preds = np.moveaxis(preds, 0, -1)
         preds = preds[:, preds_idx, :]
         preds = preds.transpose(1, 0, 2).reshape(len(preds_idx), -1)
@@ -469,6 +472,57 @@ class SundialForecaster(BaseForecaster):
         )
 
         return pred_quantiles
+
+    def _predict_proba(self, fh, X, marginal=True):
+        """Compute/return fully probabilistic forecasts from generated samples.
+
+        private _predict_proba containing the core logic, called from predict_proba
+
+        State required:
+            Requires state to be "fitted".
+
+        Accesses in self:
+            Fitted model attributes ending in "_"
+            self.cutoff
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to to predict.
+        X : sktime time series object, optional (default=None)
+            guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
+            Exogeneous time series for the forecast
+        marginal : bool, optional (default=True)
+            whether returned distribution is marginal by time index
+
+        Returns
+        -------
+        pred_dist : skpro.distributions.empirical.Empirical
+            predictive distribution from generated sample paths
+        """
+        from skpro.distributions.empirical import Empirical
+
+        samples, fh, preds_idx = self._generate_samples(fh)
+
+        preds = samples[:, :, preds_idx]
+        pred_index = fh.to_absolute_index(self.cutoff)
+        n_series, n_samples, _ = preds.shape
+        sample_index = pd.MultiIndex.from_product(
+            [range(n_samples), pred_index],
+            names=["sample", *pred_index.names],
+        )
+        samples_df = pd.DataFrame(
+            preds.transpose(1, 2, 0).reshape(-1, n_series),
+            index=sample_index,
+            columns=self.context_.columns,
+        )
+
+        return Empirical(
+            samples_df,
+            time_indep=marginal,
+            index=pred_index,
+            columns=self.context_.columns,
+        )
 
     def _generate_samples(self, fh):
         """Generate raw Sundial sample paths for prediction.
@@ -499,6 +553,7 @@ class SundialForecaster(BaseForecaster):
         from sklearn.utils import check_random_state
 
         self.model_ = self._load_model()
+        self.model_.eval()
 
         if fh is None:
             fh = self.fh
@@ -661,8 +716,10 @@ class _CachedSundial:
             self.model_ = self._load_from_path()
         else:
             self.model_ = self._load_randomly()
-
-        self.model_ = self.model_.to(self.device, dtype=self.dtype)
+            if self.device not in (None, "auto"):
+                self.model_ = self.model_.to(self.device, dtype=self.dtype)
+            elif self.dtype is not None:
+                self.model_ = self.model_.to(dtype=self.dtype)
 
         return self.model_
 
@@ -675,7 +732,11 @@ class _CachedSundial:
             config = SundialConfig.from_dict(config)
 
         return SundialForPrediction.from_pretrained(
-            self.model_path, config=config, ignore_mismatched_sizes=True
+            self.model_path,
+            config=config,
+            ignore_mismatched_sizes=True,
+            device_map=self.device,
+            torch_dtype=self.dtype,
         )
 
     def _load_randomly(self):
