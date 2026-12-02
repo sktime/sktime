@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from sktime.performance_metrics.detection._randindex import RandIndex
 from sktime.tests.test_all_estimators import BaseFixtureGenerator, QuickTester
 
 
@@ -74,3 +75,34 @@ class TestAllDetectionMetrics(DetectionMetricFixtureGenerator, QuickTester):
                 metric(y_pred)
             with pytest.raises(TypeError):
                 metric(y_pred=y_pred)
+
+
+@pytest.mark.parametrize(
+    "input_format", ["start_end", "integer_ilocs", "interval_ilocs"]
+)
+@pytest.mark.parametrize("with_label", [False, True])
+def test_rand_index_extract_segments(input_format, with_label):
+    """Test segment extraction for supported formats and label fallback."""
+    index = [10, 20]
+    if input_format == "start_end":
+        y = pd.DataFrame({"start": [0, 1], "end": [1, 2]}, index=index)
+    elif input_format == "integer_ilocs":
+        y = pd.DataFrame({"ilocs": [0, 1]}, index=index)
+    else:
+        y = pd.DataFrame(
+            {
+                "ilocs": pd.arrays.IntervalArray.from_tuples([(0, 1), (1, 2)])
+            },
+            index=index,
+        )
+
+    labels = ["first", "second"] if with_label else index
+    if with_label:
+        y["label"] = labels
+
+    segments = RandIndex()._extract_segments(y, "y")
+
+    assert segments == [
+        {"start": 0, "end": 1, "label": labels[0]},
+        {"start": 1, "end": 2, "label": labels[1]},
+    ]
