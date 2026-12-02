@@ -76,6 +76,7 @@ def test_load_warns_on_version_mismatch():
     """
     import warnings
 
+    from sktime.base import load
     from sktime.forecasting.naive import NaiveForecaster
 
     forecaster = NaiveForecaster()
@@ -85,7 +86,7 @@ def test_load_warns_on_version_mismatch():
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        cls.load_from_serial(stored)
+        load((cls, stored))
 
     version_warnings = [w for w in caught if "sktime version" in str(w.message)]
     assert len(version_warnings) == 1
@@ -96,6 +97,7 @@ def test_load_no_warning_on_version_match():
     """Tests that no version-mismatch warning is raised when versions match."""
     import warnings
 
+    from sktime.base import load
     from sktime.forecasting.naive import NaiveForecaster
 
     forecaster = NaiveForecaster()
@@ -103,7 +105,7 @@ def test_load_no_warning_on_version_match():
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        cls.load_from_serial(stored)
+        load((cls, stored))
 
     version_warnings = [w for w in caught if "sktime version" in str(w.message)]
     assert len(version_warnings) == 0
