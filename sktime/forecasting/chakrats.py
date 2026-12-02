@@ -235,18 +235,19 @@ class ChakraTSForecaster(BaseForecaster):
         horizon = int(max(fh.to_relative(self.cutoff)))
         index = ForecastingHorizon(range(1, horizon + 1)).to_absolute(self.cutoff)
         index = index.to_pandas()
-        history = self._cur_y.to_numpy(dtype=np.float32).T  # (n_targets, T)
+        # (n_targets, T)
+        history = self._cur_y.to_numpy(dtype=np.float32, na_value=np.nan).T
         known = None
         if self._cur_X is not None:
             if X is None:
                 raise ValueError(
                     "X was passed to fit, so predict needs X over the forecast steps"
                 )
-            future = X.reindex(index)
-            if future.isna().all(axis=1).any():
+            if not index.isin(X.index).all():
                 raise ValueError(
                     f"X must cover every forecast step 1..{horizon} after the cutoff"
                 )
+            future = X.reindex(index)
             past = self._cur_X.reindex(self._cur_y.index)
             known = {}
             for col in past.columns:
@@ -256,7 +257,9 @@ class ChakraTSForecaster(BaseForecaster):
                 )
                 numeric = is_numeric_dtype(past[col]) and not is_bool_dtype(past[col])
                 known[col] = (
-                    both.to_numpy(dtype=np.float32) if numeric else both.to_numpy()
+                    both.to_numpy(dtype=np.float32, na_value=np.nan)
+                    if numeric
+                    else both.to_numpy(na_value=np.nan)
                 )
         out = self.model_.forecast(
             [history],

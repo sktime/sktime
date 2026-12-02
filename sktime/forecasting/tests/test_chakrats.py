@@ -220,3 +220,50 @@ def test_chakrats_categorical_covariates_with_new_categories():
     forecaster.fit(y, X=X.iloc[:132].astype({"promo": pd.CategoricalDtype(["a", "b"])}))
     y_pred = forecaster.predict(fh=[1, 2, 3], X=X.iloc[132:])
     assert y_pred.notna().all().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_nullable_numeric_and_all_nan_future_covariates():
+    """Nullable numeric pd.NA and all-NaN future X rows are handled as missing."""
+    y = _airline_train(log=True)
+    index = load_airline().index
+    X = pd.DataFrame(
+        {
+            "count": pd.Series(
+                [i if i % 10 != 0 else pd.NA for i in range(144)],
+                index=index,
+                dtype="Int64",
+            ),
+            "val": pd.Series(
+                [float(i) if i != 132 else pd.NA for i in range(144)],
+                index=index,
+                dtype="Float64",
+            ),
+        },
+        index=index,
+    )
+    X.iloc[132] = pd.NA  # all-NaN future row at step 1, still covers index
+    forecaster = ChakraTSForecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y, X=X.iloc[:132])
+    y_pred = forecaster.predict(fh=[1, 2, 3], X=X.iloc[132:135])
+    assert y_pred.shape == (3,)
+    assert y_pred.notna().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_missing_future_X_step_raises():
+    """Missing timestamp in future X raises ValueError."""
+    y = _airline_train(log=True)
+    index = load_airline().index
+    X = pd.DataFrame({"num": np.arange(144, dtype=float)}, index=index)
+    forecaster = ChakraTSForecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y, X=X.iloc[:132])
+    with pytest.raises(ValueError, match="X must cover every forecast step"):
+        forecaster.predict(fh=[1, 2, 3], X=X.iloc[[132, 134]])
+
