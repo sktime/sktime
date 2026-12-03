@@ -214,6 +214,8 @@ def test_predict_quantiles_from_interval_multivariate():
 )
 def test_predict_var_no_private_defaults():
     """Verify _predict_var works without private parameter defaults."""
+    from inspect import signature
+
     import numpy as np
     import pandas as pd
 
@@ -254,6 +256,10 @@ def test_predict_var_no_private_defaults():
                 index=index,
                 columns=self.cols_,
             )
+
+    assert signature(BaseForecaster._predict_var) == signature(
+        _VarOnlyForecaster._predict_var
+    )
 
     y = pd.Series(range(1, 21), dtype=float)
     forecaster = _VarOnlyForecaster().fit(y, fh=[1, 2])

@@ -176,15 +176,18 @@ class _PredictProbaMixin:
 
         return pred_int
 
-    def _predict_var(self, cov, **kwargs):
+    def _predict_var(self, fh, X, cov):
         """Compute/return variance forecasts.
 
         private _predict_var containing the core logic, called from predict_var
 
         Parameters
         ----------
-        kwargs : dict of proba prediction arguments
-        cov : bool, optional (default=False)
+        fh : ForecastingHorizon
+            Forecasting horizon.
+        X : time series or None
+            Exogenous data for the forecast.
+        cov : bool
             if True, computes covariance matrix forecast.
             if False, computes marginal variance forecasts.
 
@@ -236,7 +239,7 @@ class _PredictProbaMixin:
 
         if implements_proba:
             # todo: this works only univariate now, need to implement multivariate
-            pred_dist = self.predict_proba(**kwargs)
+            pred_dist = self.predict_proba(fh=fh, X=X)
             pred_var = pred_dist.var()
 
             return pred_var
@@ -245,7 +248,7 @@ class _PredictProbaMixin:
         #   we get quantile forecasts for first and third quartile
         #   return variance of normal distribution with that first and third quartile
         if implements_interval or implements_quantiles:
-            pred_int = self._predict_interval(coverage=[0.5], **kwargs)
+            pred_int = self._predict_interval(fh=fh, X=X, coverage=[0.5])
             var_names = pred_int.columns.get_level_values(0).unique()
             vars_dict = {}
             for i in var_names:
