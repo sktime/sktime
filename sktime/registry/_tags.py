@@ -4154,6 +4154,33 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+# Distribution tags
+# -----------------
+
+
+class approx_var_spl(_BaseTag):
+    """Sample size for the Monte Carlo approximation of distribution variance.
+
+    - String name: ``"approx_var_spl"``
+    - Applies to: distributions
+    - Values: integer
+    - Default: ``1000``
+
+    The sampling-based fallback for ``var`` draws two samples of this size
+    when the distribution does not implement its own variance calculation.
+    """
+
+    _tags = {
+        "tag_name": "approx_var_spl",
+        "parent_type": "distribution",
+        "tag_type": "int",
+        "short_descr": (
+            "sample size used in approximating generative variance if not available"
+        ),
+        "user_facing": True,
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4219,12 +4246,6 @@ ESTIMATOR_TAG_REGISTER = [
         "distribution",
         "int",
         "sample size used in approximating generative mean if not available",
-    ),
-    (
-        "approx_var_spl",
-        "distribution",
-        "int",
-        "sample size used in approximating generative variance if not available",
     ),
     (
         "approx_energy_spl",
