@@ -96,3 +96,111 @@ def test_toto_exogenous_predictions_match_source_reference():
         rtol=1e-5,
         atol=1e-4,
     )
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(TotoForecaster, severity="none"),
+    reason="run test only if TotoForecaster soft dependencies are present",
+)
+@pytest.mark.parametrize("marginal", [True, False])
+def test_toto_predict_proba_consistent_with_predict_quantiles(marginal):
+    """predict_proba quantiles agree with predict_quantiles, see #10566."""
+    pytest.importorskip("skpro")
+    from skpro.distributions import Empirical
+
+    y_train = load_airline().iloc[:-16]
+    fh = [1, 2, 5]
+    num_samples = 8
+    forecaster = TotoForecaster(
+        model_path="Datadog/Toto-Open-Base-1.0",
+        device="cpu",
+        seed=0,
+        num_samples=num_samples,
+        samples_per_batch=num_samples,
+    )
+    forecaster.fit(y_train, fh=fh)
+
+    # includes levels on and between the steps of the empirical cdf
+    alpha = [0.1, 0.25, 0.3, 0.5, 0.6, 0.75, 0.9]
+    q_direct = forecaster.predict_quantiles(alpha=alpha)
+    pred_dist = forecaster.predict_proba(marginal=marginal)
+
+    assert isinstance(pred_dist, Empirical)
+    assert pred_dist.time_indep == marginal
+    assert len(pred_dist.spl) == num_samples * len(fh)
+    pd.testing.assert_index_equal(pred_dist.index, q_direct.index)
+
+    q_proba = pred_dist.quantile(alpha=alpha)
+    np.testing.assert_allclose(q_proba.to_numpy(), q_direct.to_numpy())
+
+    # quantiles are sample values, no interpolation between samples
+    spl = pred_dist.spl.to_numpy().reshape(num_samples, len(fh))
+    for i in range(len(fh)):
+        assert np.isin(q_direct.to_numpy()[i], spl[:, i]).all()
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(TotoForecaster, severity="none"),
+    reason="run test only if TotoForecaster soft dependencies are present",
+)
+def test_toto_predict_proba_multivariate_and_clamp():
+    """Multivariate y keeps columns apart, and top quantile is the max sample."""
+    pytest.importorskip("skpro")
+
+    # columns on very different scales, so a swapped mapping would be obvious
+    y = pd.DataFrame(
+        {
+            "small": np.sin(np.arange(60) / 4) + 5,
+            "large": 1000 * (np.cos(np.arange(60) / 5) + 5),
+        },
+        index=pd.RangeIndex(60),
+    )
+    fh = [1, 3]
+    # 7 is not a power of 2, so the cumulative weights do not sum to exactly 1
+    num_samples = 7
+    forecaster = TotoForecaster(
+        model_path="Datadog/Toto-Open-Base-1.0",
+        device="cpu",
+        seed=0,
+        num_samples=num_samples,
+        samples_per_batch=num_samples,
+        prediction_type="median",
+    )
+    forecaster.fit(y, fh=fh)
+
+    # largest alpha below 1, which is above the last cumulative weight for 7 samples
+    alpha_top = float(np.nextafter(1.0, 0.0))
+    alpha = [0.1, 0.5, 0.9, alpha_top]
+    q_direct = forecaster.predict_quantiles(alpha=alpha)
+    pred_dist = forecaster.predict_proba()
+
+    assert list(pred_dist.columns) == ["small", "large"]
+    assert (q_direct["large"] > 100 * q_direct["small"]).all().all()
+
+    # the median of an odd number of samples is the point forecast
+    y_pred = forecaster.predict()
+    np.testing.assert_allclose(
+        q_direct.xs(0.5, axis=1, level=1).to_numpy(), y_pred.to_numpy()
+    )
+
+    # same quantiles as the distribution, for levels where Empirical is defined
+    alpha_in = [0.1, 0.5, 0.9]
+    q_proba = pred_dist.quantile(alpha=alpha_in)
+    np.testing.assert_allclose(q_proba.to_numpy(), q_direct[q_proba.columns].to_numpy())
+
+    # the top quantile is the largest sample, instead of an out of bounds index
+    max_sample = pred_dist.spl.groupby(level=1).max().loc[q_direct.index]
+    np.testing.assert_allclose(
+        q_direct.xs(alpha_top, axis=1, level=1).to_numpy(), max_sample.to_numpy()
+    )
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(TotoForecaster, severity="none"),
+    reason="run test only if TotoForecaster soft dependencies are present",
+)
+def test_toto_pred_int_tag_requires_num_samples():
+    """The pred_int tag is False if num_samples is None, since no samples are drawn."""
+    assert TotoForecaster().get_tag("capability:pred_int")
+    assert TotoForecaster(num_samples=5).get_tag("capability:pred_int")
+    assert not TotoForecaster(num_samples=None).get_tag("capability:pred_int")
