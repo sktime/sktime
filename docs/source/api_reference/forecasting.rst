@@ -641,6 +641,14 @@ Pre-trained and foundation models
 Domain agnostic foundation models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+.. currentmodule:: sktime.forecasting.chakrats
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ChakraTSForecaster
+
 .. currentmodule:: sktime.forecasting.chronos
 
 .. autosummary::
