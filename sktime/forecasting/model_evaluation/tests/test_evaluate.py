@@ -27,7 +27,7 @@ from sktime.datasets import load_airline, load_longley
 # commented out until bugs are resolved, see test_evaluate_error_score
 from sktime.forecasting.arima import ARIMA, AutoARIMA
 from sktime.forecasting.base._base import BaseForecaster
-from sktime.forecasting.compose._reduce import DirectReductionForecaster
+from sktime.forecasting.compose._reduce import DirectReductionForecaster, YfromX
 from sktime.forecasting.dummy_global import DummyGlobalForecaster
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_evaluation import evaluate
@@ -635,6 +635,54 @@ def test_evaluate_probabilistic_with_params(n_columns, scoring):
     df_intervals = pd.concat(out["y_pred_interval"].to_list())
     columns = {col[1] for col in df_intervals.columns if len(col) == 3}
     assert all(coverage in columns for coverage in scoring_coverage)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(evaluate),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("cv_global", [None, KFold(2)], ids=["local", "global"])
+@pytest.mark.parametrize(
+    ("step_length", "step_length_X"),
+    [(1, 3), (3, 1), (1, 1), (1, None)],
+    ids=["fewer-X-folds", "more-X-folds", "matching-folds", "default-cv-X"],
+)
+def test_evaluate_exogenous_fold_count(cv_global, step_length, step_length_X):
+    """Require a matching exogenous split for every target split."""
+    y = pd.DataFrame({"target": [0.0, 1.0, 2.0, 3.0, 20.0, 30.0]})
+    X = pd.DataFrame({"driver": range(len(y))})
+    pooling = "local"
+    n_instance_folds = 1
+    if cv_global is not None:
+        keys = list("abcd")
+        y = pd.concat([y] * len(keys), keys=keys, names=["instance", "time"])
+        X = pd.concat([X] * len(keys), keys=keys, names=["instance", "time"])
+        pooling = "global"
+        n_instance_folds = cv_global.get_n_splits()
+
+    cv = ExpandingWindowSplitter(initial_window=3, step_length=step_length, fh=1)
+    cv_X = None
+    if step_length_X is not None:
+        cv_X = ExpandingWindowSplitter(
+            initial_window=3, step_length=step_length_X, fh=1
+        )
+
+    kwargs = {
+        "forecaster": YfromX(LinearRegression(), pooling=pooling),
+        "cv": cv,
+        "y": y,
+        "X": X,
+        "cv_X": cv_X,
+        "cv_global": cv_global,
+        "scoring": MeanAbsoluteError(),
+    }
+    if step_length_X is not None and step_length != step_length_X:
+        with pytest.raises(ValueError, match="cv and cv_X must yield the same number"):
+            evaluate(**kwargs)
+    else:
+        scores = evaluate(**kwargs)["test_MeanAbsoluteError"]
+        expected_scores = [0.0, 16.0, 12.2] * n_instance_folds
+        np.testing.assert_allclose(scores, expected_scores, atol=1e-12)
 
 
 @pytest.mark.skipif(
