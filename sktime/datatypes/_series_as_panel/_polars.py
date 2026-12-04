@@ -27,6 +27,9 @@ def is_polars_frame(obj):
 
 
 def _columns(obj):
+    # collect_schema is needed only for LazyFrame, and requires polars >= 1.0
+    if is_polars_frame(obj):
+        return obj.columns
     return obj.collect_schema().names()
 
 
@@ -59,12 +62,16 @@ def _keep_index_cols(obj, n_keep):
     return obj.drop(index_cols[: len(index_cols) - n_keep])
 
 
-def _renumber_unnamed(obj):
-    """Rename unnamed index columns to their new position, as pandas does."""
+def _unnamed_index_cols(obj):
+    """Index columns of unnamed levels: named by their position, as in the adapter."""
+    return {col for i, col in enumerate(_index_cols(obj)) if col == f"{_PREFIX}{i}"}
+
+
+def _renumber_unnamed(obj, unnamed):
+    """Rename the unnamed index columns to their new position, as pandas does."""
     rename = {}
     for i, col in enumerate(_index_cols(obj)):
-        name = col[len(_PREFIX) :]
-        if name.isdigit() and int(name) != i:
+        if col in unnamed and col != f"{_PREFIX}{i}":
             rename[col] = f"{_PREFIX}{i}"
     if rename:
         obj = obj.rename(rename)
@@ -122,8 +129,12 @@ def convert_polars(obj, scitype_from, scitype_to, return_to_mtype=False):
     -------
     polars.DataFrame, of polars mtype of scitype_to
     """
+    # unnamed levels are identified before levels are added or removed,
+    # so that index names consisting of digits, e.g., "2024", are kept
+    obj = _ensure_time_index(obj)
+    unnamed = _unnamed_index_cols(obj)
     obj = _POLARS_CONVERTERS[(scitype_from, scitype_to)](obj)
-    obj = _renumber_unnamed(obj)
+    obj = _renumber_unnamed(obj, unnamed)
     if return_to_mtype:
         return obj, POLARS_MTYPES[scitype_to]
     return obj

@@ -183,6 +183,26 @@ def test_convert_hierarchical_to_panel_polars_deep():
 
 
 @pytest.mark.skipif(
+    not run_test_module_changed("sktime.datatypes")
+    or not _check_soft_dependencies("polars", severity="none"),
+    reason="Test only if sktime.datatypes changed, and if polars is present",
+)
+@pytest.mark.parametrize("index_name", [None, "time", "1", "2024"])
+def test_convert_to_scitype_polars_index_name(index_name):
+    """Test polars conversions keep index names as pandas does, also digit names."""
+    X_pd = pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=pd.RangeIndex(3, name=index_name))
+    X = convert(X_pd, "pd.DataFrame", "pl.DataFrame", "Series")
+
+    Xt = convert_to_scitype(X, to_scitype="Hierarchical", from_scitype="Series")
+
+    Xt_pd = convert(Xt, "polars_hierarchical", "pd_multiindex_hier", "Hierarchical")
+    Xt_pd_expected = convert_to_scitype(
+        X_pd, to_scitype="Hierarchical", from_scitype="Series"
+    )
+    assert list(Xt_pd.index.names) == list(Xt_pd_expected.index.names)
+
+
+@pytest.mark.skipif(
     not run_test_module_changed("sktime.datatypes"),
     reason="Test only if sktime.datatypes or utils.parallel has been changed",
 )
