@@ -58,3 +58,17 @@ def test_PlateauFinder(value):
     for i in range(n_samples):
         np.testing.assert_array_equal(actual_starts[i], expected_starts[i])
         np.testing.assert_array_equal(actual_lengths[i], expected_lengths[i])
+
+
+def test_plateau_finder_preserves_panel_instance_labels():
+    """Keep labeled instances attached to their plateau positions and lengths."""
+    stations = ["station_b", "station_a"]
+    index = pd.MultiIndex.from_product([stations, range(7)], names=["station", "tick"])
+    X = pd.DataFrame({"meter": [0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0]}, index=index)
+    expected_index = pd.MultiIndex.from_product([stations, range(2)], names=index.names)
+    expected = pd.DataFrame(
+        {"meter_0_starts": [0, 3, 1, 5], "meter_0_lengths": [2, 3, 3, 2]},
+        index=expected_index,
+    )
+    actual = PlateauFinder(value=0).fit_transform(X)
+    pd.testing.assert_frame_equal(actual, expected)
