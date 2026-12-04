@@ -348,9 +348,13 @@ def _evaluate_window(x, meta):
         return_model=return_model,
         global_mode=global_mode,
     )
-    result = result.reindex(columns=column_order.keys())
     if failed:
-        result.loc[:, result.columns.str.startswith("test_")] = error_score
+        for column, dtype in column_order.items():
+            if column.startswith("test_"):
+                result[column] = error_score
+            elif dtype == "object" and column not in result:
+                result[column] = pd.Series([pd.NA], dtype=object)
+    result = result.reindex(columns=column_order.keys())
 
     # Return forecaster if "update"
     if strategy == "update" or (strategy == "no-update_params" and i == 0):

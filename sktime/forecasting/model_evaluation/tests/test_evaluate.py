@@ -35,6 +35,7 @@ from sktime.forecasting.model_evaluation._functions import (
 )
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.tests._config import TEST_FHS, TEST_STEP_LENGTHS_INT
+from sktime.performance_metrics.base import BaseMetric
 from sktime.performance_metrics.forecasting import (
     MeanAbsoluteError,
     MeanAbsolutePercentageError,
@@ -524,12 +525,23 @@ def test_evaluate_error_score(
 )
 @pytest.mark.parametrize("interval_first", [True, False])
 @pytest.mark.parametrize("coverage", [None, 0.8])
-def test_evaluate_data_after_metric_failure(interval_first, coverage):
+@pytest.mark.parametrize("error_score", [np.nan, -1.5])
+def test_evaluate_data_after_metric_failure(interval_first, coverage, error_score):
     """Keep each prediction with the method that produced it after a failure."""
+
+    class IntegerMetric(BaseMetric):
+        """Return an integer before a subsequent scorer fails."""
+
+        name = "integer_score"
+
+        def evaluate(self, y_true, y_pred, **kwargs):
+            """Return a fixed integer score."""
+            return 1
+
     scores = [IntervalWidth(multioutput=0.975, coverage=coverage), CRPS()]
     if not interval_first:
         scores.reverse()
-    scoring = [MeanAbsolutePercentageError(), *scores]
+    scoring = [IntegerMetric(), *scores]
 
     with pytest.warns(FitFailedWarning):
         result = evaluate(
@@ -538,15 +550,19 @@ def test_evaluate_data_after_metric_failure(interval_first, coverage):
             y=load_airline().iloc[:5],
             scoring=scoring,
             return_data=True,
-            error_score=-1.0,
+            error_score=error_score,
         )
 
     fold = result.iloc[0]
     assert isinstance(fold["y_pred"], pd.Series)
     assert isinstance(fold["y_pred_interval"], pd.DataFrame)
-    assert all(fold[f"test_{metric.name}"] == -1.0 for metric in scoring)
+    np.testing.assert_equal(
+        fold[[f"test_{metric.name}" for metric in scoring]].to_numpy(dtype=float),
+        np.full(len(scoring), error_score),
+    )
     if interval_first:
         assert result["y_pred_proba"].isna().all()
+        assert result["y_pred_proba"].dtype == object
         assert pd.isna(fold["pred_proba_time"])
     else:
         assert isinstance(fold["y_pred_proba"].mean(), pd.DataFrame)
