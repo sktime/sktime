@@ -570,6 +570,41 @@ def test_evaluate_data_after_metric_failure(interval_first, coverage, error_scor
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(evaluate)
+    or not _check_soft_dependencies("dask", "pyarrow", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("backend", ["dask", "dask_lazy"])
+def test_evaluate_dask_data_after_metric_failure(backend):
+    """Keep Dask column names consistent when repeated metrics use arguments."""
+    import dask
+
+    scoring = [
+        IntervalWidth(coverage=0.2),
+        IntervalWidth(multioutput=0.975, coverage=0.8),
+    ]
+
+    with (
+        dask.config.set({"dataframe.convert-string": False}),
+        pytest.warns(FitFailedWarning),
+    ):
+        result = evaluate(
+            forecaster=NaiveForecaster(),
+            cv=ExpandingWindowSplitter(initial_window=4, fh=1),
+            y=load_airline().iloc[:5],
+            scoring=scoring,
+            return_data=True,
+            backend=backend,
+        )
+        if backend == "dask_lazy":
+            result = result.compute()
+
+    for coverage in [0.2, 0.8]:
+        assert result[f"test_IntervalWidth_{coverage}"].isna().all()
+        assert isinstance(result[f"y_pred_interval_{coverage}"].iloc[0], pd.DataFrame)
+
+
+@pytest.mark.skipif(
     not run_test_for_class(evaluate),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )

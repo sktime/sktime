@@ -189,6 +189,7 @@ def _evaluate_window(x, meta):
         - ``return_model`` : bool, include fitted forecaster in result
         - ``error_score`` : value assigned on fit/predict failure, or ``"raise"``
         - ``cutoff_dtype`` : dtype string for the cutoff column
+        - ``old_naming`` : bool, use unqualified names when metrics are distinct
 
     Returns
     -------
@@ -225,6 +226,7 @@ def _evaluate_window(x, meta):
     return_model = meta["return_model"]
     error_score = meta["error_score"]
     cutoff_dtype = meta["cutoff_dtype"]
+    old_naming = meta["old_naming"]
 
     # set default result values in case the fold fails
     failed = False
@@ -232,10 +234,6 @@ def _evaluate_window(x, meta):
     cutoff = pd.Period(pd.NaT) if cutoff_dtype.startswith("period") else pd.NA
     temp_result = dict()
     y_preds_cache = dict()
-    old_naming = all(
-        len({metric.name for metric in metrics}) == len(metrics)
-        for metrics in scoring.values()
-    )
     old_name_mapping = {}
     if fh is None:
         fh = _select_fh_from_y(y_test)
@@ -770,6 +768,10 @@ def evaluate(
     _check_strategy(strategy)
     cv = check_cv(cv, enforce_start_with_window=True)
     scoring = _check_scores(scoring)
+    old_naming = all(
+        len({metric.name for metric in metrics}) == len(metrics)
+        for metrics in scoring.values()
+    )
     if cv_global is not None:
         ALLOWED_SCITYPES = ["Panel", "Hierarchical"]
     else:
@@ -808,6 +810,7 @@ def evaluate(
         "return_model": return_model,
         "error_score": error_score,
         "cutoff_dtype": cutoff_dtype,
+        "old_naming": old_naming,
         "global_mode": cv_global is not None,
     }
 
@@ -888,6 +891,7 @@ def evaluate(
             scoring,
             return_data,
             cutoff_dtype,
+            old_naming=old_naming,
             return_model=return_model,
             global_mode=cv_global is not None,
         )
