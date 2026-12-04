@@ -463,3 +463,24 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
     reducer._cur_y.iloc[-1, 0] = invalid_val
     res_invalid = reducer.predict(fh=fh)
     assert res_invalid.isna().all().all()
+
+
+@pytest.mark.parametrize("strategy", ["direct", "recursive"])
+def test_global_reduction_accepts_single_transformer(strategy):
+    """A bare transformer sees the same target column as a singleton list."""
+    from sktime.transformations.summarize import WindowSummarizer
+
+    index = pd.period_range("2026-01-01", periods=12, freq="D")
+    y = pd.DataFrame({"resid": np.arange(12, dtype=float)}, index=index)
+    transformer = WindowSummarizer(
+        lag_feature={"lag": [1, 2]}, target_cols=["resid"], n_jobs=1
+    )
+    kwargs = {"window_length": None, "strategy": strategy, "pooling": "global"}
+    fh = [1, 2]
+    reference = make_reduction(LinearRegression(), transformers=[transformer], **kwargs)
+    forecaster = make_reduction(LinearRegression(), transformers=transformer, **kwargs)
+
+    expected = reference.fit(y, fh=fh).predict()
+    actual = forecaster.fit(y, fh=fh).predict()
+
+    pd.testing.assert_frame_equal(actual, expected)
