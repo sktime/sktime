@@ -3,9 +3,7 @@
 import math
 
 import numpy as np
-import pandas as pd
 
-from sktime.datatypes import convert
 from sktime.transformations.base import BaseTransformer
 
 __author__ = ["vnicholson1"]
@@ -39,7 +37,7 @@ class DWTTransformer(BaseTransformer):
         "scitype:transform-output": "Series",
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": False,  # is this an instance-wise transform?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "X_inner_mtype": "numpy3D",  # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
         "fit_is_empty": True,
         "capability:categorical_in_X": False,
@@ -59,76 +57,52 @@ class DWTTransformer(BaseTransformer):
 
         Parameters
         ----------
-        X : nested pandas DataFrame of shape [n_instances, n_features]
-            each cell of X must contain pandas.Series
+        X : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints)
             Data to fit transform to
         y : ignored argument for interface compatibility
             Additional data, e.g., labels for transformation
 
         Returns
         -------
-        Xt : nested pandas DataFrame of shape [n_instances, n_features]
-            each cell of Xt contains pandas.Series
+        Xt : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints_out)
             transformed version of X
         """
         self._check_parameters()
 
-        # Get information about the dataframe
-        col_names = X.columns
+        # apply the Haar wavelet transform to each series (instance, variable)
+        n_instances, n_variables, _ = X.shape
+        coeffs = [
+            [self._extract_wavelet_coefficients(X[i, j]) for j in range(n_variables)]
+            for i in range(n_instances)
+        ]
 
-        Xt = pd.DataFrame()
-        for x in col_names:
-            # Convert one of the columns in the dataframe to numpy array
-            arr = convert(
-                pd.DataFrame(X[x]),
-                from_type="nested_univ",
-                to_type="numpyflat",
-                as_scitype="Panel",
-            )
+        return np.asarray(coeffs)
 
-            transformedData = self._extract_wavelet_coefficients(arr)
-
-            # Convert to a numpy array
-            transformedData = np.asarray(transformedData)
-
-            # Add it to the dataframe
-            colToAdd = []
-            for i in range(len(transformedData)):
-                inst = transformedData[i]
-                colToAdd.append(pd.Series(inst))
-
-            Xt[x] = colToAdd
-
-        return Xt
-
-    def _extract_wavelet_coefficients(self, data):
-        """Extract wavelet coefficients of a 2d array of time series.
+    def _extract_wavelet_coefficients(self, x):
+        """Extract wavelet coefficients of a single time series.
 
         The coefficients correspond to the wavelet coefficients from levels 1 to
         num_levels followed by the approximation coefficients of the highest level.
         """
         num_levels = self.num_levels
-        res = []
 
-        for x in data:
-            if num_levels == 0:
-                res.append(x)
-            else:
-                coeffs = []
-                current = x
-                approx = None
-                for _ in range(num_levels):
-                    approx = self._get_approx_coefficients(current)
-                    wav_coeffs = self._get_wavelet_coefficients(current)
-                    current = approx
-                    wav_coeffs.reverse()
-                    coeffs.extend(wav_coeffs)
-                approx.reverse()
-                coeffs.extend(approx)
-                coeffs.reverse()
-                res.append(coeffs)
+        if num_levels == 0:
+            return x
 
-        return res
+        coeffs = []
+        current = x
+        approx = None
+        for _ in range(num_levels):
+            approx = self._get_approx_coefficients(current)
+            wav_coeffs = self._get_wavelet_coefficients(current)
+            current = approx
+            wav_coeffs.reverse()
+            coeffs.extend(wav_coeffs)
+        approx.reverse()
+        coeffs.extend(approx)
+        coeffs.reverse()
+
+        return coeffs
 
     def _check_parameters(self):
         """Check the values of parameters passed to DWT.
