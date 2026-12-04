@@ -2775,6 +2775,8 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
         isinstance(b, numbers.Real) and not isinstance(b, bool) and b > 0
     ):
         raise ValueError("`b` must be a real number greater than zero.")
+        a = float(a)
+        b = float(b)
     error = y_true - y_pred
     a_error = a * error
     linex_error = b * (np.exp(a_error) - a_error - 1)
