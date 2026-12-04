@@ -19,7 +19,7 @@ class MeanAbsoluteError(BaseForecastingErrorMetric):
 
     For a univariate, non-hierarchical sample
     of true values :math:`y_1, \dots, y_n` and
-    predicted values :math:`\widehat{y}_1, \dots, \widehat{y}_n` (in :math:`mathbb{R}`),
+    predicted values :math:`\widehat{y}_1, \dots, \widehat{y}_n` (in :math:`\mathbb{R}`),
     at time indices :math:`t_1, \dots, t_n`,
     ``evaluate`` or call returns the Mean Absolute Error,
     :math:`\frac{1}{n}\sum_{i=1}^n |y_i - \widehat{y}_i|`.
