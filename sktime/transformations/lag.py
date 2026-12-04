@@ -173,6 +173,12 @@ class Lag(BaseTransformer):
         else:
             self._lags = lags
 
+        if len(self._lags) == 0:
+            raise ValueError(
+                "Lag requires at least one lag, but found empty lags. "
+                "Pass a non-empty list of lags, or a single lag offset."
+            )
+
         if not isinstance(freq, list):
             # if freq is a single value, expand it to length of lags
             self._freq = [freq] * len(self._lags)
