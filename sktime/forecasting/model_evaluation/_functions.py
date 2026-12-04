@@ -226,15 +226,16 @@ def _evaluate_window(x, meta):
     error_score = meta["error_score"]
     cutoff_dtype = meta["cutoff_dtype"]
 
-    # set default result values in case estimator fitting fails
-    score = error_score
+    # set default result values in case the fold fails
+    failed = False
     fit_time = np.nan
-    pred_time = np.nan
     cutoff = pd.Period(pd.NaT) if cutoff_dtype.startswith("period") else pd.NA
-    y_pred = pd.NA
     temp_result = dict()
     y_preds_cache = dict()
-    old_naming = True
+    old_naming = all(
+        len({metric.name for metric in metrics}) == len(metrics)
+        for metrics in scoring.values()
+    )
     old_name_mapping = {}
     if fh is None:
         fh = _select_fh_from_y(y_test)
@@ -259,13 +260,9 @@ def _evaluate_window(x, meta):
             "pred_proba": "predict_proba",
             "pred": "predict",
         }
-        # cache prediction from the first scitype and reuse it to compute other metrics
+        # reuse predictions for metrics with the same scitype and arguments
         for scitype in scoring:
             method = getattr(forecaster, pred_type[scitype])
-            if len(set(map(lambda metric: metric.name, scoring.get(scitype)))) != len(
-                scoring.get(scitype)
-            ):
-                old_naming = False
             for metric in scoring.get(scitype):
                 pred_args = _get_pred_args_from_metric(scitype, metric)
                 if pred_args == {}:
@@ -287,8 +284,7 @@ def _evaluate_window(x, meta):
                 if y_pred_key not in y_preds_cache.keys():
                     start_pred = time.perf_counter()
                     y_pred = method(fh=fh, X=X_test, **pred_args)
-                    pred_time = time.perf_counter() - start_pred
-                    temp_result[time_key] = [pred_time]
+                    temp_result[time_key] = [time.perf_counter() - start_pred]
                     y_preds_cache[y_pred_key] = [y_pred]
                 else:
                     y_pred = y_preds_cache[y_pred_key][0]
@@ -300,29 +296,23 @@ def _evaluate_window(x, meta):
         # get cutoff
         cutoff = forecaster.cutoff
 
-    except Exception as e:
+    except Exception:
         if error_score == "raise":
-            raise e
-        else:  # assign default value when fitting failed
-            for scitype in scoring:
-                temp_result[f"{scitype}_time"] = [pred_time]
-                if return_data:
-                    temp_result[f"y_{scitype}"] = [y_pred]
-                for metric in scoring.get(scitype):
-                    temp_result[f"test_{metric.name}"] = [score]
-            warnings.warn(
-                f"""
-                In evaluate, fitting of forecaster {type(forecaster).__name__} failed,
-                you can set error_score='raise' in evaluate to see
-                the exception message.
-                Fit failed for the {i}-th data split, on training data y_train with
-                cutoff {cutoff}, and len(y_train)={len(y_train)}.
-                The score will be set to {error_score}.
-                Failed forecaster with parameters: {forecaster}.
-                """,
-                FitFailedWarning,
-                stacklevel=2,
-            )
+            raise
+        failed = True
+        warnings.warn(
+            f"""
+            In evaluate, fitting, prediction, or scoring with forecaster
+            {type(forecaster).__name__} failed. Set error_score='raise' in
+            evaluate to see the exception message.
+            Evaluation failed for the {i}-th data split, on training data y_train
+            with cutoff {cutoff} and len(y_train)={len(y_train)}.
+            The scores will be set to {error_score}.
+            Forecaster parameters: {forecaster}.
+            """,
+            FitFailedWarning,
+            stacklevel=2,
+        )
 
     if pd.isnull(cutoff):
         cutoff_ind = cutoff
@@ -359,6 +349,8 @@ def _evaluate_window(x, meta):
         global_mode=global_mode,
     )
     result = result.reindex(columns=column_order.keys())
+    if failed:
+        result.loc[:, result.columns.str.startswith("test_")] = error_score
 
     # Return forecaster if "update"
     if strategy == "update" or (strategy == "no-update_params" and i == 0):
@@ -553,16 +545,15 @@ def evaluate(
         arguments and accept y_train as keyword argument.
         If None, then uses scoring = MeanAbsolutePercentageError(symmetric=True).
     return_data : bool, default=False
-        Returns three additional columns in the DataFrame, by default False.
-        The cells of the columns contain each a pd.Series for y_train,
-        y_pred, y_test.
+        Include the training data, test data, and predictions for each fold.
+        If a fold fails, predictions from methods that did not finish are missing.
     return_model : bool, default=False
         If True, returns an additional column 'fitted_forecaster' containing the fitted
         forecaster for each fold.
     error_score : "raise" or numeric, default=np.nan
-        Value to assign to the score if an exception occurs in estimator fitting. If set
-        to "raise", the exception is raised. If a numeric value is given,
-        FitFailedWarning is raised.
+        Value to assign to the fold's scores if fitting, prediction, or scoring fails.
+        If set to "raise", the exception is raised. If a numeric value is given,
+        a FitFailedWarning is issued.
 
     backend : string, by default "None".
         Parallelization backend to use for runs.
