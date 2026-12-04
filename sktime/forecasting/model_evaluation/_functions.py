@@ -9,6 +9,7 @@ import collections.abc
 import time
 import warnings
 from copy import deepcopy
+from itertools import zip_longest
 
 import numpy as np
 import pandas as pd
@@ -367,6 +368,14 @@ def _evaluate_window(x, meta):
         return result
 
 
+def _pair_temporal_folds(y_folds, X_folds):
+    """Pair temporal folds and raise if either splitter runs out early."""
+    for y_fold, X_fold in zip_longest(y_folds, X_folds):
+        if y_fold is None or X_fold is None:
+            raise ValueError("cv and cv_X must yield the same number of splits.")
+        yield y_fold, X_fold
+
+
 def gen_y_X_train_test_global(y, X, cv, cv_X, cv_global, cv_global_temporal):
     """Generate joint splits of y, X as per cv, cv_X.
 
@@ -419,7 +428,7 @@ def gen_y_X_train_test_global(y, X, cv, cv_X, cv_global, cv_global_temporal):
             else:
                 _cv_X = cv_X
             for i, ((y_train, y_test), (X_train, X_test)) in enumerate(
-                zip(
+                _pair_temporal_folds(
                     cv.split_series(y_test_global),
                     _cv_X.split_series(X_test_global),
                 )
@@ -582,9 +591,9 @@ def evaluate(
         than the standard ``pickle`` library used in "multiprocessing".
 
     cv_X : sktime BaseSplitter descendant, optional
-        determines split of ``X`` into test and train folds
-        default is ``X`` being split to identical ``loc`` indices as ``y``
-        if passed, must have same number of splits as ``cv``
+        Splitter for the exogenous data ``X``. It must yield the same number of
+        splits as ``cv``, or ``evaluate`` raises a ``ValueError``. By default, the
+        splits for ``y`` determine which index labels to select from ``X``.
 
     backend_params : dict, optional
         additional parameters passed to the backend as config.
@@ -842,9 +851,8 @@ def evaluate(
 
                 cv_X = SameLocSplitter(TestPlusTrainSplitter(cv), y)
 
-            genx = cv_X.split_series(X)
-
-            for (y_train, y_test), (X_train, X_test) in zip(geny, genx):
+            folds = _pair_temporal_folds(geny, cv_X.split_series(X))
+            for (y_train, y_test), (X_train, X_test) in folds:
                 yield y_train, y_test, X_train, X_test
 
     # generator for y and X splits to iterate over below.
