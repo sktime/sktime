@@ -30,6 +30,12 @@ X_time_fixtures = [X_time_idx, X_time_idx_mv]
 index_outs = ["original", "extend", "shift"]
 
 
+def test_lag_empty_lags_raises_clear_error():
+    """An empty lag list is rejected with a clear validation message."""
+    with pytest.raises(ValueError, match="`lags` must contain at least one lag"):
+        Lag(lags=[]).fit_transform(pd.Series([1, 2, 3]))
+
+
 @pytest.mark.skipif(
     not run_test_for_class(Lag),
     reason="run test only if softdeps are present and incrementally (if requested)",
