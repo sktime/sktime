@@ -84,7 +84,7 @@ class Toto2Forecaster(BaseForecaster):
     ...     model_path="Datadog/Toto-2.0-22m", decode_block_size=768
     ... )  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=1000)  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=list(range(1, 1001)))  # doctest: +SKIP
     """
 
     _tags = {
