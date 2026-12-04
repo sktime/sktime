@@ -201,7 +201,6 @@ class ForecastingOptunaSearchCV(BaseGridSearch):
         # CI and test flags
         # -----------------
         "tests:libs": ["sktime.forecasting.model_selection._base"],
-        "tests:skip_by_name": ["test_get_test_params_coverage"],
     }
 
     def __init__(
