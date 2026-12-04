@@ -11,6 +11,7 @@ __all__ = [
     "StatsForecastAutoTheta",
     "StatsForecastMSTL",
     "StatsForecastADIDA",
+    "StatsForecastIMAPA",
 ]
 
 import numpy as np
@@ -1228,6 +1229,115 @@ class StatsForecastADIDA(_GeneralisedStatsForecastAdapter):
         from statsforecast.models import ADIDA
 
         return ADIDA
+
+    def _get_statsforecast_params(self):
+        """Get the parameters for the statsforecast model."""
+        return {
+            "prediction_intervals": self.prediction_intervals,
+        }
+
+    @classmethod
+    def get_test_params(cls, parameter_set="default"):
+        """Return testing parameter settings for the estimator.
+
+        Parameters
+        ----------
+        parameter_set : str, default="default"
+            Name of the set of test parameters to return, for use in tests. If no
+            special parameters are defined for a value, will return ``"default"`` set.
+
+        Returns
+        -------
+        params : dict or list of dict
+            Parameters to create testing instances of the class
+        """
+        del parameter_set  # to avoid being detected as unused by ``vulture`` etc.
+
+        if _check_soft_dependencies("statsforecast", severity="none"):
+            from statsforecast.utils import ConformalIntervals
+
+            params = [
+                {},
+                {"prediction_intervals": ConformalIntervals()},
+            ]
+
+            return params
+        else:
+            return [{}, {}]
+
+
+class StatsForecastIMAPA(_GeneralisedStatsForecastAdapter):
+    """StatsForecast IMAPA (Intermittent Multiple Aggregation Prediction Algorithm).
+
+    Direct interface to ``statsforecast.models.IMAPA`` by Nixtla.
+
+    This estimator directly interfaces ``IMAPA``,
+    from ``statsforecast`` [1]_ by Nixtla.
+
+    IMAPA is similar to ADIDA, but instead of a single aggregation level it uses
+    several, to capture different dynamics of the data. At each aggregation level
+    it forecasts with the optimized SES, then combines the forecasts with a simple
+    average.
+
+    Like ADIDA, IMAPA is meant for sparse or intermittent series, i.e., series with
+    very few non-zero observations.
+
+    Parameters
+    ----------
+    prediction_intervals : ConformalIntervals, optional
+        Information to compute conformal prediction intervals.
+
+    References
+    ----------
+    .. [1] https://nixtlaverse.nixtla.io/statsforecast/docs/models/imapa.html
+
+    See Also
+    --------
+    StatsForecastADIDA
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.statsforecast import StatsForecastIMAPA
+    >>> y = load_airline()
+    >>> model = StatsForecastIMAPA()
+    >>> fitted_model = model.fit(y) # doctest: +SKIP
+    >>> y_pred = fitted_model.predict(fh=3) # doctest: +SKIP
+    """
+
+    _tags = {
+        # packaging info
+        # --------------
+        "authors": ["AzulGarza", "yarnabrina", "ShivenduShivu"],
+        "maintainers": ["ShivenduShivu"],
+        # "python_dependencies": "statsforecast"
+        # inherited from _GeneralisedStatsForecastAdapter
+        # estimator type
+        # --------------
+        "category": ["statistical"],
+        "capability:exogenous": False,
+        "capability:pred_int": True,
+        "capability:pred_int:insample": True,
+        "python_dependencies": ["statsforecast>=1.4.0"],
+    }
+
+    def __init__(
+        self,
+        prediction_intervals: object | None = None,
+    ):
+        self.prediction_intervals = prediction_intervals
+
+        super().__init__()
+
+        if prediction_intervals is None:
+            self.set_tags(**{"capability:pred_int": False})
+            self.set_tags(**{"capability:pred_int:insample": False})
+
+    def _get_statsforecast_class(self):
+        """Get the class of the statsforecast forecaster."""
+        from statsforecast.models import IMAPA
+
+        return IMAPA
 
     def _get_statsforecast_params(self):
         """Get the parameters for the statsforecast model."""
