@@ -1,5 +1,7 @@
 """Tests for T0Forecaster."""
 
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -165,10 +167,13 @@ def test_t0_forecaster_update_context_length_truncation():
     ),
     reason="skip test if tfc-t0 dependencies are not installed",
 )
+@pytest.mark.skipif(
+    not _check_soft_dependencies("skpro>=2.14", severity="none"),
+    reason="skip test if skpro>=2.14 is not installed",
+)
 @pytest.mark.parametrize("multivariate", [False, True])
 def test_t0_forecaster_predict_proba_consistent_with_predict_quantiles(multivariate):
     """predict_proba HistogramQPD quantiles match predict_quantiles and predict."""
-    pytest.importorskip("skpro")
     from skpro.distributions import HistogramQPD
 
     index = pd.date_range("2020-01-01", periods=24, freq="D")
@@ -223,9 +228,12 @@ def test_t0_forecaster_predict_proba_consistent_with_predict_quantiles(multivari
     ),
     reason="skip test if tfc-t0 dependencies are not installed",
 )
+@pytest.mark.skipif(
+    not _check_soft_dependencies("skpro>=2.14", severity="none"),
+    reason="skip test if skpro>=2.14 is not installed",
+)
 def test_t0_forecaster_predict_proba_long_horizon_consistent():
     """Long-horizon rollouts (horizon > max_horizon) stay consistent across outputs."""
-    pytest.importorskip("skpro")
     from skpro.distributions import HistogramQPD
     from t0 import T0Forecaster as _T0Model
 
@@ -246,6 +254,7 @@ def test_t0_forecaster_predict_proba_long_horizon_consistent():
     dist = forecaster.predict_proba(fh=fh)
     q_from_proba = dist.quantile(alpha=alpha)
     intervals = forecaster.predict_interval(fh=fh, coverage=0.9)
+    pred_var = forecaster.predict_var(fh=fh)
 
     assert isinstance(dist, HistogramQPD)
     assert dist.tails == "mass"
@@ -267,3 +276,57 @@ def test_t0_forecaster_predict_proba_long_horizon_consistent():
         rtol=1e-6,
         atol=1e-6,
     )
+    np.testing.assert_allclose(
+        pred_var.to_numpy(), dist.var().to_numpy(), rtol=1e-6, atol=1e-6
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(T0Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies(
+        "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
+    ),
+    reason="skip test if tfc-t0 dependencies are not installed",
+)
+def test_t0_forecaster_predict_var_and_quantiles_without_skpro(monkeypatch):
+    """predict_quantiles, predict_interval, and predict_var work without skpro."""
+    import skbase.utils.dependencies as skbase_deps
+
+    import sktime.forecasting.base._base as base_forecaster
+
+    orig_check = skbase_deps._check_soft_dependencies
+
+    def fake_check(packages, *args, **kwargs):
+        if packages == "skpro" or (
+            isinstance(packages, str) and packages.startswith("skpro")
+        ):
+            if kwargs.get("severity") == "none":
+                return False
+            raise ModuleNotFoundError("skpro blocked in test")
+        return orig_check(packages, *args, **kwargs)
+
+    monkeypatch.setattr(skbase_deps, "_check_soft_dependencies", fake_check)
+    monkeypatch.setattr(base_forecaster, "_check_soft_dependencies", fake_check)
+    for mod in list(sys.modules):
+        if mod == "skpro" or mod.startswith("skpro."):
+            monkeypatch.setitem(sys.modules, mod, None)
+    monkeypatch.setitem(sys.modules, "skpro", None)
+
+    index = pd.date_range("2020-01-01", periods=24, freq="D")
+    y = pd.Series(np.arange(24, dtype=float), index=index, name="val")
+    forecaster = T0Forecaster(model_path=None, license_accepted=True).fit(y)
+
+    q_df = forecaster.predict_quantiles(fh=[1, 3], alpha=[0.05, 0.5, 0.95])
+    int_df = forecaster.predict_interval(fh=[1, 3], coverage=0.9)
+    var_df = forecaster.predict_var(fh=[1, 3])
+
+    assert q_df.shape == (2, 3)
+    assert int_df.shape == (2, 2)
+    assert var_df.shape == (2, 1)
+    assert (var_df.to_numpy() >= 0).all()
+
+    with pytest.raises(ImportError, match="skpro"):
+        forecaster.predict_proba(fh=[1, 3])

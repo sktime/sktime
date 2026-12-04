@@ -50,12 +50,14 @@ class T0Forecaster(BaseForecaster):
       an independent series (``capability:multivariate=True``).
     * **Probabilistic** - T0 returns quantiles on a native grid (for ``t0-alpha``,
       ``(0.1, 0.25, 0.5, 0.75, 0.9)``). ``predict_proba`` returns a ``skpro``
-      ``HistogramQPD`` with ``tails="mass"`` built on that native grid, so
-      ``predict_quantiles``, ``predict_interval``, ``predict_var``, and
-      ``predict_proba`` are mutually consistent (``capability:pred_int=True``):
-      quantiles between native levels are linearly interpolated, and levels
-      outside the grid are clamped to the outer native quantiles. ``predict``
-      returns the median (0.5 quantile).
+      ``HistogramQPD`` (requiring ``skpro>=2.14``) with ``tails="mass"`` built on
+      that native grid, so ``predict_quantiles``, ``predict_interval``,
+      ``predict_var``, and ``predict_proba`` are mutually consistent
+      (``capability:pred_int=True``): quantiles between native levels are
+      linearly interpolated, and levels outside the grid are clamped to the
+      outer native quantiles. ``predict`` returns the median (0.5 quantile).
+      ``predict_quantiles``, ``predict_interval``, and ``predict_var`` do not
+      require ``skpro``.
     * **Exogenous** - known-future covariates are conditioned on, but must cover
       every step ``1..max(fh)``, so a non-contiguous ``fh`` requires contiguous
       ``X`` (``capability:non_contiguous_X=False``).
@@ -442,6 +444,67 @@ class T0Forecaster(BaseForecaster):
 
         return pred_df.loc[pred_df.index.isin(pred_out)]
 
+    def _predict_var(self, fh, X=None, cov=False):
+        """Compute marginal predictive variance from the native quantile grid.
+
+        Computes the exact variance of the mass-tailed piecewise-uniform
+        distribution (matching ``HistogramQPD(..., tails="mass").var()``) using
+        NumPy, so ``predict_var`` stays ``skpro``-free and consistent with
+        ``predict_proba``.
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : sktime time series object, optional (default=None)
+            guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
+            Exogenous time series for the forecast.
+        cov : bool, optional (default=False)
+            If True, warns and returns marginal variances (covariance across
+            horizon steps is not supported).
+
+        Returns
+        -------
+        pred_var : pd.DataFrame
+            Marginal predictive variances with columns matching ``y`` and row
+            index matching ``fh``.
+        """
+        if cov:
+            from sktime.utils.warnings import warn
+
+            warn(
+                f"cov={cov} is not supported in T0Forecaster. "
+                "Defaulting to cov=False instead.",
+                obj=self,
+            )
+
+        q_values, levels, index, pred_out = self._run_forecast(fh, X)
+
+        wanted = np.asarray(index.isin(pred_out), dtype=bool)
+        sel_index = pd.Index(index[wanted])
+        sel_index.names = self._y_index_names
+        selected = q_values[:, wanted, :]  # (n_series, n_fh, n_levels)
+
+        # Exact moments of HistogramQPD(..., tails="mass"), shifted by q[..., :1]
+        # before squaring to avoid cancellation on large offsets.
+        p = np.asarray(levels, dtype=float)
+        q_shift = selected - selected[:, :, :1]
+        q_lo = q_shift[:, :, :-1]
+        q_hi = q_shift[:, :, 1:]
+        bin_mass = np.diff(p)
+        upper_mass = 1.0 - p[-1]
+
+        mean_shift = (
+            np.sum(bin_mass * 0.5 * (q_lo + q_hi), axis=-1)
+            + upper_mass * q_shift[:, :, -1]
+        )
+        second_moment_shift = np.sum(
+            bin_mass * (q_lo**2 + q_lo * q_hi + q_hi**2) / 3.0, axis=-1
+        ) + upper_mass * (q_shift[:, :, -1] ** 2)
+        variances = np.maximum(second_moment_shift - mean_shift**2, 0.0)
+
+        return pd.DataFrame(variances.T, index=sel_index, columns=self._get_varnames())
+
     def _predict_proba(self, fh, X, marginal=True):
         """Compute/return fully probabilistic forecasts.
 
@@ -466,6 +529,9 @@ class T0Forecaster(BaseForecaster):
         pred_dist : skpro.distributions.HistogramQPD
             Quantile-parameterized predictive distribution over ``fh``.
         """
+        from skbase.utils.dependencies import _check_soft_dependencies
+
+        _check_soft_dependencies("skpro>=2.14", obj=self)
         from skpro.distributions import HistogramQPD
 
         q_values, levels, index, pred_out = self._run_forecast(fh, X)
