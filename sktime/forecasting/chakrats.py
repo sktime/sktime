@@ -235,8 +235,7 @@ class ChakraTSForecaster(BaseForecaster):
         horizon = int(max(fh.to_relative(self.cutoff)))
         index = ForecastingHorizon(range(1, horizon + 1)).to_absolute(self.cutoff)
         index = index.to_pandas()
-        # (n_targets, T)
-        history = self._cur_y.to_numpy(dtype=np.float32, na_value=np.nan).T
+        history = self._cur_y.to_numpy(dtype=np.float32).T  # (n_targets, T)
         known = None
         if self._cur_X is not None:
             if X is None:
@@ -257,9 +256,7 @@ class ChakraTSForecaster(BaseForecaster):
                 )
                 numeric = is_numeric_dtype(past[col]) and not is_bool_dtype(past[col])
                 known[col] = (
-                    both.to_numpy(dtype=np.float32, na_value=np.nan)
-                    if numeric
-                    else both.to_numpy(na_value=np.nan)
+                    both.to_numpy(dtype=np.float32) if numeric else both.to_numpy()
                 )
         out = self.model_.forecast(
             [history],
