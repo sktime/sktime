@@ -16,7 +16,9 @@ from sktime.split.base import BaseSplitter
 class TestPlusTrainSplitter(BaseSplitter):
     r"""Splitter that adds the train sets to the test sets.
 
-    Wraps a splitter ``cv`` and adds each training set to the corresponding test set.
+    Takes a splitter ``cv`` and modifies it in the following way:
+    The i-th train set is identical to the i-th train set of ``cv``.
+    The i-th test set is the union of the i-th train set and i-th test set of ``cv``.
 
     If ``cv`` produces the splits :math:`(T_1, S_1), \ldots, (T_n, S_n)`,
     where :math:`T_i` is the i-th training set and :math:`S_i` the i-th test set,
