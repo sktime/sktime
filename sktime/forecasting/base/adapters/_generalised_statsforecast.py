@@ -21,7 +21,7 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
         # --------------
         "authors": ["yarnabrina", "arnaujc91"],
         "maintainers": ["yarnabrina"],
-        "python_version": ">=3.8",
+        "python_version": "<3.15",
         "python_dependencies": ["statsforecast"],
         # estimator type
         # --------------
