@@ -116,3 +116,92 @@ def test_column_ensemble_hierarchical():
 
     f_hat = ColumnEnsembleForecaster(f)
     f_hat.fit(y=y_train, X=X_train, fh=1)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_predict_var_columns():
+    """Check predict_var columns for cov=False and cov=True."""
+    index = pd.date_range("2020-01-01", periods=10, freq="D")
+    y = pd.DataFrame(
+        {
+            "a": np.linspace(1.0, 10.0, 10),
+            "b": np.linspace(2.0, 20.0, 10),
+            "c": np.linspace(3.0, 15.0, 10),
+        },
+        index=index,
+    )
+    fh = [1, 2]
+
+    fc = ColumnEnsembleForecaster(NaiveForecaster()).fit(y, fh=fh)
+    var_no_cov = fc.predict_var(fh=fh, cov=False)
+    assert not isinstance(var_no_cov.columns, pd.MultiIndex)
+    assert var_no_cov.columns.equals(y.columns)
+
+    expected_var_a = (
+        NaiveForecaster().fit(y[["a"]], fh=fh).predict_var(fh=fh, cov=False)
+    )
+    np.testing.assert_allclose(var_no_cov["a"], expected_var_a.iloc[:, 0])
+
+    var_cov = fc.predict_var(fh=fh, cov=True)
+    assert isinstance(var_cov.columns, pd.MultiIndex)
+    assert var_cov.columns.nlevels == 2
+    assert list(var_cov.columns.get_level_values(0).unique()) == ["a", "b", "c"]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "forecasters,cols",
+    [
+        (
+            [("ab", NaiveForecaster(), ["a", 1]), ("c", NaiveForecaster(), 2)],
+            ["a", "b", "c"],
+        ),
+        ([("ab", NaiveForecaster(), ["a", "b"])], ["a", "b"]),
+    ],
+)
+def test_column_ensemble_probabilistic_multicol_tuples(forecasters, cols):
+    """Check probabilistic methods work when tuples index multiple columns."""
+    index = pd.date_range("2020-01-01", periods=10, freq="D")
+    y_full = pd.DataFrame(
+        {
+            "a": np.linspace(1.0, 10.0, 10),
+            "b": np.linspace(2.0, 20.0, 10),
+            "c": np.linspace(3.0, 15.0, 10),
+        },
+        index=index,
+    )
+    y = y_full[cols]
+    fh = [1, 2]
+
+    fc = ColumnEnsembleForecaster(forecasters).fit(y, fh=fh)
+
+    pred_var = fc.predict_var(fh=fh, cov=False)
+    assert not isinstance(pred_var.columns, pd.MultiIndex)
+    assert list(pred_var.columns) == cols
+
+    pred_q = fc.predict_quantiles(fh=fh, alpha=[0.1, 0.9])
+    assert isinstance(pred_q.columns, pd.MultiIndex)
+    assert pred_q.columns.nlevels == 2
+    assert list(pred_q.columns.get_level_values(0).unique()) == cols
+
+    pred_int = fc.predict_interval(fh=fh, coverage=0.8)
+    assert isinstance(pred_int.columns, pd.MultiIndex)
+    assert pred_int.columns.nlevels == 3
+    assert list(pred_int.columns.get_level_values(0).unique()) == cols
+
+    pred_var_cov = fc.predict_var(fh=fh, cov=True)
+    assert isinstance(pred_var_cov.columns, pd.MultiIndex)
+    assert pred_var_cov.columns.nlevels == 2
+    assert list(pred_var_cov.columns.get_level_values(0).unique()) == cols
+
+    ref = NaiveForecaster().fit(y, fh=fh)
+    pd.testing.assert_frame_equal(
+        pred_q, ref.predict_quantiles(fh=fh, alpha=[0.1, 0.9])
+    )
+    pd.testing.assert_frame_equal(pred_int, ref.predict_interval(fh=fh, coverage=0.8))
