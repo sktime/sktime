@@ -7,6 +7,9 @@ on:
 
 env:
   HF_TOKEN: ${{ secrets.HF_READ_TOKEN }}
+  # Preserve the active test name and traceback when a native dependency crashes.
+  PYTHONFAULTHANDLER: "1"
+  PYTHONUNBUFFERED: "1"
 
 jobs:
   test-est:
@@ -47,7 +50,24 @@ jobs:
         env:
           UV_SYSTEM_PYTHON: 1
 
+      - name: Check estimator Python compatibility
+        id: python_compatibility
+        env:
+          FLAG: ${{ matrix.flag }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from sktime.registry import craft
+          from sktime.utils.dependencies import _check_python_version
+
+          compatible = _check_python_version(craft(os.environ["FLAG"]), severity="none")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"compatible={str(compatible).lower()}\n")
+          PY
+
       - name: Install dependencies for ${{ matrix.flag }}
+        if: steps.python_compatibility.outputs.compatible == 'true'
         run: |
           python -c "from sktime.registry import deps; print('\n'.join(deps('${{ matrix.flag }}', include_test_deps=True)))" > deps.txt
           uv pip install --no-upgrade -r deps.txt
@@ -58,13 +78,35 @@ jobs:
       - name: Show dependencies
         run: uv pip list
 
+      - name: Show runtime and CPU capabilities
+        if: steps.python_compatibility.outputs.compatible == 'true'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import platform
+          import sys
+          from importlib.util import find_spec
+
+          print(sys.version)
+          print(platform.platform(), platform.machine(), platform.processor())
+          if find_spec("torch") is not None:
+              import torch
+
+              print("PyTorch:", torch.__version__)
+              print("CPU capability:", torch.backends.cpu.get_cpu_capability())
+              print("CPU threads:", torch.get_num_threads())
+              print(torch.__config__.show())
+          PY
+
       - name: Run general API conformance tests for ${{ matrix.flag }}
+        if: steps.python_compatibility.outputs.compatible == 'true'
         env:
           FLAG: ${{ matrix.flag }}
         shell: bash
         run: python -c "from sktime.tests._test_vm import run_test_vm; run_test_vm('${{ matrix.flag }}')"
 
       - name: Find object specific test modules for ${{ matrix.flag }}
+        if: steps.python_compatibility.outputs.compatible == 'true'
         id: find_modules
         env:
           FLAG: ${{ matrix.flag }}
@@ -81,7 +123,7 @@ jobs:
           fi
 
       - name: Run object specific tests for ${{ matrix.flag }}
-        if: steps.find_modules.outputs.modules != ''
+        if: steps.python_compatibility.outputs.compatible == 'true' && steps.find_modules.outputs.modules != ''
         env:
           MODULES: ${{ steps.find_modules.outputs.modules }}
         shell: bash

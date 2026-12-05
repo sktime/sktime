@@ -206,3 +206,100 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting.base", "sktime.base._pretrain"]),
+    reason="run only if forecasting base or pretrain module has changed",
+)
+def test_pretrain_after_fit_no_stale_state():
+    """Pretraining clears fitted state and allows a subsequent fit and predict."""
+    from sktime.exceptions import NotFittedError
+    from sktime.forecasting.dummy_global import DummyGlobalForecaster
+    from sktime.utils._testing.series import _make_series
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(3,), min_timepoints=12, max_timepoints=12
+    )
+    y_single = _make_series(n_timepoints=20)
+
+    f = DummyGlobalForecaster()
+
+    f.pretrain(y_panel)
+    f.fit(y_single, fh=[1, 2])
+    assert f.is_fitted
+
+    f.pretrain(y_panel)
+
+    assert f.state == "pretrained"
+    assert not f.is_fitted
+    assert f.cutoff is None
+    assert not hasattr(f, "last_value_")
+    assert "last_value_" not in f.get_pretrained_params()
+
+    with pytest.raises(NotFittedError):
+        f.predict()
+
+    f.fit(y_single, fh=[1, 2])
+    assert f.is_fitted
+    assert f.state == "fitted"
+    preds = f.predict()
+    assert len(preds) == 2
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(
+        [
+            "sktime.base._pretrain",
+            "sktime.forecasting.base",
+            "sktime.forecasting.ltsf",
+        ]
+    ),
+    reason="run only if pretrain, forecasting base, or LTSF has changed",
+)
+@pytest.mark.parametrize("network_type", ["linear", "transformer"])
+def test_ltsf_pretrain_after_fit(network_type):
+    """LTSF resumes training its network while clearing task-fitted state."""
+    pytest.importorskip("torch")
+
+    from sktime.forecasting.ltsf import LTSFLinearForecaster, LTSFTransformerForecaster
+    from sktime.utils._testing.series import _make_series
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(2,), min_timepoints=8, max_timepoints=8, random_state=0
+    )
+    y_single = _make_series(n_timepoints=12, random_state=0)
+    if network_type == "linear":
+        f = LTSFLinearForecaster(seq_len=3, pred_len=2, num_epochs=1)
+    else:
+        f = LTSFTransformerForecaster(
+            seq_len=4,
+            context_len=2,
+            pred_len=2,
+            d_model=8,
+            n_heads=1,
+            d_ff=16,
+            e_layers=1,
+            d_layers=1,
+            temporal_encoding=False,
+            num_epochs=1,
+        )
+
+    f.pretrain(y_panel)
+    network = f.network
+    f.fit(y_single, fh=[1, 2])
+    assert f.is_fitted
+    assert f.cutoff is not None
+
+    f.pretrain(y_panel)
+
+    assert f.network is network
+    assert f.n_pretrain_instances_ == 4
+    assert f.state == "pretrained"
+    assert not f.is_fitted
+    assert f.cutoff is None
+    assert not hasattr(f, "_cur_y")
+    assert f.get_pretrained_params() == {"n_pretrain_instances_": 4}
+
+    f.fit(y_single, fh=[1, 2])
+    assert len(f.predict()) == 2
