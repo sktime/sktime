@@ -128,14 +128,26 @@ class TiRexForecaster(BaseForecaster):
         "python_dependencies": ["torch", "tirex-ts"],
         # estimator type
         # --------------
+        "category": ["deep_learning", "foundation_model"],
         "y_inner_mtype": "pd.Series",
         "X_inner_mtype": "pd.DataFrame",
         "capability:multivariate": False,
         "capability:exogenous": False,
         "requires-fh-in-fit": False,
+        "capability:insample": False,
         # CI and test flags
         # -----------------
         "tests:vm": True,
+        "tests:specific": ["sktime.forecasting.tests.test_tirex"],
+        # Shorthands
+        # ----------
+        "shorthands": {
+            "tirex": 'TiRexForecaster(model="NX-AI/TiRex", license_accepted=True)',
+            "tirex_1_1_gifteval": (
+                'TiRexForecaster(model="NX-AI/TiRex-1.1-gifteval", '
+                "license_accepted=True)"
+            ),
+        },
     }
 
     def __init__(
@@ -207,10 +219,12 @@ class TiRexForecaster(BaseForecaster):
         self : TiRexForecaster
             Fitted forecaster (with ``model_`` set).
         """
-        key = _tirex_cache_key(self.model, self._device)
-        self.model_ = _cached_TiRex(
-            key=key, model=self.model, device=self._device
-        ).load()
+        self._cur_y = y
+        self._cur_X = X
+        device = self._device
+
+        key = _tirex_cache_key(self.model, device)
+        self.model_ = _cached_TiRex(key=key, model=self.model, device=device).load()
         return self
 
     def _predict(self, fh, X):
@@ -241,12 +255,14 @@ class TiRexForecaster(BaseForecaster):
         """
         # implement here
 
-        y = self._y
+        y = self._cur_y
         context_values = y.to_numpy()[None, :]
 
         context_tensor = torch.as_tensor(context_values, dtype=torch.float32)
 
-        predict_len = len(fh)
+        # forecast up to the furthest step, then pick the steps in fh
+        steps = fh.to_relative(self.cutoff).to_numpy()
+        predict_len = int(steps.max())
 
         forecast = self.model_.forecast(
             context=context_tensor, prediction_length=predict_len
@@ -258,7 +274,7 @@ class TiRexForecaster(BaseForecaster):
         if hasattr(forecast, "detach"):
             forecast = forecast.detach().cpu().numpy()
 
-        yhat = forecast.reshape(-1)[: len(fh)]
+        yhat = forecast.reshape(-1)[steps - 1]
 
         index = fh.to_absolute(self.cutoff).to_pandas()
 

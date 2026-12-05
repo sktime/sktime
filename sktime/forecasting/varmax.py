@@ -218,10 +218,11 @@ class VARMAX(_StatsModelsAdapter):
         # packaging info
         # --------------
         "authors": ["ChadFulton", "bashtage", "KatieBuc"],
-        # ChadFulton and bashtage for statsnodels VARMAX
+        # ChadFulton and bashtage for statsmodels VARMAX
         # "python_dependencies": "statsmodels" - inherited from _StatsModelsAdapter
         # estimator type
         # --------------
+        "category": ["statistical"],
         "capability:multivariate": True,
         "capability:exogenous": True,
         "capability:missing_values": False,
@@ -233,6 +234,7 @@ class VARMAX(_StatsModelsAdapter):
         "capability:pred_int": False,
         "capability:pred_int:insample": False,
         "capability:non_contiguous_X": False,
+        "capability:update": True,
         # CI and testing tags
         # -------------------
         "tests:skip_by_name": ["test_update_with_exogenous_variables"],
@@ -448,7 +450,8 @@ class VARMAX(_StatsModelsAdapter):
         params = [
             {"order": (1, 0)},
             {"order": (0, 1)},
-            {"order": (1, 1)},
+            # (1, 1) VARMA fits sporadically raised LinAlgError in CI, see #2997
+            {"order": (1, 0), "trend": "ct"},
         ]
 
         return params
