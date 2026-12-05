@@ -247,14 +247,16 @@ class _PretrainMixin:
 
     def _save_pretrained_state(self):
         """Save protected pretrained attributes before an in-place reset."""
-        if not getattr(self, "_pretrained_attrs", None):
+        # The list exists after pretraining, even if it tracked no new attributes.
+        if not hasattr(self, "_pretrained_attrs"):
             return {}
         attr_names = self._get_protected_pretrained_attrs()
         saved = {a: getattr(self, a) for a in attr_names if hasattr(self, a)}
         if saved:
-            # restore a runtime list consistent with the surviving attrs,
-            # so get_pretrained_params and the clone plugin keep working
-            saved["_pretrained_attrs"] = [a for a in attr_names if a in saved]
+            # Keep implementation attributes out of get_pretrained_params.
+            saved["_pretrained_attrs"] = [
+                a for a in saved if a.endswith("_") and not a.startswith("_")
+            ]
         return saved
 
     def _restore_pretrained_state(self, saved):

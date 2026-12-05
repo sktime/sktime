@@ -41,6 +41,16 @@ class _IncrementalEstimator(_PretrainMixin, BaseEstimator):
         return self
 
 
+class _TaggedEstimator(_IncrementalEstimator):
+    """Estimator with a pretrained attribute initialized in the constructor."""
+
+    _tags = {"pretrain:fitted_params": ["total_"]}
+
+    def __init__(self):
+        self.total_ = 0
+        super().__init__()
+
+
 @pytest.mark.parametrize("pretrained", [False, True])
 def test_pretrain_after_fit(pretrained):
     """Pretraining clears fitted state and initializes or updates learned state."""
@@ -58,6 +68,22 @@ def test_pretrain_after_fit(pretrained):
     assert estimator.total_ == (3 if pretrained else 2)
     expected_params = {"total_": 3, "updated_": True} if pretrained else {"total_": 2}
     assert estimator.get_pretrained_params() == expected_params
+
+
+@pytest.mark.parametrize("pretrained", [False, True])
+def test_pretrain_after_fit_preserves_tagged_attributes(pretrained):
+    """A tagged constructor attribute survives only after actual pretraining."""
+    estimator = _TaggedEstimator()
+    if pretrained:
+        estimator.pretrain(1)
+        assert estimator.get_pretrained_params() == {}
+    estimator.fit()
+
+    estimator.pretrain(2)
+
+    assert estimator.total_ == (3 if pretrained else 2)
+    assert hasattr(estimator, "updated_") == pretrained
+    assert not hasattr(estimator, "fitted_value_")
 
 
 def test_pretrain_update_preserves_existing_state():
