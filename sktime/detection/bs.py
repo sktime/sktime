@@ -130,10 +130,20 @@ class BinarySegmentation(BaseDetector):
             A list of the found change points.
         """
         change_points = []
+        raw = X.to_numpy(copy=False) if hasattr(X, "to_numpy") else np.asarray(X)
+        # Keep signed-integer input in int64 so the sums stay exact: converting
+        # to float64 loses integer change points above 2**53. Only non-integer
+        # input takes the float64 path.
+        is_integer = np.issubdtype(raw.dtype, np.signedinteger)
+        values = (
+            raw.astype(np.int64, copy=False)
+            if is_integer
+            else raw.astype(np.float64, copy=False)
+        )
 
         # List for storing the start and end indexes of the segments in which change
         # points are searched
-        segment_indexes = deque([(0, len(X) - 1)])
+        segment_indexes = deque([(0, len(values) - 1)])
 
         i = 0
         while i < max_iter:
@@ -142,7 +152,6 @@ class BinarySegmentation(BaseDetector):
                 return change_points
 
             start, end = segment_indexes.popleft()
-            costs = []
 
             # Skip change points at the start and end of the segment to avoid segments
             # that are too small
@@ -152,11 +161,44 @@ class BinarySegmentation(BaseDetector):
             if cp_end <= cp_start:
                 continue
 
-            for change_point in range(cp_start, cp_end):
-                costs.append(self._cumsum_statistic(X, start, end, change_point))
+            if cp_start < start or cp_end > end:
+                raise RuntimeError("The change point must be within 'start' and 'end'.")
 
-            if np.max(costs) > threshold:
-                new_change_point = start + min_cp_distance + np.argmax(costs)
+            seg = values[start : end + 1]
+            n = end - start + 1
+            k_start = cp_start - start
+            k_end = cp_end - start
+
+            # Compute left and right segment sums independently per segment to avoid
+            # cross-segment floating-point cancellation from a global prefix sum.
+            if is_integer:
+                left_sums = np.cumsum(seg[:k_end], dtype=np.int64)[k_start:]
+                right_sums = np.cumsum(seg[k_start + 1 :][::-1], dtype=np.int64)[
+                    ::-1
+                ][: k_end - k_start]
+            else:
+                # Center the segment on its median before accumulating: a large
+                # constant offset would otherwise inflate the costs through
+                # floating-point drift in the cumulative sums. Centering is neutral
+                # for the statistic, since w_left * left_len == w_right * right_len.
+                # The median (not the mean or the first value) keeps a large early
+                # spike from contaminating the centered values.
+                center = np.median(seg)
+                seg = seg - center
+                left_sums = np.cumsum(seg[:k_end])[k_start:]
+                right_sums = np.cumsum(seg[k_start + 1 :][::-1])[::-1][
+                    : k_end - k_start
+                ]
+
+            left_len = np.arange(k_start + 1, k_end + 1, dtype=np.float64)
+            right_len = n - left_len
+            w_left = np.sqrt(right_len / (n * left_len))
+            w_right = np.sqrt(left_len / (n * right_len))
+            costs = np.abs(w_left * left_sums - w_right * right_sums)
+
+            best_idx = int(np.argmax(costs))
+            if costs[best_idx] > threshold:
+                new_change_point = cp_start + best_idx
                 change_points.append(new_change_point)
                 segment_indexes.append((start, new_change_point))
                 segment_indexes.append((new_change_point + 1, end))
