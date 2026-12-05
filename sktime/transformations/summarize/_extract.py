@@ -2,7 +2,7 @@
 
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
-__author__ = ["mloning"]
+__author__ = ["mloning", "shubham5080"]
 
 import numpy as np
 import pandas as pd
@@ -31,16 +31,17 @@ class PlateauFinder(BaseTransformer):
     """
 
     _tags = {
-        "authors": ["mloning"],
+        "authors": ["mloning", "shubham5080"],
         "fit_is_empty": True,
         "capability:multivariate": False,
         "scitype:transform-input": "Series",
         # what is the scitype of X: Series, or Panel
         "scitype:transform-output": "Series",
         # what scitype is returned: Primitives, Series, Panel
-        "scitype:instancewise": False,  # is this an instance-wise transform?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "scitype:instancewise": True,  # is this an instance-wise transform?
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
+        "capability:unequal_length": True,
         # CI and test tags
         # ----------------
         "tests:skip_all": True,  # PlateauFinder seems to be broken, see #2259
@@ -64,23 +65,24 @@ class PlateauFinder(BaseTransformer):
 
         Parameters
         ----------
-        X : nested pandas DataFrame of shape [n_samples, n_columns]
-            Nested dataframe with time-series in cells.
+        X : pd.DataFrame with MultiIndex (instance, time)
+            Univariate panel; columns are variables (first column used)
 
         Returns
         -------
         Xt : pandas DataFrame
-          Transformed pandas DataFrame
+          Transformed pandas DataFrame keyed by instance labels
         """
         # get column name
         column_name = X.columns[0]
+        instances = X.index.get_level_values(0).unique()
 
         self._starts = []
         self._lengths = []
 
         # find plateaus (segments of the same value)
-        for x in X.iloc[:, 0]:
-            x = np.asarray(x)
+        for inst in instances:
+            x = np.asarray(X.xs(inst, level=0)[column_name], dtype=float)
 
             # find indices of transition
             if np.isnan(self.value):
@@ -107,15 +109,18 @@ class PlateauFinder(BaseTransformer):
             self._starts.append(starts)
             self._lengths.append(lengths)
 
-        # put into dataframe
-        Xt = pd.DataFrame()
+        # put into dataframe; keep instance labels from the panel index
         column_prefix = "{}_{}".format(
             column_name,
             "nan" if np.isnan(self.value) else str(self.value),
         )
-        Xt["%s_starts" % column_prefix] = pd.Series(self._starts)
-        Xt["%s_lengths" % column_prefix] = pd.Series(self._lengths)
-
+        Xt = pd.DataFrame(
+            {
+                "%s_starts" % column_prefix: self._starts,
+                "%s_lengths" % column_prefix: self._lengths,
+            },
+            index=instances,
+        )
         Xt = df_map(Xt)(lambda x: pd.Series(x))
         return Xt
 
