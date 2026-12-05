@@ -180,3 +180,51 @@ def test_large_early_spike_no_cancellation():
         _reference_find_change_points(model, X, threshold=2.0, min_cp_distance=5)
     )
     assert actual == expected == [5, 100]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(BinarySegmentation),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "X,threshold,min_cp_distance,max_iter,expected_change_points",
+    [
+        (
+            pd.Series(np.full(10000, 1e12 + 0.1)),
+            1.0,
+            0,
+            1,
+            [],
+        ),
+        (
+            pd.Series([2**53, 1, -(2**53), 0, 0, 0], dtype="int64"),
+            0.1,
+            2,
+            1,
+            [2],
+        ),
+    ],
+)
+def test_cumsum_numerical_stability(
+    X, threshold, min_cp_distance, max_iter, expected_change_points
+):
+    """Constant large offsets must not drift; large integers must stay exact."""
+    model = BinarySegmentation(threshold=threshold, min_cp_distance=min_cp_distance)
+    actual = sorted(
+        model._find_change_points(
+            X,
+            threshold=threshold,
+            min_cp_distance=min_cp_distance,
+            max_iter=max_iter,
+        )
+    )
+    expected = sorted(
+        _reference_find_change_points(
+            model,
+            X,
+            threshold=threshold,
+            min_cp_distance=min_cp_distance,
+            max_iter=max_iter,
+        )
+    )
+    assert actual == expected == expected_change_points

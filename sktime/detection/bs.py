@@ -130,10 +130,15 @@ class BinarySegmentation(BaseDetector):
             A list of the found change points.
         """
         change_points = []
+        raw = X.to_numpy(copy=False) if hasattr(X, "to_numpy") else np.asarray(X)
+        # Keep signed-integer input in int64 so the sums stay exact: converting
+        # to float64 loses integer change points above 2**53. Only non-integer
+        # input takes the float64 path.
+        is_integer = np.issubdtype(raw.dtype, np.signedinteger)
         values = (
-            X.to_numpy(dtype=np.float64, copy=False)
-            if hasattr(X, "to_numpy")
-            else np.asarray(X, dtype=np.float64)
+            raw.astype(np.int64, copy=False)
+            if is_integer
+            else raw.astype(np.float64, copy=False)
         )
 
         # List for storing the start and end indexes of the segments in which change
@@ -166,8 +171,24 @@ class BinarySegmentation(BaseDetector):
 
             # Compute left and right segment sums independently per segment to avoid
             # cross-segment floating-point cancellation from a global prefix sum.
-            left_sums = np.cumsum(seg[:k_end])[k_start:]
-            right_sums = np.cumsum(seg[k_start + 1 :][::-1])[::-1][: k_end - k_start]
+            if is_integer:
+                left_sums = np.cumsum(seg[:k_end], dtype=np.int64)[k_start:]
+                right_sums = np.cumsum(seg[k_start + 1 :][::-1], dtype=np.int64)[
+                    ::-1
+                ][: k_end - k_start]
+            else:
+                # Center the segment on its median before accumulating: a large
+                # constant offset would otherwise inflate the costs through
+                # floating-point drift in the cumulative sums. Centering is neutral
+                # for the statistic, since w_left * left_len == w_right * right_len.
+                # The median (not the mean or the first value) keeps a large early
+                # spike from contaminating the centered values.
+                center = np.median(seg)
+                seg = seg - center
+                left_sums = np.cumsum(seg[:k_end])[k_start:]
+                right_sums = np.cumsum(seg[k_start + 1 :][::-1])[::-1][
+                    : k_end - k_start
+                ]
 
             left_len = np.arange(k_start + 1, k_end + 1, dtype=np.float64)
             right_len = n - left_len
