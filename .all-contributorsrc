@@ -4508,6 +4508,16 @@
       "contributions": [
         "doc"
       ]
+    },
+    {
+      "login": "MohamedO6",
+      "name": "Mohamed Tamer",
+      "avatar_url": "https://github.com/MohamedO6.png",
+      "profile": "https://github.com/MohamedO6",
+      "contributions": [
+        "bug",
+        "code"
+      ]
     }
   ]
 }
