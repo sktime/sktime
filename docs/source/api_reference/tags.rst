@@ -356,7 +356,7 @@ They are primarily useful for developers managing CI behaviour of individual obj
     tests__specific
 
 Distribution approximation tags
-------------------------------
+-------------------------------
 
 .. currentmodule:: sktime.registry._tags
 
