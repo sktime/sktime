@@ -5,6 +5,8 @@
 __author__ = ["GuzalBulatova", "mloning", "fkiraly"]
 __all__ = ["ColumnEnsembleForecaster"]
 
+import pandas as pd
+
 from sktime.base._meta import _ColumnEstimator
 from sktime.forecasting.base._base import BaseForecaster
 from sktime.forecasting.base._meta import _HeterogenousEnsembleForecaster
@@ -258,6 +260,44 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
         """
         return self._by_column("predict", fh=fh, X=X)
 
+    def _concat_proba_by_column(self, methodname, **kwargs):
+        """Apply probabilistic predict method by column group and concatenate."""
+        parts = []
+        for _, est, index in self.forecasters_:
+            pd_index = self._coerce_to_pd_index(index, self.y_columns)
+            part = getattr(est, methodname)(**kwargs)
+            parts.append((pd_index, part))
+
+        is_var_no_cov = methodname == "predict_var" and not kwargs.get("cov", False)
+        normalized = []
+        for pd_index, part in parts:
+            part = part.copy()
+            if is_var_no_cov:
+                if len(pd_index) == 1 and part.shape[1] == 1:
+                    part.columns = pd_index
+                elif part.columns.nlevels > 1 and len(pd_index) == part.shape[1]:
+                    part.columns = pd_index
+            elif part.columns.nlevels >= 2:
+                if len(pd_index) == 1:
+                    part.columns = pd.MultiIndex.from_tuples(
+                        [(pd_index[0], *c[1:]) for c in part.columns],
+                        names=part.columns.names,
+                    )
+            else:
+                if len(pd_index) == 1:
+                    part.columns = pd.MultiIndex.from_product([pd_index, part.columns])
+                elif part.shape[1] == len(pd_index) * len(part.index) and list(
+                    part.columns
+                ) == [c for c in pd_index for _ in range(len(part.index))]:
+                    part.columns = pd.MultiIndex.from_product([pd_index, part.index])
+                else:
+                    part.columns = pd.MultiIndex.from_arrays(
+                        [part.columns, [""] * len(part.columns)]
+                    )
+            normalized.append(part)
+
+        return pd.concat(normalized, axis=1)
+
     def _predict_quantiles(self, fh=None, X=None, alpha=None):
         """Compute/return prediction quantiles for a forecast.
 
@@ -290,18 +330,9 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
             Row index is fh. Entries are quantile forecasts, for var in col index,
                 at quantile probability in second-level col index, for each row index.
         """
-        out = self._by_column(
-            "predict_quantiles",
-            fh=fh,
-            X=X,
-            alpha=alpha,
-            col_multiindex=True,
+        return self._concat_proba_by_column(
+            "predict_quantiles", fh=fh, X=X, alpha=alpha
         )
-        if len(out.columns.get_level_values(0).unique()) == 1:
-            out.columns = out.columns.droplevel(level=0)
-        else:
-            out.columns = out.columns.droplevel(level=1)
-        return out
 
     def _predict_interval(self, fh=None, X=None, coverage=None):
         """Compute/return prediction quantiles for a forecast.
@@ -339,18 +370,9 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
                 Upper/lower interval end forecasts are equivalent to
                 quantile forecasts at alpha = 0.5 - c/2, 0.5 + c/2 for c in coverage.
         """
-        out = self._by_column(
-            "predict_interval",
-            fh=fh,
-            X=X,
-            coverage=coverage,
-            col_multiindex=True,
+        return self._concat_proba_by_column(
+            "predict_interval", fh=fh, X=X, coverage=coverage
         )
-        if len(out.columns.get_level_values(0).unique()) == 1:
-            out.columns = out.columns.droplevel(level=0)
-        else:
-            out.columns = out.columns.droplevel(level=1)
-        return out
 
     def _predict_var(self, fh, X=None, cov=False):
         """Forecast variance at future horizon.
@@ -382,7 +404,7 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
                 Entries are (co-)variance forecasts, for var in col index, and
                     covariance between time index in row and col.
         """
-        return self._by_column("predict_var", fh=fh, X=X, cov=cov, col_multiindex=True)
+        return self._concat_proba_by_column("predict_var", fh=fh, X=X, cov=cov)
 
     def _check_forecasters(self, y):
         """Check self.forecasters parameter and coerce to (name, est, index).
