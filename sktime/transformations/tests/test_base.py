@@ -38,7 +38,7 @@ from sktime.utils._testing.scenarios_transformers import (
     TransformerFitTransformSeriesMultivariate,
     TransformerFitTransformSeriesUnivariate,
 )
-from sktime.utils._testing.series import _make_series
+from sktime.utils._testing.series import _make_index, _make_series
 from sktime.utils.parallel import _get_parallel_test_fixtures
 
 # other scenarios that might be needed later in development:
@@ -913,8 +913,8 @@ def test_functrafo_and_default_capability_categorical_in_X():
         ([pd.PeriodIndex, pd.DatetimeIndex], pd.DatetimeIndex),
         (pd.PeriodIndex, pd.PeriodIndex),
         ([pd.PeriodIndex], pd.PeriodIndex),
-        (pd.Index, pd.Index),
-        ([pd.Index], pd.Index),
+        (pd.Index, type(_make_index(17, index_type="int"))),
+        ([pd.Index], type(_make_index(17, index_type="int"))),
     ],
 )
 def test_categorical_tests_respect_enforce_index_type(
