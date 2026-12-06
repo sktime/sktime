@@ -454,13 +454,20 @@ def test_ixtox():
         ([None, None, None], "__all", ["level_0", "level_1", "index"]),
         ([None, None, None], "__all_but_time", ["level_0", "level_1"]),
         (["g", None, None], "__all", ["g", "level_1", "index"]),
+        # integer level names must not be confused with level positions
+        (["instance", 0], "__all", ["instance", 0]),
+        (["instance", 0], "__all_but_time", ["instance"]),
+        ([1, 0], "__all_but_time", [1]),
+        (["g", 0, "t"], "__all", ["g", 0, "t"]),
+        (["g", 0, "t"], "__all_but_time", ["g", 0]),
     ],
 )
 def test_ixtox_unnamed_levels(names, level, expected_cols):
-    """Test IxToX level shorthands on indexes with unnamed levels.
+    """Test IxToX level shorthands on indexes with unnamed or integer-named levels.
 
-    Unnamed levels must be selected by position, not by name ``None``,
-    so no level is dropped, duplicated, or raises.
+    Levels must be selected by position, not by name, so that unnamed (``None``)
+    or integer level names do not cause levels to be dropped, duplicated,
+    or an exception to be raised.
     """
     from itertools import product
 

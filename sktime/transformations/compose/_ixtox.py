@@ -122,12 +122,7 @@ class IxToX(BaseTransformer):
         if ix_source == "y" and y is not None:
             X = y
 
-        # select levels by position, not name: level names may be None
-        if level == "__all_but_time":
-            level = list(range(X.index.nlevels - 1))
-        elif level == "__all":
-            level = list(range(X.index.nlevels))
-        elif level is None:
+        if level is None:
             level = -1
 
         X_only_ix = X.drop(columns=X.columns)
@@ -137,7 +132,22 @@ class IxToX(BaseTransformer):
             newcols[-1] = "index"
             X_only_ix.index.names = newcols
 
-        X_ix_in_df = X_only_ix.reset_index(level=level)
+        if level in ("__all", "__all_but_time"):
+            # select levels by position, not by name: names may be None,
+            # repeated, or integers that pandas would read as level names.
+            # Temporary unique names make the selection unambiguous.
+            n_levels = X_only_ix.index.nlevels
+            n_select = n_levels if level == "__all" else n_levels - 1
+            names = X_only_ix.index.names
+            col_names = [
+                f"level_{i}" if name is None else name for i, name in enumerate(names)
+            ]
+            tmp_names = [f"__ixtox_level_{i}" for i in range(n_levels)]
+            X_only_ix.index = X_only_ix.index.set_names(tmp_names)
+            X_ix_in_df = X_only_ix.reset_index(level=tmp_names[:n_select])
+            X_ix_in_df.columns = col_names[:n_select]
+        else:
+            X_ix_in_df = X_only_ix.reset_index(level=level)
 
         X_ix_in_df.index = X.index
 
