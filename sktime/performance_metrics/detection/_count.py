@@ -21,6 +21,15 @@ class DetectionCount(BaseDetectionMetric):
         and the number of detections.
         If True, the count is the number of detections in excess of the target
         if larger, otherwise zero.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.performance_metrics.detection._count import DetectionCount
+    >>> y_pred = pd.DataFrame({"ilocs": [1, 4, 7]})
+    >>> metric = DetectionCount(target=2)
+    >>> metric.evaluate(y_true=None, y_pred=y_pred)
+    1.0
     """
 
     _tags = {
@@ -28,9 +37,6 @@ class DetectionCount(BaseDetectionMetric):
         "requires_X": False,
         "requires_y_true": False,  # this is an unsupervised metric
         "lower_is_better": True,
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(self, target=0, excess_only=False):
