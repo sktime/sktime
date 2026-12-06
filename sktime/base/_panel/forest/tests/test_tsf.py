@@ -221,3 +221,48 @@ def test_get_intervals_should_produce_intervals_contained_in_inner_series_bins(
         <= (intervals[:, 0] // given_inner_series_length + 1)
         * given_inner_series_length
     )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.base._panel.forest"),
+    reason="skip test if required soft dependency not available",
+)
+@pytest.mark.parametrize("inner_series_length", [13, 20])
+def test_get_intervals_inner_series_length_exceeds_series_length(
+    inner_series_length: int,
+):
+    """Test _get_intervals clamps inner_series_length exceeding series_length."""
+    series_length = 12
+    min_interval = 3
+    n_intervals = 4
+    intervals = _get_intervals(
+        n_intervals=n_intervals,
+        min_interval=min_interval,
+        series_length=series_length,
+        rng=RandomState(0),
+        inner_series_length=inner_series_length,
+    )
+
+    assert intervals.shape == (n_intervals, 2)
+    assert np.min(intervals) >= 0
+    assert np.max(intervals) <= series_length
+    assert all((intervals[:, 1] - intervals[:, 0]) >= min_interval)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.base._panel.forest"),
+    reason="skip test if required soft dependency not available",
+)
+@pytest.mark.parametrize("inner_series_length", [0, -5])
+def test_get_intervals_non_positive_inner_series_length(
+    inner_series_length: int,
+):
+    """Test _get_intervals raises ValueError for non-positive inner_series_length."""
+    with pytest.raises(ValueError, match="inner_series_length"):
+        _get_intervals(
+            n_intervals=4,
+            min_interval=3,
+            series_length=12,
+            rng=RandomState(0),
+            inner_series_length=inner_series_length,
+        )

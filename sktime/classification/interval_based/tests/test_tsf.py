@@ -159,3 +159,23 @@ def test__extract_feature_importance_by_feature_type_per_tree(
         ],
         feature_importance_of_feature_type_from_tree_feature_importance,
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("inner_series_length", [13, 20])
+def test_time_series_forest_classifier_oversized_inner_series_length(
+    inner_series_length: int,
+):
+    """Test TimeSeriesForestClassifier with inner_series_length > series_length."""
+    X = np.random.default_rng(0).normal(size=(10, 1, 12))
+    y = np.array([0, 1] * 5)
+
+    clf = TimeSeriesForestClassifier(
+        n_estimators=3, inner_series_length=inner_series_length, random_state=0
+    )
+    clf.fit(X, y)
+    y_pred = clf.predict(X)
+    assert y_pred.shape == (10,)

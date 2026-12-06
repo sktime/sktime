@@ -59,6 +59,7 @@ class TimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier):
         The maximum length of unique segments within X from which we extract
         intervals is determined. This helps prevent the extraction of
         intervals that span across distinct inner series.
+        Values larger than the series length are capped to the series length.
     random_state : int or None, default=None
         Seed for random number generation.
 

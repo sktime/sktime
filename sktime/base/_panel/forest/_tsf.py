@@ -139,6 +139,7 @@ def _get_intervals(
         Length of the inner series, define the maximum of an interval
         and forces intervals to be contained in disjoint segments of
         length inner_series_length. If None, defaults to series_length.
+        Values larger than series_length are capped to series_length.
 
     Returns
     -------
@@ -146,8 +147,14 @@ def _get_intervals(
         Matrix of shape (n_intervals, 2) where each row represents an
         interval and contains its start and end.
     """
+    if inner_series_length is not None and inner_series_length <= 0:
+        raise ValueError(
+            f"inner_series_length must be positive, got {inner_series_length}."
+        )
     interval_max_length = (
-        series_length if inner_series_length is None else inner_series_length
+        series_length
+        if inner_series_length is None
+        else min(series_length, inner_series_length)
     )
     capped_min_interval = (
         interval_max_length if min_interval >= interval_max_length else min_interval
