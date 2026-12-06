@@ -4499,6 +4499,15 @@
         "code",
         "doc"
       ]
+    },
+    {
+      "login": "kr1xh",
+      "name": "KRISH",
+      "avatar_url": "https://avatars.githubusercontent.com/u/259591991?v=4",
+      "profile": "https://github.com/kr1xh",
+      "contributions": [
+        "maintenance"
+      ]
     }
   ]
 }
