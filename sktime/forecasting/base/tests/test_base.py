@@ -538,7 +538,7 @@ def test_panel_with_inner_freq():
     assert y_pan.loc[0].index.freq == pd.Timedelta("24h"), "Expected 24H frequency"
 
     fh = 2
-    y_train, y_test = temporal_train_test_split(y_pan, test_size=len(fh))
+    y_train, y_test = temporal_train_test_split(y_pan, test_size=fh)
 
     # fit update predict
     forecaster = NaiveForecaster()
