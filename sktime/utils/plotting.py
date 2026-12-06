@@ -170,6 +170,7 @@ def plot_series(
         ax.legend()
     if pred_interval is not None:
         if isinstance(pred_interval.index, pd.core.indexes.period.PeriodIndex):
+            pred_interval = pred_interval.copy(deep=False)
             pred_interval.index = pred_interval.index.to_timestamp()
         check_interval_df(pred_interval, l_series[-1].index)
 
