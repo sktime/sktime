@@ -453,10 +453,12 @@ def test_plot_series_keeps_prediction_interval_period_index():
     """Plotting a forecast must not change the original interval's index."""
     import matplotlib.pyplot as plt
 
-    index = pd.period_range("2026-01", periods=3, freq="M")
-    forecast = pd.Series([3.0, 4.0, 5.0], index=index, name="y")
+    index = pd.period_range("2026-01", periods=4, freq="M")
+    forecast = pd.Series([3.0, 4.0, 5.0, 6.0], index=index, name="y")
     columns = pd.MultiIndex.from_product([["y"], [0.9], ["lower", "upper"]])
-    intervals = pd.DataFrame([[2.0, 4.0], [3.0, 5.0], [4.0, 6.0]], index, columns)
+    intervals = pd.DataFrame(
+        [[2.0, 4.0], [3.0, 5.0], [4.0, 6.0], [5.0, 7.0]], index, columns
+    )
     expected = intervals.copy()
     fig, ax = plt.subplots()
     try:
