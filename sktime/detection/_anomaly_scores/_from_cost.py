@@ -183,9 +183,10 @@ class LocalAnomalyScore(BaseIntervalScorer):
 
     def _evaluate_l2(self, X, cuts):
         """Vectorized evaluation for L2Cost using cumulative sums."""
+        cuts = np.asarray(cuts, dtype=np.int64)
         c0, c1, c2, c3 = cuts[:, 0], cuts[:, 1], cuts[:, 2], cuts[:, 3]
-        outer_n = (c3 - c0).reshape(-1, 1)
-        inner_n = (c2 - c1).reshape(-1, 1)
+        outer_n = (c3 - c0).astype(np.float64).reshape(-1, 1)
+        inner_n = (c2 - c1).astype(np.float64).reshape(-1, 1)
         surr_n = outer_n - inner_n
 
         sums = col_cumsum(X, init_zero=True)
@@ -196,8 +197,10 @@ class LocalAnomalyScore(BaseIntervalScorer):
         if self.cost.param is None:
             # ANOVA identity: SSE(outer) - SSE(inner) - SSE(surr)
             # = (n_inner * n_surr / n_outer) * (mean_inner - mean_surr)**2
+            # Scale before squaring to avoid premature inf overflow when weight < 1.
+            weight = inner_n * surr_n / outer_n
             mean_diff = inner_s / inner_n - surr_s / surr_n
-            return (inner_n * surr_n / outer_n) * mean_diff**2
+            return (np.sqrt(weight) * mean_diff) ** 2
 
         mean = self.cost._check_param(self.cost.param, X)
         sums2 = col_cumsum(X**2, init_zero=True)

@@ -237,6 +237,32 @@ def test_local_anomaly_score_l2_remote_large_values():
     not run_test_module_changed("sktime.detection"),
     reason="Test only runs when detection module has changed",
 )
+def test_local_anomaly_score_l2_extreme_scale_and_int32_cuts():
+    """Test L2 fast path avoids inf overflow and int32 length wraparound."""
+    from sktime.detection._anomaly_scores._from_cost import LocalAnomalyScore
+    from sktime.detection.costs import L2Cost
+
+    scorer = LocalAnomalyScore(L2Cost())
+
+    X_extreme = np.array([[-4.5e153], [9e153], [-4.5e153]])
+    extreme_score = scorer.evaluate(X_extreme, np.array([[0, 1, 2, 3]], dtype=np.int64))
+    assert np.isfinite(extreme_score).all()
+    np.testing.assert_allclose(extreme_score, np.array([[1.215e308]]), rtol=1e-12)
+
+    X_long = np.zeros((100_000, 1))
+    X_long[25_000:75_000] = 1.0
+    cuts_i32 = np.array([[0, 25_000, 75_000, 100_000]], dtype=np.int32)
+    cuts_i64 = cuts_i32.astype(np.int64)
+    score_i32 = scorer.evaluate(X_long, cuts_i32)
+    score_i64 = scorer.evaluate(X_long, cuts_i64)
+    np.testing.assert_allclose(score_i32, np.array([[25_000.0]]), rtol=1e-12)
+    np.testing.assert_allclose(score_i32, score_i64, rtol=1e-12)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
 @pytest.mark.parametrize("batch_size", [3, 7])
 def test_cbs_bounded_batch_matches_single_batch(batch_size):
     """Test bounded batch reduction preserves ties, negative scores, and results."""
