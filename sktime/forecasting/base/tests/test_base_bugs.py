@@ -206,3 +206,31 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("forecaster", [NaiveForecaster(), PolynomialTrendForecaster()])
+def test_update_with_single_point_keeps_freq(forecaster):
+    """Regression test: update with one new point without freq, then predict.
+
+    One new observation is too short to infer a freq, so the cutoff lost it and
+    ``predict`` failed when converting ``fh`` to absolute.
+    """
+    import numpy as np
+    import pandas as pd
+
+    idx = pd.date_range("2020-01-01", periods=30, freq="D")
+    y = pd.Series(np.arange(30.0), index=idx)
+    y_new = pd.Series([30.0], index=pd.DatetimeIndex([idx[-1] + pd.Timedelta(days=1)]))
+    assert y_new.index.freq is None
+
+    f = forecaster.clone().fit(y, fh=[1, 2])
+    f.update(y_new)
+
+    assert f.cutoff.freq == "D"
+    y_pred = f.predict()
+    expected = pd.date_range(idx[-1] + pd.Timedelta(days=2), periods=2, freq="D")
+    assert (y_pred.index == expected).all()
