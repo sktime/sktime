@@ -93,7 +93,10 @@ class ExpandingGreedySplitter(BaseSplitter):
             _test_size = test_size
 
         if isinstance(y, pd.MultiIndex):
-            groups = pd.Series(index=y, dtype="float64").groupby(y.names[:-1])
+            # group by level position, not name: level names may be None
+            groups = pd.Series(index=y, dtype="float64").groupby(
+                level=list(range(y.nlevels - 1))
+            )
             reverse_idx = groups.transform("size") - groups.cumcount() - 1
         else:
             reverse_idx = np.arange(len(y))[::-1]
