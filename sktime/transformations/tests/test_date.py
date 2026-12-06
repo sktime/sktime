@@ -393,6 +393,96 @@ def test_month_of_quarter(df_panel):
     not run_test_for_class(DateTimeFeatures),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_week_of_quarter_docstring_example():
+    """Test week_of_quarter on the examples of the DateTimeFeatures docstring."""
+    t = DateTimeFeatures(manual_selection=["week_of_quarter"])
+
+    # 2015-01-01 is a Thursday: week 1 is Thu to Sun 2015-01-04
+    y = pd.DataFrame(
+        {"y": range(10)}, index=pd.date_range("2015-01-01", freq="D", periods=10)
+    )
+    yt = t.fit_transform(y)
+    assert yt["week_of_quarter"].tolist() == [1, 1, 1, 1, 2, 2, 2, 2, 2, 2]
+
+    # 2018-01-01 is a Monday: week 1 is Mon 2018-01-01 to Sun 2018-01-07
+    y = pd.DataFrame(
+        {"y": range(9)}, index=pd.date_range("2018-01-01", freq="D", periods=9)
+    )
+    yt = t.fit_transform(y)
+    assert yt["week_of_quarter"].tolist() == [1] * 7 + [2, 2]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_week_of_quarter_late_december():
+    """Test week_of_quarter on December days in ISO week 1 of the next year."""
+    y = pd.DataFrame(
+        {"y": range(4)}, index=pd.date_range("2024-12-29", freq="D", periods=4)
+    )
+    t = DateTimeFeatures(manual_selection=["week_of_quarter"])
+    yt = t.fit_transform(y)
+    # Q4 2024 starts on Tuesday 2024-10-01: Sunday 2024-12-29 closes week 13,
+    # and 2025-01-01 starts week 1 of Q1 2025
+    assert yt["week_of_quarter"].tolist() == [13, 14, 14, 1]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "quarter_start",
+    [
+        "2018-01-01",  # Monday
+        "2019-01-01",  # Tuesday
+        "2020-01-01",  # Wednesday
+        "2015-01-01",  # Thursday
+        "2021-01-01",  # Friday
+        "2022-01-01",  # Saturday
+        "2023-01-01",  # Sunday
+    ],
+)
+def test_week_of_quarter_start_weekday(quarter_start):
+    """Test week_of_quarter for a quarter starting on each weekday."""
+    start = pd.Timestamp(quarter_start)
+    y = pd.DataFrame({"y": range(21)}, index=pd.date_range(start, freq="D", periods=21))
+    t = DateTimeFeatures(manual_selection=["week_of_quarter"])
+    yt = t.fit_transform(y)
+
+    first_week_length = 7 - start.weekday()
+    rest = 7 - first_week_length
+    expected = [1] * first_week_length + [2] * 7 + [3] * 7 + [4] * rest
+    assert yt["week_of_quarter"].tolist() == expected
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_week_of_quarter_properties():
+    """Test week_of_quarter is in 1-14 and steps by one exactly on Mondays."""
+    index = pd.date_range("2000-01-01", "2030-12-31", freq="D")
+    y = pd.DataFrame({"y": range(len(index))}, index=index)
+    t = DateTimeFeatures(manual_selection=["week_of_quarter"])
+    values = t.fit_transform(y)["week_of_quarter"]
+
+    assert values.between(1, 14).all()
+    assert (values[index.is_quarter_start] == 1).all()
+
+    quarter = index.to_period("Q")
+    same_quarter = quarter[1:] == quarter[:-1]
+    step = values.diff().to_numpy()[1:][same_quarter]
+    is_monday = (index.weekday == 0)[1:][same_quarter]
+    assert (step[is_monday] == 1).all()
+    assert (step[~is_monday] == 0).all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_manual_selection_hour_of_week(df_panel):
     """Tests that "hour_of_week" returns correct result in `manual_selection`."""
     y = pd.DataFrame(

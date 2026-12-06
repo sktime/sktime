@@ -363,23 +363,12 @@ def _calendar_dummies(x, funcs):
     elif funcs == "month_of_quarter":
         cd = (date_sequence.month.astype(np.int64) + 2) % 3 + 1
     elif funcs == "week_of_quarter":
-        col_names = x.columns
-        x_columns = col_names.intersection(["year", "quarter", "week"]).to_list()
-        x_columns.append("date_sequence")
-        df = x.copy(deep=True)
-        df = df[x_columns]
-        if "year" not in x_columns:
-            df["year"] = df["date_sequence"].dt.year
-        if "quarter" not in x_columns:
-            df["quarter"] = df["date_sequence"].dt.quarter
-        if "week" not in x_columns:
-            df["week"] = df["date_sequence"].dt.isocalendar()["week"]
-        df["qdate"] = (
-            df["date_sequence"] + pd.tseries.offsets.DateOffset(days=1)
-        ) - pd.tseries.offsets.QuarterBegin(startingMonth=1)
-        df["qweek"] = df["qdate"].dt.isocalendar()["week"]
-        df.loc[(df["quarter"] == 1) & (df["week"] < 52), "qweek"] = 0
-        cd = df["week"] - df["qweek"] + 1
+        day = x["date_sequence"].dt.normalize().dt.tz_localize(None)
+        quarter_start = pd.to_datetime(
+            {"year": day.dt.year, "month": 3 * day.dt.quarter - 2, "day": 1}
+        )
+        day_of_quarter = (day - quarter_start).dt.days
+        cd = (day_of_quarter + quarter_start.dt.weekday) // 7 + 1
     elif funcs == "millisecond":
         cd = date_sequence.microsecond * 1000
     elif funcs == "day_of_quarter":
