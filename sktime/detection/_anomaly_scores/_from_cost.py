@@ -183,43 +183,31 @@ class LocalAnomalyScore(BaseIntervalScorer):
 
     def _evaluate_l2(self, X, cuts):
         """Vectorized evaluation for L2Cost using cumulative sums."""
-        if self.cost.param is None:
-            # Shift by the global mean so large constant offsets do not lose precision.
-            X_work = (
-                X - np.mean(X, axis=0, dtype=np.float64)
-                if X.shape[0] > 0
-                else np.asarray(X, dtype=np.float64)
-            )
-            mean = None
-        else:
-            mean = self.cost._check_param(self.cost.param, X)
-            X_work = X
-
-        sums = col_cumsum(X_work, init_zero=True)
-        sums2 = col_cumsum(X_work**2, init_zero=True)
-
         c0, c1, c2, c3 = cuts[:, 0], cuts[:, 1], cuts[:, 2], cuts[:, 3]
-        outer_s = sums[c3] - sums[c0]
-        outer_s2 = sums2[c3] - sums2[c0]
         outer_n = (c3 - c0).reshape(-1, 1)
-
-        inner_s = sums[c2] - sums[c1]
-        inner_s2 = sums2[c2] - sums2[c1]
         inner_n = (c2 - c1).reshape(-1, 1)
-
-        surr_s = outer_s - inner_s
-        surr_s2 = outer_s2 - inner_s2
         surr_n = outer_n - inner_n
 
-        if mean is None:
-            outer_costs = outer_s2 - outer_s**2 / outer_n
-            inner_costs = inner_s2 - inner_s**2 / inner_n
-            surr_costs = surr_s2 - surr_s**2 / surr_n
-        else:
-            outer_costs = outer_s2 - 2 * mean * outer_s + outer_n * mean**2
-            inner_costs = inner_s2 - 2 * mean * inner_s + inner_n * mean**2
-            surr_costs = surr_s2 - 2 * mean * surr_s + surr_n * mean**2
+        sums = col_cumsum(X, init_zero=True)
+        outer_s = sums[c3] - sums[c0]
+        inner_s = sums[c2] - sums[c1]
+        surr_s = outer_s - inner_s
 
+        if self.cost.param is None:
+            # ANOVA identity: SSE(outer) - SSE(inner) - SSE(surr)
+            # = (n_inner * n_surr / n_outer) * (mean_inner - mean_surr)**2
+            mean_diff = inner_s / inner_n - surr_s / surr_n
+            return (inner_n * surr_n / outer_n) * mean_diff**2
+
+        mean = self.cost._check_param(self.cost.param, X)
+        sums2 = col_cumsum(X**2, init_zero=True)
+        outer_s2 = sums2[c3] - sums2[c0]
+        inner_s2 = sums2[c2] - sums2[c1]
+        surr_s2 = outer_s2 - inner_s2
+
+        outer_costs = outer_s2 - 2 * mean * outer_s + outer_n * mean**2
+        inner_costs = inner_s2 - 2 * mean * inner_s + inner_n * mean**2
+        surr_costs = surr_s2 - 2 * mean * surr_s + surr_n * mean**2
         return outer_costs - (inner_costs + surr_costs)
 
     @classmethod

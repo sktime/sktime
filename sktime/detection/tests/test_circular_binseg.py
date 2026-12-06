@@ -206,6 +206,37 @@ def test_local_anomaly_score_l2_large_constant_offset():
     not run_test_module_changed("sktime.detection"),
     reason="Test only runs when detection module has changed",
 )
+def test_local_anomaly_score_l2_remote_large_values():
+    """Test remote large values do not corrupt local mean-contrast scores."""
+    from sktime.detection._anomaly_scores._from_cost import LocalAnomalyScore
+    from sktime.detection.costs import L2Cost
+
+    class _L2Subclass(L2Cost):
+        pass
+
+    X = np.array([0, 0, 10, 10, 0, 0] + [1e10] * 6, dtype=float).reshape(-1, 1)
+    cuts = np.array([[0, 2, 4, 6]], dtype=np.int64)
+    fast_scores = LocalAnomalyScore(L2Cost()).evaluate(X, cuts)
+    ref_scores = LocalAnomalyScore(_L2Subclass()).evaluate(X, cuts)
+    np.testing.assert_allclose(fast_scores, np.array([[400.0 / 3.0]]), atol=1e-12)
+    np.testing.assert_allclose(fast_scores, ref_scores, rtol=1e-12, atol=1e-12)
+
+    df = pd.DataFrame(X)
+    fast_cbs = CircularBinarySegmentation(
+        min_segment_length=2, penalty=200.0
+    ).fit_predict(df)
+    ref_cbs = CircularBinarySegmentation(
+        anomaly_score=LocalAnomalyScore(_L2Subclass()),
+        min_segment_length=2,
+        penalty=200.0,
+    ).fit_predict(df)
+    pd.testing.assert_frame_equal(fast_cbs, ref_cbs)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
 @pytest.mark.parametrize("batch_size", [3, 7])
 def test_cbs_bounded_batch_matches_single_batch(batch_size):
     """Test bounded batch reduction preserves ties, negative scores, and results."""
