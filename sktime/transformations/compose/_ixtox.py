@@ -122,10 +122,11 @@ class IxToX(BaseTransformer):
         if ix_source == "y" and y is not None:
             X = y
 
+        # select levels by position, not name: level names may be None
         if level == "__all_but_time":
-            level = X.index.names[:-1]
+            level = list(range(X.index.nlevels - 1))
         elif level == "__all":
-            level = X.index.names
+            level = list(range(X.index.nlevels))
         elif level is None:
             level = -1
 

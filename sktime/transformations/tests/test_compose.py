@@ -438,3 +438,43 @@ def test_ixtox():
 
     ixtox = IxToX(level=-1)
     assert ixtox.fit_transform(X).columns.tolist() == ["level_2"]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "names, level, expected_cols",
+    [
+        ([None], "__all", ["index"]),
+        ([None, None], "__all", ["level_0", "index"]),
+        ([None, None], "__all_but_time", ["level_0"]),
+        (["inst", None], "__all", ["inst", "index"]),
+        ([None, None, None], "__all", ["level_0", "level_1", "index"]),
+        ([None, None, None], "__all_but_time", ["level_0", "level_1"]),
+        (["g", None, None], "__all", ["g", "level_1", "index"]),
+    ],
+)
+def test_ixtox_unnamed_levels(names, level, expected_cols):
+    """Test IxToX level shorthands on indexes with unnamed levels.
+
+    Unnamed levels must be selected by position, not by name ``None``,
+    so no level is dropped, duplicated, or raises.
+    """
+    from itertools import product
+
+    level_values = [["X", "Y"], ["A", "B"], [1, 2, 3]][-len(names) :]
+    if len(names) == 1:
+        index = pd.Index(level_values[0], name=names[0])
+    else:
+        index = pd.MultiIndex.from_product(level_values, names=names)
+    X = pd.DataFrame({"v": range(len(index))}, index=index)
+
+    Xt = IxToX(level=level).fit_transform(X)
+
+    assert Xt.columns.tolist() == expected_cols
+    expected_rows = list(product(*level_values))
+    if level == "__all_but_time":
+        expected_rows = [row[:-1] for row in expected_rows]
+    assert [tuple(row) for row in Xt.values.tolist()] == expected_rows
