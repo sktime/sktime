@@ -101,3 +101,34 @@ def test_cutoff_fh_splitter_relative_cutoffs(hierarchical, fh, method):
         else:
             pd.testing.assert_frame_equal(train, y.iloc[expected_train])
             pd.testing.assert_frame_equal(test, y.iloc[expected_test])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([CutoffSplitter, ForecastingHorizon]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "cutoffs, fh", [([9], 1), ([8], 3), ([6], [2, 4]), ([9], [-1, 1])]
+)
+def test_cutoff_splitter_rejects_test_window_past_series(cutoffs, fh):
+    """Test CutoffSplitter raises if a test index lies beyond the end of y."""
+    y = pd.Series(np.arange(10.0))
+    cv = CutoffSplitter(np.array(cutoffs), fh=fh, window_length=3)
+    with pytest.raises(ValueError, match="`fh` is incompatible"):
+        list(cv.split(y))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([CutoffSplitter, ForecastingHorizon]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "cutoff, fh", [(8, 1), (5, [2, 4]), (8, [-1, 1]), (9, [-2, -1]), (9, 0)]
+)
+def test_cutoff_splitter_last_valid_cutoff(cutoff, fh):
+    """Test CutoffSplitter accepts the last cutoff whose test window fits in y."""
+    y = pd.Series(np.arange(10.0))
+    cv = CutoffSplitter(np.array([cutoff]), fh=fh, window_length=3)
+    _, test = next(iter(cv.split(y)))
+    assert test.max() == cutoff + np.max(fh)
+    assert test.max() <= len(y) - 1

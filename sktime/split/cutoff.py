@@ -91,7 +91,7 @@ def _check_cutoffs_fh_y(cutoffs: VALID_CUTOFF_TYPES, fh, y: pd.Index) -> None:
 
     msg = "`fh` is incompatible with given `cutoffs` and `y`."
     if is_int(x=max_cutoff) and is_int(x=max_fh):
-        if max_cutoff + max_fh > y.shape[0]:
+        if max_cutoff + max_fh >= y.shape[0]:
             raise ValueError(msg)
     elif is_datetime(x=max_cutoff) and is_timedelta(x=max_fh):
         if max_cutoff + max_fh > y.max():
