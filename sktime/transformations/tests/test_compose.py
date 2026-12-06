@@ -485,3 +485,47 @@ def test_ixtox_unnamed_levels(names, level, expected_cols):
     if level == "__all_but_time":
         expected_rows = [row[:-1] for row in expected_rows]
     assert [tuple(row) for row in Xt.values.tolist()] == expected_rows
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_ixtox_level_shorthand_multiindex_columns():
+    """Test IxToX level shorthands keep MultiIndex column labels of the input."""
+    index = pd.MultiIndex.from_product(
+        [["a", "b"], pd.date_range("2000-01-01", periods=3, freq="D")],
+        names=["inst", "time"],
+    )
+    columns = pd.MultiIndex.from_tuples([("v", "1"), ("v", "2")])
+    X = pd.DataFrame(
+        [[float(i), float(i)] for i in range(6)], index=index, columns=columns
+    )
+
+    Xt = IxToX(level="__all").fit_transform(X)
+    assert Xt.columns.tolist() == [("inst", ""), ("time", "")]
+
+    # coerce_to_type keyed by the MultiIndex column labels must work
+    Xt = IxToX(level="__all", coerce_to_type={("inst", ""): "category"}).fit_transform(
+        X
+    )
+    assert isinstance(Xt[("inst", "")].dtype, pd.CategoricalDtype)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("names", [["index", None], ["level_1", None, None]])
+def test_ixtox_level_shorthand_duplicate_names_raise(names):
+    """Test IxToX raises an informative error if output column names would clash.
+
+    E.g., a level named "index" and an unnamed time level, which is named "index"
+    in the output.
+    """
+    level_values = [["X", "Y"], ["A", "B"], [1, 2, 3]][-len(names) :]
+    index = pd.MultiIndex.from_product(level_values, names=names)
+    X = pd.DataFrame({"v": range(len(index))}, index=index)
+
+    with pytest.raises(ValueError, match="duplicate column names"):
+        IxToX(level="__all").fit_transform(X)

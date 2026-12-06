@@ -141,11 +141,20 @@ class IxToX(BaseTransformer):
             names = X_only_ix.index.names
             col_names = [
                 f"level_{i}" if name is None else name for i, name in enumerate(names)
-            ]
+            ][:n_select]
+            duplicates = {c for c in col_names if col_names.count(c) > 1}
+            if duplicates:
+                raise ValueError(
+                    f"IxToX: selected index levels would give duplicate column "
+                    f"names {sorted(map(str, duplicates))}. Rename the index levels "
+                    f"of the input so that the output column names are unique."
+                )
             tmp_names = [f"__ixtox_level_{i}" for i in range(n_levels)]
             X_only_ix.index = X_only_ix.index.set_names(tmp_names)
             X_ix_in_df = X_only_ix.reset_index(level=tmp_names[:n_select])
-            X_ix_in_df.columns = col_names[:n_select]
+            # rename only the inserted columns, so that MultiIndex column labels
+            # such as ("time", "") are kept as reset_index creates them
+            X_ix_in_df = X_ix_in_df.rename(columns=dict(zip(tmp_names, col_names)))
         else:
             X_ix_in_df = X_only_ix.reset_index(level=level)
 
