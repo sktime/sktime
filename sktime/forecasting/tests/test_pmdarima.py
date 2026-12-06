@@ -187,3 +187,42 @@ def test_pmdarima_in_sample_fh_ignores_future_X():
     short_X = forecaster.predict(fh=[-2, -1], X=X_test.iloc[:1])
 
     np.testing.assert_allclose(long_X.values, short_X.values)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ARIMA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_pmdarima_in_sample_fh_with_tz_aware_index():
+    """Test in-sample predictions with X on a tz-aware index, cf #9344."""
+    import numpy as np
+    import pandas as pd
+
+    idx = pd.date_range("2020-01-01", periods=30, freq="D", tz="UTC")
+    y = pd.Series(np.arange(30.0) + np.random.RandomState(1).randn(30), index=idx)
+    X = pd.DataFrame({"a": np.arange(30.0)}, index=idx)
+
+    forecaster = ARIMA(order=(1, 0, 0), suppress_warnings=True).fit(y, X=X)
+    y_pred = forecaster.predict(fh=[-2, -1, 0], X=X)
+
+    assert len(y_pred) == 3
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ARIMA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_pmdarima_predict_interval_with_zero_integer_cutoff():
+    """Test predict_interval with X when the integer cutoff is 0, cf #9344."""
+    import numpy as np
+    import pandas as pd
+
+    idx = pd.Index(range(-19, 1))
+    y = pd.Series(np.arange(20.0) + np.random.RandomState(2).randn(20), index=idx)
+    X = pd.DataFrame({"a": np.arange(20.0)}, index=idx)
+    X_future = pd.DataFrame({"a": [20.0, 21.0]}, index=pd.Index([1, 2]))
+
+    forecaster = ARIMA(order=(1, 0, 0), suppress_warnings=True).fit(y, X=X)
+    intervals = forecaster.predict_interval(fh=[1, 2], X=X_future)
+
+    assert len(intervals) == 2

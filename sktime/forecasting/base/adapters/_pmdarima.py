@@ -7,7 +7,6 @@ __all__ = ["_PmdArimaAdapter"]
 
 import pandas as pd
 
-from sktime.datatypes._utilities import get_slice
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.forecasting.base._base import DEFAULT_ALPHA
 
@@ -155,10 +154,12 @@ class _PmdArimaAdapter(BaseForecaster):
         if X is None:
             return None
         n_periods = max(int(fh.to_relative(self.cutoff)[-1]), 0)
-        X = get_slice(X, start=self.cutoff[0], start_inclusive=False)
-        X = X.iloc[:n_periods]
+        if n_periods == 0:
+            return X
+        X = X.loc[X.index > self.cutoff[0]].iloc[:n_periods]
 
-        expected = ForecastingHorizon(range(1, n_periods + 1)).to_absolute(self.cutoff)
+        expected = ForecastingHorizon(range(1, n_periods + 1), freq=fh.freq)
+        expected = expected.to_absolute(self.cutoff)
         expected = expected.to_pandas()
         if not X.index.equals(expected):
             missing = expected.difference(X.index)
