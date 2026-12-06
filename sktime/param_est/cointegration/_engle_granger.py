@@ -4,6 +4,9 @@
 __author__ = ["Vasudeva-bit", "shyamsharmas124-commits"]
 __all__ = ["EngleGrangerCointegration"]
 
+import numpy as np
+import pandas as pd
+
 from sktime.param_est.base import BaseParamFitter
 
 
@@ -118,6 +121,13 @@ class EngleGrangerCointegration(BaseParamFitter):
                 "y must be explicitly passed in fit(X, y). The Engle-Granger "
                 "test regresses y on X, and results depend on which series is y."
             )
+
+        if isinstance(X, (pd.Series, pd.DataFrame)) and isinstance(y, np.ndarray):
+            if len(y) != len(X):
+                raise ValueError(
+                    "X and y must have the same length when y is a numpy array."
+                )
+            y = pd.DataFrame(y, index=X.index)
 
         res = engle_granger(
             y=y,
