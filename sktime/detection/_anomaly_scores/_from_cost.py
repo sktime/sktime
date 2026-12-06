@@ -6,7 +6,9 @@ __author__ = ["Tveten"]
 
 import numpy as np
 
+from sktime.detection._utils import col_cumsum
 from sktime.detection.base._base_interval_scorer import BaseIntervalScorer
+from sktime.detection.costs._l2_cost import L2Cost
 
 
 def to_saving(scorer):
@@ -159,6 +161,9 @@ class LocalAnomalyScore(BaseIntervalScorer):
         return self.cost.get_model_size(p)
 
     def _evaluate(self, X, cuts):
+        if type(self.cost) is L2Cost:
+            return self._evaluate_l2(X, cuts)
+
         inner_intervals = cuts[:, 1:3]
         outer_intervals = cuts[:, [0, 3]]
         inner_costs = self.cost.evaluate(X, inner_intervals)
@@ -175,6 +180,36 @@ class LocalAnomalyScore(BaseIntervalScorer):
             )
 
         return outer_costs - (inner_costs + surrounding_costs)
+
+    def _evaluate_l2(self, X, cuts):
+        """Vectorized evaluation for L2Cost using cumulative sums."""
+        sums = col_cumsum(X, init_zero=True)
+        sums2 = col_cumsum(X**2, init_zero=True)
+
+        c0, c1, c2, c3 = cuts[:, 0], cuts[:, 1], cuts[:, 2], cuts[:, 3]
+        outer_s = sums[c3] - sums[c0]
+        outer_s2 = sums2[c3] - sums2[c0]
+        outer_n = (c3 - c0).reshape(-1, 1)
+
+        inner_s = sums[c2] - sums[c1]
+        inner_s2 = sums2[c2] - sums2[c1]
+        inner_n = (c2 - c1).reshape(-1, 1)
+
+        surr_s = outer_s - inner_s
+        surr_s2 = outer_s2 - inner_s2
+        surr_n = outer_n - inner_n
+
+        if self.cost.param is None:
+            outer_costs = outer_s2 - outer_s**2 / outer_n
+            inner_costs = inner_s2 - inner_s**2 / inner_n
+            surr_costs = surr_s2 - surr_s**2 / surr_n
+        else:
+            mean = self.cost._check_param(self.cost.param, X)
+            outer_costs = outer_s2 - 2 * mean * outer_s + outer_n * mean**2
+            inner_costs = inner_s2 - 2 * mean * inner_s + inner_n * mean**2
+            surr_costs = surr_s2 - 2 * mean * surr_s + surr_n * mean**2
+
+        return outer_costs - (inner_costs + surr_costs)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):

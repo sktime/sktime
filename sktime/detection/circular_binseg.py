@@ -87,21 +87,18 @@ def _make_anomaly_intervals(interval_start, interval_end, min_segment_length=1):
     starts : np.ndarray
     ends : np.ndarray
     """
-    starts_list = []
-    ends_list = []
-    for i in range(
-        interval_start + min_segment_length,
-        interval_end - min_segment_length + 2,
-    ):
-        for j in range(
-            i + min_segment_length,
-            interval_end - min_segment_length + 1,
-        ):
-            baseline_n = interval_end - j + i - interval_start
-            if baseline_n >= min_segment_length:
-                starts_list.append(i)
-                ends_list.append(j)
-    return np.array(starts_list, dtype=np.int64), np.array(ends_list, dtype=np.int64)
+    first_start = interval_start + min_segment_length
+    last_end = interval_end - min_segment_length + 1
+    n_pos = last_end - first_start
+    if n_pos <= min_segment_length:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+
+    ii, jj = np.triu_indices(n_pos, k=min_segment_length)
+    starts = (ii + first_start).astype(np.int64)
+    ends = (jj + first_start).astype(np.int64)
+    baseline_n = interval_end - ends + starts - interval_start
+    valid = baseline_n >= min_segment_length
+    return starts[valid], ends[valid]
 
 
 def _make_bic_penalty_cb(score, n, p):
@@ -152,25 +149,46 @@ def _run_circular_binseg(
     anomaly_starts = np.zeros(n_intervals, dtype=np.int64)
     anomaly_ends = np.zeros(n_intervals, dtype=np.int64)
 
+    all_intervals = []
+    interval_indices = []
+    cand_starts_list = []
+    cand_ends_list = []
+
     for i, (start, end) in enumerate(zip(starts, ends)):
         cand_starts, cand_ends = _make_anomaly_intervals(start, end, min_segment_length)
         if cand_starts.size == 0:
             continue
 
+        n_cand = cand_starts.size
         intervals = np.column_stack(
             (
-                np.repeat(start, cand_starts.size),
+                np.full(n_cand, start, dtype=np.int64),
                 cand_starts,
                 cand_ends,
-                np.repeat(end, cand_starts.size),
+                np.full(n_cand, end, dtype=np.int64),
             )
         )
-        scores = penalised_score.evaluate(X, intervals)
+        all_intervals.append(intervals)
+        interval_indices.append(i)
+        cand_starts_list.append(cand_starts)
+        cand_ends_list.append(cand_ends)
+
+    if all_intervals:
+        stacked_intervals = np.vstack(all_intervals)
+        scores = penalised_score.evaluate(X, stacked_intervals)
         agg_scores = np.sum(scores, axis=1)
-        argmax = int(np.argmax(agg_scores))
-        anomaly_scores[i] = agg_scores[argmax]
-        anomaly_starts[i] = cand_starts[argmax]
-        anomaly_ends[i] = cand_ends[argmax]
+
+        offset = 0
+        for i, cand_starts, cand_ends in zip(
+            interval_indices, cand_starts_list, cand_ends_list
+        ):
+            n_cand = cand_starts.size
+            interval_scores = agg_scores[offset : offset + n_cand]
+            argmax = int(np.argmax(interval_scores))
+            anomaly_scores[i] = interval_scores[argmax]
+            anomaly_starts[i] = cand_starts[argmax]
+            anomaly_ends[i] = cand_ends[argmax]
+            offset += n_cand
 
     anomalies = _greedy_anomaly_selection(
         anomaly_scores, anomaly_starts, anomaly_ends, starts, ends
