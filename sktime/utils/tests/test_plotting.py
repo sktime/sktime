@@ -442,3 +442,26 @@ def test_plotting_basic_dataframe():
     plot_series(y, y_pred, labels=["y", "y_pred"], pred_interval=y_pred_ints)
     plt.gcf().canvas.draw_idle()
     plt.close()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(plot_series)
+    or not _check_soft_dependencies("matplotlib", "seaborn", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_plot_series_keeps_prediction_interval_period_index():
+    """Plotting a forecast must not change the original interval's index."""
+    import matplotlib.pyplot as plt
+
+    index = pd.period_range("2026-01", periods=3, freq="M")
+    forecast = pd.Series([3.0, 4.0, 5.0], index=index, name="y")
+    columns = pd.MultiIndex.from_product([["y"], [0.9], ["lower", "upper"]])
+    intervals = pd.DataFrame([[2.0, 4.0], [3.0, 5.0], [4.0, 6.0]], index, columns)
+    expected = intervals.copy()
+    fig, ax = plt.subplots()
+    try:
+        plot_series(forecast, pred_interval=intervals, ax=ax)
+        fig.canvas.draw()
+        pd.testing.assert_frame_equal(intervals, expected)
+    finally:
+        plt.close(fig)
