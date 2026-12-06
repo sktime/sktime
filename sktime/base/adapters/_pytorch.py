@@ -151,6 +151,10 @@ class _PytorchDeepAdapter:
         Builds a new network, trains it on ``X`` and ``y``,
         and stores it in ``self.pretrained_network_``.
 
+        If building or training the network fails, the pretrained attributes
+        written so far, e.g., the labels recorded by ``_encode_pretrain_y``,
+        are removed before the error is raised, so ``pretrain`` can be retried.
+
         Parameters
         ----------
         X : 3D np.ndarray of shape (n_instances, n_dims, series_length)
@@ -163,9 +167,21 @@ class _PytorchDeepAdapter:
         self : reference to self
         """
         self._set_seed()
-        y = self._encode_pretrain_y(y)
-        network = self._new_network(X, y)
-        self._train_network(network, X, y)
+        try:
+            y = self._encode_pretrain_y(y)
+            network = self._new_network(X, y)
+            self._train_network(network, X, y)
+        except Exception:
+            # the first pretrain failed: the estimator stays in state "new",
+            # so no pretrained attributes may remain, e.g., pretrain_classes_
+            self._clear_training_state()
+            pretrained_attrs = self.get_tag(
+                "pretrain:fitted_params", tag_value_default=[], raise_error=False
+            )
+            for attr in pretrained_attrs:
+                if hasattr(self, attr):
+                    delattr(self, attr)
+            raise
         self._clear_training_state()
 
         self.pretrained_network_ = network

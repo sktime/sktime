@@ -475,3 +475,69 @@ def test_classifier_unseen_classes_after_pretrain_raise():
         est.pretrain(X, y)
     # the error is raised before the fitted state is discarded
     assert est.state == "fitted"
+
+
+@run_test
+@pytest.mark.parametrize("kind", KINDS)
+def test_failed_first_pretrain_leaves_no_pretrained_state(kind, monkeypatch):
+    """Test a failed first pretrain can be retried, also with other labels."""
+    X, y = _pretrain_data(kind)
+    est = _make_fcn(kind)
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError("training failed")
+
+    monkeypatch.setattr(est, "_train_network", _fail)
+    with pytest.raises(RuntimeError, match="training failed"):
+        est.pretrain(X, y)
+    monkeypatch.undo()
+
+    assert est.state == "new"
+    for attr in est.get_tag("pretrain:fitted_params"):
+        assert not hasattr(est, attr)
+
+    if kind == "classifier":
+        y = np.where(y == "c", "d", y)
+    est.pretrain(X, y)
+    assert est.state == "pretrained"
+    if kind == "classifier":
+        np.testing.assert_array_equal(est.pretrain_classes_, ["a", "b", "d"])
+
+
+def _fixed_output_network(outputs):
+    """Make a network returning the same outputs for every instance."""
+    import torch
+
+    class _FixedOutput(torch.nn.Module):
+        def forward(self, X):
+            return torch.tensor([outputs], dtype=torch.float32).repeat(len(X), 1)
+
+    return _FixedOutput()
+
+
+@run_test
+@pytest.mark.parametrize(
+    "params, outputs, expected",
+    [
+        # logits: excluded class "c" dominates, softmax over all would underflow
+        ({}, [0.0, -1000.0, 1000.0], [1.0, 0.0]),
+        # probabilities: no probability on the classes in fit
+        (
+            {"criterion": "nllloss", "activation": "softmax"},
+            [0.0, 0.0, 1.0],
+            [0.5, 0.5],
+        ),
+    ],
+)
+def test_classifier_proba_after_pretrain_is_valid(params, outputs, expected):
+    """Test predict_proba after pretrain is a valid distribution over fit classes."""
+    X, y = _pretrain_data("classifier")
+    est = _make_fcn("classifier").set_params(**params).pretrain(X, y)
+
+    subset = y != "c"
+    est.fit(X[subset], y[subset])
+    est.network = _fixed_output_network(outputs)
+    proba = est.predict_proba(X)
+
+    assert not np.isnan(proba).any()
+    np.testing.assert_array_almost_equal(proba, np.tile(expected, (len(X), 1)))

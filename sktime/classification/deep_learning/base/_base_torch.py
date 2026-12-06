@@ -517,19 +517,32 @@ class BaseDeepClassifierPytorch(_PytorchDeepAdapter, BaseClassifier):
         y_pred = cat(y_pred, dim=0)
         # (batch_size, num_outputs)
 
+        # if fitted after pretrain, the network has one output per pretrained
+        # class: only the outputs of the classes seen in fit are kept
+        pretrained = hasattr(self, "_pretrain_class_idx")
+
         # if we had self._validated_activation, then it has already been applied
         # in forward pass of the network. If not, we apply softmax here to convert
         # logits to probabilities.
         if self._validated_activation is None:
-            y_pred = Fsoftmax(y_pred, dim=-1)
+            # logits of other classes are dropped before softmax, so that
+            # probabilities of the classes in fit cannot underflow to zero
+            if pretrained:
+                y_pred = y_pred[:, self._pretrain_class_idx.tolist()]
+            return Fsoftmax(y_pred, dim=-1).numpy()
 
         y_pred = y_pred.numpy()
-
-        # if fitted after pretrain, the network has one output per pretrained
-        # class: keep the outputs of the classes seen in fit, and renormalize
-        if hasattr(self, "_pretrain_class_idx"):
+        if pretrained:
+            # renormalize the probabilities of the classes in fit,
+            # instances with no probability on any of them get uniform probabilities
             y_pred = y_pred[:, self._pretrain_class_idx]
-            y_pred = y_pred / y_pred.sum(axis=1, keepdims=True)
+            total = y_pred.sum(axis=1, keepdims=True)
+            has_mass = total > 0
+            y_pred = np.where(
+                has_mass,
+                y_pred / np.where(has_mass, total, 1),
+                1 / y_pred.shape[1],
+            )
 
         return y_pred
 
