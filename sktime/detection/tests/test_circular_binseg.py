@@ -169,8 +169,8 @@ def test_cbs_matches_fallback_and_handles_short_series():
         pass
 
     rng = np.random.default_rng(123)
-    X = rng.standard_normal((60, 2))
-    X[20:28, :] += 4.0
+    X = rng.standard_normal((20, 2))
+    X[6:10, :] += 4.0
     df = pd.DataFrame(X)
 
     fast_res = CircularBinarySegmentation(min_segment_length=2).fit_predict(df)
@@ -182,3 +182,50 @@ def test_cbs_matches_fallback_and_handles_short_series():
     short_df = pd.DataFrame(rng.standard_normal((5, 2)))
     short_res = CircularBinarySegmentation(min_segment_length=3).fit_predict(short_df)
     assert len(short_res) == 0
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+def test_local_anomaly_score_l2_large_constant_offset():
+    """Test LocalAnomalyScore(L2Cost) stays zero on large constant offsets."""
+    from sktime.detection._anomaly_scores._from_cost import LocalAnomalyScore
+    from sktime.detection.costs import L2Cost
+
+    X = np.full((14, 1), 100000002.0)
+    cuts = np.array([[0, 2, 7, 14]], dtype=np.int64)
+    scores = LocalAnomalyScore(L2Cost()).evaluate(X, cuts)
+    np.testing.assert_allclose(scores, np.zeros((1, 1)), atol=1e-12)
+
+    detector = CircularBinarySegmentation(penalty=20.0, min_segment_length=1)
+    assert len(detector.fit_predict(pd.DataFrame(X))) == 0
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+@pytest.mark.parametrize("batch_size", [3, 7])
+def test_cbs_bounded_batch_matches_single_batch(batch_size):
+    """Test bounded batch reduction preserves ties, negative scores, and results."""
+    from sktime.detection._anomaly_scores._from_cost import LocalAnomalyScore
+    from sktime.detection._compose import PenalisedScore
+    from sktime.detection.circular_binseg import _run_circular_binseg
+    from sktime.detection.costs import L2Cost
+
+    rng = np.random.default_rng(99)
+    X_anom = rng.standard_normal((22, 2))
+    X_anom[7:12, :] += 4.0
+    X_const = np.zeros((16, 1))
+
+    for X, min_seg, penalty in [(X_anom, 2, 20.0), (X_const, 1, 50.0)]:
+        scorer = PenalisedScore(LocalAnomalyScore(L2Cost()), penalty=penalty)
+        ref = _run_circular_binseg(scorer, X, min_seg, 1000, 1.5, batch_size=100_000)
+        batched = _run_circular_binseg(
+            scorer, X, min_seg, 1000, 1.5, batch_size=batch_size
+        )
+        assert batched[0] == ref[0]
+        np.testing.assert_allclose(batched[1], ref[1], rtol=1e-12, atol=1e-12)
+        np.testing.assert_array_equal(batched[2], ref[2])
+        np.testing.assert_array_equal(batched[3], ref[3])

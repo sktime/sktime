@@ -106,12 +106,49 @@ def _make_bic_penalty_cb(score, n, p):
     return make_bic_penalty(score.get_model_size(p), n, additional_cpts=2)
 
 
+_MAX_CANDIDATE_BATCH_SIZE = 100_000
+
+
+def _flush_candidate_batch(
+    X,
+    penalised_score,
+    batch_items,
+    anomaly_scores,
+    anomaly_starts,
+    anomaly_ends,
+    has_best,
+):
+    """Evaluate a bounded batch of candidate cuts and update interval maxima."""
+    if not batch_items:
+        return
+
+    stacked = np.vstack([item[0] for item in batch_items])
+    scores = penalised_score.evaluate(X, stacked)
+    agg_scores = np.sum(scores, axis=1)
+
+    offset = 0
+    for intervals, idx, s_slice, e_slice in batch_items:
+        n_slice = intervals.shape[0]
+        interval_scores = agg_scores[offset : offset + n_slice]
+        argmax = int(np.argmax(interval_scores))
+        max_score = interval_scores[argmax]
+        if not has_best[idx] or max_score > anomaly_scores[idx]:
+            has_best[idx] = True
+            anomaly_scores[idx] = max_score
+            anomaly_starts[idx] = s_slice[argmax]
+            anomaly_ends[idx] = e_slice[argmax]
+        offset += n_slice
+
+    batch_items.clear()
+
+
 def _run_circular_binseg(
     penalised_score,
     X,
     min_segment_length,
     max_interval_length,
     growth_factor,
+    batch_size=_MAX_CANDIDATE_BATCH_SIZE,
 ):
     """Run circular binary segmentation.
 
@@ -144,51 +181,62 @@ def _run_circular_binseg(
         growth_factor,
     )
 
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be at least 1, got {batch_size}.")
+
     n_intervals = starts.size
     anomaly_scores = np.zeros(n_intervals)
     anomaly_starts = np.zeros(n_intervals, dtype=np.int64)
     anomaly_ends = np.zeros(n_intervals, dtype=np.int64)
+    has_best = np.zeros(n_intervals, dtype=bool)
 
-    all_intervals = []
-    interval_indices = []
-    cand_starts_list = []
-    cand_ends_list = []
+    batch_items = []
+    batch_count = 0
 
     for i, (start, end) in enumerate(zip(starts, ends)):
         cand_starts, cand_ends = _make_anomaly_intervals(start, end, min_segment_length)
-        if cand_starts.size == 0:
+        n_cand = cand_starts.size
+        if n_cand == 0:
             continue
 
-        n_cand = cand_starts.size
-        intervals = np.column_stack(
-            (
-                np.full(n_cand, start, dtype=np.int64),
-                cand_starts,
-                cand_ends,
-                np.full(n_cand, end, dtype=np.int64),
+        pos = 0
+        while pos < n_cand:
+            take = min(batch_size - batch_count, n_cand - pos)
+            s_slice = cand_starts[pos : pos + take]
+            e_slice = cand_ends[pos : pos + take]
+            intervals = np.column_stack(
+                (
+                    np.full(take, start, dtype=np.int64),
+                    s_slice,
+                    e_slice,
+                    np.full(take, end, dtype=np.int64),
+                )
             )
-        )
-        all_intervals.append(intervals)
-        interval_indices.append(i)
-        cand_starts_list.append(cand_starts)
-        cand_ends_list.append(cand_ends)
+            batch_items.append((intervals, i, s_slice, e_slice))
+            batch_count += take
+            pos += take
 
-    if all_intervals:
-        stacked_intervals = np.vstack(all_intervals)
-        scores = penalised_score.evaluate(X, stacked_intervals)
-        agg_scores = np.sum(scores, axis=1)
+            if batch_count >= batch_size:
+                _flush_candidate_batch(
+                    X,
+                    penalised_score,
+                    batch_items,
+                    anomaly_scores,
+                    anomaly_starts,
+                    anomaly_ends,
+                    has_best,
+                )
+                batch_count = 0
 
-        offset = 0
-        for i, cand_starts, cand_ends in zip(
-            interval_indices, cand_starts_list, cand_ends_list
-        ):
-            n_cand = cand_starts.size
-            interval_scores = agg_scores[offset : offset + n_cand]
-            argmax = int(np.argmax(interval_scores))
-            anomaly_scores[i] = interval_scores[argmax]
-            anomaly_starts[i] = cand_starts[argmax]
-            anomaly_ends[i] = cand_ends[argmax]
-            offset += n_cand
+    _flush_candidate_batch(
+        X,
+        penalised_score,
+        batch_items,
+        anomaly_scores,
+        anomaly_starts,
+        anomaly_ends,
+        has_best,
+    )
 
     anomalies = _greedy_anomaly_selection(
         anomaly_scores, anomaly_starts, anomaly_ends, starts, ends
