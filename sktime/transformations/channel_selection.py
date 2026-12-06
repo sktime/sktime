@@ -4,7 +4,7 @@ A transformer that selects a subset of channels/dimensions for time series
 classification using a scoring system with an elbow point method.
 """
 
-__author__ = ["haskarb", "a-pasos-ruiz", "TonyBagnall", "fkiraly"]
+__author__ = ["haskarb", "a-pasos-ruiz", "TonyBagnall", "fkiraly", "shubham5080"]
 __all__ = ["ElbowClassSum", "ElbowClassPairwise"]
 
 
@@ -184,7 +184,13 @@ class ElbowClassSum(BaseTransformer):
     _tags = {
         # packaging info
         # --------------
-        "authors": ["haskarb", "a-pasos-ruiz", "TonyBagnall", "fkiraly"],
+        "authors": [
+            "haskarb",
+            "a-pasos-ruiz",
+            "TonyBagnall",
+            "fkiraly",
+            "shubham5080",
+        ],
         "maintainers": ["haskarb"],
         # estimator type
         # --------------
@@ -194,7 +200,7 @@ class ElbowClassSum(BaseTransformer):
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
         "capability:multivariate": True,  # can the transformer handle multivariate X?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         "y_inner_mtype": "numpy1D",  # which mtypes do _fit/_predict support for y?
         "requires_y": True,  # does y need to be passed in fit?
         "fit_is_empty": False,  # is fit empty and can be skipped? Yes = True
@@ -229,8 +235,8 @@ class ElbowClassSum(BaseTransformer):
 
         Parameters
         ----------
-        X: pandas DataFrame or np.ndarray
-            The training input samples.
+        X: pd.DataFrame with MultiIndex (instance, time)
+            Multivariate equal-length panel; columns are channels/variables.
         y: array-like or list
             The class values for X.
 
@@ -243,7 +249,7 @@ class ElbowClassSum(BaseTransformer):
         start = int(round(time.time() * 1000))
         centroid_obj = _shrunk_centroid(1e-5)
 
-        X_np = convert(X, "nested_univ", "numpy3D")
+        X_np = convert(X, "pd-multiindex", "numpy3D")
         centroids = centroid_obj.create_centroid(X_np, y)
         centroids_no_y = centroids.drop("class_vals", axis=1)
         centroids_no_y.columns = X.columns
@@ -269,7 +275,7 @@ class ElbowClassSum(BaseTransformer):
 
         Parameters
         ----------
-        X : pandas DataFrame or np.ndarray
+        X : pd.DataFrame with MultiIndex (instance, time)
             The input data to transform.
 
         Returns
