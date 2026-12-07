@@ -40,7 +40,9 @@ class MeanAbsoluteErrorPercentage(BaseForecastingErrorMetricFunc):
     :math:`n \cdot \text{MAE\%} - (n - 1) \cdot \text{MAE\%}_{-i}`,
     where :math:`\text{MAE\%}_{-i}` is MAE% computed with the
     :math:`i`-th time index removed, for all time indices
-    :math:`t_1, \dots, t_n` in the input.
+    :math:`t_1, \dots, t_n` in the input. For a single observation (:math:`n = 1`),
+    where leave-one-out jackknife pseudo-values are undefined, it returns the
+    pointwise error ratio :math:`\frac{|y_1 - \widehat{y}_1|}{|y_1|}`.
 
     Parameters
     ----------
@@ -170,14 +172,18 @@ class MeanAbsoluteErrorPercentage(BaseForecastingErrorMetricFunc):
             * pd.DataFrame if self.multioutput="raw_values";
               index and columns equal to those of y_true;
               i,j-th entry is metric at time i, at variable j.
+            * For ``n == 1``, returns the weighted pointwise error ratio
+              because leave-one-out jackknife pseudo-values are undefined.
         """
-        abs_err = (y_true - y_pred).abs()
-
-        n = abs_err.shape[0]
+        n = y_true.shape[0]
         if n == 1:
-            pseudo_values = abs_err / y_true.abs()
+            num = (y_true - y_pred).astype(float).abs()
+            den = y_true.astype(float).abs()
+            pseudo_values = num / den
             pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
             return self._handle_multioutput(pseudo_values, self.multioutput)
+
+        abs_err = (y_true - y_pred).abs()
 
         num_mean = abs_err.mean()
         denom_mean = y_true.mean()
