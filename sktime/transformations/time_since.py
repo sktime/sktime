@@ -5,6 +5,7 @@ __author__ = ["KishManani"]
 
 import datetime
 import warnings
+from collections.abc import Iterable
 from string import digits
 
 import numpy as np
@@ -114,7 +115,14 @@ class TimeSince(BaseTransformer):
 
     def __init__(
         self,
-        start: list[str | datetime.datetime | pd.Period | None] | None = None,
+        start: (
+            str
+            | int
+            | datetime.datetime
+            | pd.Period
+            | list[str | int | datetime.datetime | pd.Period | None]
+            | None
+        ) = None,
         *,
         to_numeric: bool | None = True,
         freq: str | None = None,
@@ -176,7 +184,13 @@ class TimeSince(BaseTransformer):
         if self.start is None:
             self.start_.append(time_index.min())
         else:
-            for start in self.start:
+            starts = (
+                self.start
+                if isinstance(self.start, Iterable)
+                and not isinstance(self.start, (str, bytes))
+                else [self.start]
+            )
+            for start in starts:
                 if start is None:
                     self.start_.append(time_index.min())
                 elif isinstance(start, str):

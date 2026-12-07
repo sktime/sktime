@@ -306,3 +306,54 @@ def test_fit_transform_datetime_daily_idx_panel_multiple_starts_output(
         index=df_datetime_daily_idx_panel.index,
     )
     assert_frame_equal(Xt, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "start",
+    [
+        "2000-01-01",
+        pd.Timestamp("2000-01-01"),
+    ],
+)
+def test_fit_transform_scalar_datetime_start(df_datetime_monthly_idx, start):
+    """Scalar string and Timestamp start values match single-element list output."""
+    Xt = TimeSince(start=start).fit_transform(df_datetime_monthly_idx)
+    expected = pd.DataFrame(
+        data={"time_since_2000-01-01 00:00:00": [0, 1, 2, 3, 4]},
+        index=df_datetime_monthly_idx.index,
+    )
+    assert_frame_equal(Xt, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fit_transform_scalar_period_start(df_period_monthly_idx):
+    """Scalar Period start value works on a PeriodIndex series."""
+    Xt = TimeSince(start=pd.Period("2000-01", freq="M")).fit_transform(
+        df_period_monthly_idx
+    )
+    expected = pd.DataFrame(
+        data={"time_since_2000-01": [0, 1, 2, 3, 4]},
+        index=df_period_monthly_idx.index,
+    )
+    assert_frame_equal(Xt, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fit_transform_scalar_int_start(df_int_idx):
+    """Scalar integer start value works on an integer index."""
+    Xt = TimeSince(start=1).fit_transform(df_int_idx)
+    expected = pd.DataFrame(
+        data={"time_since_1": [0, 1, 2, 4, 8]},
+        index=df_int_idx.index,
+    )
+    assert_frame_equal(Xt, expected)
