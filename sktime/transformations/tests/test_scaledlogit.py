@@ -85,3 +85,8 @@ def test_scaledlogit_inverse_transform_extreme_values():
     extreme.fit(np.array([-1.0, 1.0]))
     extreme_out = extreme.inverse_transform(np.array([0.0]))
     assert extreme_out[0] == 0.0
+
+    uint_out = transformer.inverse_transform(np.array([[2]], dtype=np.uint8))
+    np.testing.assert_allclose(
+        uint_out, transformer.inverse_transform(np.array([[2.0]]))
+    )

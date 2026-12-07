@@ -179,14 +179,19 @@ class ScaledLogitTransformer(BaseTransformer):
         -------
         inverse transformed version of X
         """
+        X_float = (
+            np.asarray(X, dtype=float)
+            if np.issubdtype(np.asarray(X).dtype, np.integer)
+            else X
+        )
         if self.upper_bound and self.lower_bound:
-            X_inv_transformed = self.lower_bound * expit(-X) + self.upper_bound * expit(
-                X
-            )
+            X_inv_transformed = self.lower_bound * expit(
+                -X_float
+            ) + self.upper_bound * expit(X_float)
         elif self.upper_bound is not None:
-            X_inv_transformed = self.upper_bound - np.exp(-X)
+            X_inv_transformed = self.upper_bound - np.exp(-X_float)
         elif self.lower_bound is not None:
-            X_inv_transformed = np.exp(X) + self.lower_bound
+            X_inv_transformed = np.exp(X_float) + self.lower_bound
         else:
             X_inv_transformed = deepcopy(X)
 
