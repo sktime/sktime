@@ -339,6 +339,16 @@ def mean_asymmetric_error(
     return _handle_output(loss, multioutput)
 
 
+def _check_sp(sp) -> None:
+    """Validate that seasonal periodicity `sp` is a strictly positive integer."""
+    if (
+        isinstance(sp, (bool, np.bool_))
+        or not isinstance(sp, (int, np.integer))
+        or sp <= 0
+    ):
+        raise ValueError(f"`sp` must be a positive integer, got {sp!r}.")
+
+
 def mean_absolute_scaled_error(
     y_true, y_pred, sp=1, horizon_weight=None, multioutput="uniform_average", **kwargs
 ):
@@ -435,6 +445,7 @@ def mean_absolute_scaled_error(
     np.float64(0.21935483870967742)
     """
     y_train = _get_kwarg("y_train", metric_name="mean_absolute_scaled_error", **kwargs)
+    _check_sp(sp)
 
     # Other input checks
     _, y_true, y_pred, multioutput = _check_reg_targets(y_true, y_pred, multioutput)

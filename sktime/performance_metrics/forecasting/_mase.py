@@ -13,6 +13,7 @@ from sktime.performance_metrics.forecasting._base import (
     BaseForecastingErrorMetric,
     _ScaledMetricTags,
 )
+from sktime.performance_metrics.forecasting._functions import _check_sp
 
 
 class MeanAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetric):
@@ -186,6 +187,7 @@ class MeanAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetric):
         y_train = kwargs["y_train"]
         multioutput = self.multioutput
         sp = self.sp
+        _check_sp(sp)
 
         eps = self.eps
         if eps is None:
