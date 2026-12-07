@@ -39,6 +39,22 @@ def test_cutoff_window_splitter(y, cutoffs, fh, window_length):
             CutoffSplitter(cutoffs, fh=fh, window_length=window_length)
 
 
+def test_cutoff_splitter_before_epoch():
+    """A datetime cutoff before 1970 still has a training window."""
+    index = pd.date_range("1969-12-25", periods=6, freq="D")
+    y = pd.Series(np.arange(len(index)), index=index)
+    cv = CutoffSplitter(
+        cutoffs=index[3:4],
+        fh=pd.to_timedelta([1, 2], unit="D"),
+        window_length=pd.Timedelta(days=2),
+    )
+
+    [(train, test)] = list(cv.split(y))
+
+    np.testing.assert_array_equal(train, [2, 3])
+    np.testing.assert_array_equal(test, [4, 5])
+
+
 @pytest.mark.skipif(
     not run_test_for_class([CutoffFhSplitter, ForecastingHorizon]),
     reason="run test only if softdeps are present and incrementally (if requested)",
