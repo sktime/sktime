@@ -142,3 +142,15 @@ def test_multivariate_gaussian_cost_integer_fixed_params():
 
     assert single[0, 0] == pytest.approx(expected)
     assert batch[0, 0] == pytest.approx(expected)
+
+    X_large_int = np.full((10, 1), 2**53 + 1, dtype=np.int64)
+    mean_large_int = np.array([2**53], dtype=np.int64)
+    cost_large = MultivariateGaussianCost(param=(mean_large_int, cov))
+
+    expected_large = 2.0 * (np.log(2.0 * np.pi) + 1.0)
+    assert cost_large.evaluate(X_large_int, [[0, 2]])[0, 0] == pytest.approx(
+        expected_large
+    )
+    assert cost_large.evaluate(X_large_int, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
+        expected_large
+    )

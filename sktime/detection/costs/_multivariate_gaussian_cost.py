@@ -103,13 +103,32 @@ def _gaussian_cost_mle_params(starts, ends, X):
     return costs
 
 
+def _center_rows(X_rows, mean):
+    """Subtract mean while avoiding uint wrap and float64 rounding on integers."""
+    mean_arr = np.asarray(mean)
+    if (
+        np.issubdtype(X_rows.dtype, np.integer)
+        and np.issubdtype(mean_arr.dtype, np.integer)
+        and X_rows.size > 0
+        and mean_arr.size > 0
+    ):
+        limit = 1 << 62
+        if (
+            int(X_rows.min()) >= -limit
+            and int(X_rows.max()) <= limit
+            and int(mean_arr.min()) >= -limit
+            and int(mean_arr.max()) <= limit
+        ):
+            diff = X_rows.astype(np.int64) - mean_arr.astype(np.int64)
+            return diff.astype(np.float64)
+    return np.asarray(X_rows, dtype=np.float64) - np.asarray(mean_arr, dtype=np.float64)
+
+
 def _gaussian_ll_at_fixed_params(X, start, end, mean, log_det_cov, inv_cov):
     """Gaussian log-likelihood at fixed parameters for a segment."""
     n = end - start
     p = X.shape[1]
-    X_centered = np.asarray(X[start:end], dtype=np.float64) - np.asarray(
-        mean, dtype=np.float64
-    )
+    X_centered = _center_rows(X[start:end], mean)
     quadratic_form = np.sum(X_centered @ inv_cov * X_centered, axis=1)
     twice_ll = -n * p * np.log(2 * np.pi) - n * log_det_cov - np.sum(quadratic_form)
     return twice_ll / 2.0
@@ -134,7 +153,7 @@ def _gaussian_cost_fixed_params(starts, ends, X, mean, log_det_cov, inv_cov):
             costs[i, 0] = -2.0 * ll
         return costs
 
-    X_centered = np.asarray(X, dtype=np.float64) - mean
+    X_centered = _center_rows(X, mean)
     sample_quad = np.sum((X_centered @ inv_cov) * X_centered, axis=1)
     cum_quad = np.zeros(n_samples + 1, dtype=np.float64)
     np.cumsum(sample_quad, out=cum_quad[1:])
