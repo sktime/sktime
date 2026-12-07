@@ -62,3 +62,15 @@ def test_scaledlogit_bound_errors(lower, upper, message):
     with pytest.warns(RuntimeWarning):
         ScaledLogitTransformer(lower, upper).fit_transform(y)
         warn(message, RuntimeWarning)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ScaledLogitTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_scaledlogit_inverse_transform_extreme_values():
+    """inverse_transform stays finite without overflow on large inputs."""
+    transformer = ScaledLogitTransformer(lower_bound=10, upper_bound=70)
+    transformer.fit(np.array([30.0, 40.0, 60.0]))
+    out = transformer.inverse_transform(np.array([-1000.0, 0.0, 1000.0]))
+    np.testing.assert_allclose(out, np.array([10.0, 40.0, 70.0]))
