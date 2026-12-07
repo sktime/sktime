@@ -342,7 +342,7 @@ def mean_asymmetric_error(
 def _check_sp(sp) -> None:
     """Validate that seasonal periodicity `sp` is a strictly positive integer."""
     if (
-        isinstance(sp, (bool, np.bool_))
+        isinstance(sp, (bool, np.bool_, np.timedelta64))
         or not isinstance(sp, (int, np.integer))
         or sp <= 0
     ):

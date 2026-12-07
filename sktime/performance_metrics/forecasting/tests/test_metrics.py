@@ -888,7 +888,10 @@ def test_mase_sample_weight():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
-@pytest.mark.parametrize("bad_sp", [0, -1, -2, 1.5, True, False, np.bool_(True), "1"])
+@pytest.mark.parametrize(
+    "bad_sp",
+    [0, -1, -2, 1.5, True, False, np.bool_(True), np.timedelta64(1, "D"), "1"],
+)
 def test_mase_invalid_sp_raises(bad_sp):
     """MeanAbsoluteScaledError and mean_absolute_scaled_error reject invalid sp."""
     from sktime.performance_metrics.forecasting import (
