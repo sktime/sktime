@@ -2723,6 +2723,7 @@ def _asymmetric_error(
         raise ValueError(
             "`asymmetric_threshold` must be a real number (excluding bool)."
         )
+    asymmetric_threshold = float(asymmetric_threshold)
 
     if not (
         _is_real_number(left_error_penalty) and _is_real_number(right_error_penalty)
@@ -2732,6 +2733,8 @@ def _asymmetric_error(
             "real numbers (excluding bool)."
         )
         raise ValueError(msg)
+    left_error_penalty = float(left_error_penalty)
+    right_error_penalty = float(right_error_penalty)
 
     errors = np.where(
         y_true - y_pred < asymmetric_threshold,
@@ -2777,10 +2780,12 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
         raise ValueError(
             "`a` must be a real number not equal to zero (excluding bool)."
         )
+    a = float(a)
     if not (_is_real_number(b) and b > 0):
         raise ValueError(
             "`b` must be a real number greater than zero (excluding bool)."
         )
+    b = float(b)
     error = y_true - y_pred
     a_error = a * error
     linex_error = b * (np.exp(a_error) - a_error - 1)

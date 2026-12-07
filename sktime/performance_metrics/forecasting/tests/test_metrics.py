@@ -800,6 +800,8 @@ def test_default_evaluate_by_index_with_sample_weight():
 )
 def test_linex_and_asymmetric_parameter_validation():
     """Validate NumPy scalars, bool rejection, and error function choices."""
+    from fractions import Fraction
+
     from sktime.performance_metrics.forecasting import (
         mean_asymmetric_error,
         mean_linex_error,
@@ -807,6 +809,27 @@ def test_linex_and_asymmetric_parameter_validation():
 
     y_true = [1.0, 2.0]
     y_pred = [0.0, 2.0]
+
+    assert np.isclose(
+        mean_linex_error(y_true, y_pred, a=Fraction(1, 2), b=Fraction(3, 2)),
+        mean_linex_error(y_true, y_pred, a=0.5, b=1.5),
+    )
+    assert np.isclose(
+        mean_asymmetric_error(
+            y_true,
+            y_pred,
+            asymmetric_threshold=Fraction(0, 1),
+            left_error_penalty=Fraction(1, 2),
+            right_error_penalty=Fraction(3, 2),
+        ),
+        mean_asymmetric_error(
+            y_true,
+            y_pred,
+            asymmetric_threshold=0.0,
+            left_error_penalty=0.5,
+            right_error_penalty=1.5,
+        ),
+    )
 
     assert np.isclose(
         mean_linex_error(y_true, y_pred, a=np.int64(1), b=np.float64(2.0)),
