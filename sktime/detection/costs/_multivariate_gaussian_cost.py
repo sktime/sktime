@@ -34,11 +34,64 @@ def _gaussian_ll_at_mle_params(X, start, end):
 
 def _gaussian_cost_mle_params(starts, ends, X):
     """Gaussian twice negative log-likelihood cost at MLE params."""
+    starts = np.asarray(starts, dtype=np.intp)
+    ends = np.asarray(ends, dtype=np.intp)
     num_starts = len(starts)
-    costs = np.zeros((num_starts, 1))
-    for i in range(num_starts):
-        ll = _gaussian_ll_at_mle_params(X, starts[i], ends[i])
-        costs[i, 0] = -2.0 * ll
+    if num_starts == 0:
+        return np.zeros((0, 1), dtype=np.float64)
+
+    n_samples, p = X.shape
+    if (num_starts <= 4 and int(np.sum(ends - starts)) <= n_samples) or (
+        n_samples + 1
+    ) * p * p > 16_000_000:
+        costs = np.zeros((num_starts, 1), dtype=np.float64)
+        for i in range(num_starts):
+            ll = _gaussian_ll_at_mle_params(X, starts[i], ends[i])
+            costs[i, 0] = -2.0 * ll
+        return costs
+
+    X_arr = np.asarray(X, dtype=np.float64)
+    # Subtract the global mean before accumulating products so large offsets do
+    # not cause catastrophic cancellation when computing segment covariances.
+    X_centered = X_arr - np.mean(X_arr, axis=0)
+
+    sums = np.zeros((n_samples + 1, p), dtype=np.float64)
+    np.cumsum(X_centered, axis=0, out=sums[1:])
+    prods = np.zeros((n_samples + 1, p, p), dtype=np.float64)
+    np.cumsum(X_centered[:, :, None] * X_centered[:, None, :], axis=0, out=prods[1:])
+
+    costs = np.empty((num_starts, 1), dtype=np.float64)
+    const_term = p * (np.log(2.0 * np.pi) + 1.0)
+    batch_size = 4096
+
+    for offset in range(0, num_starts, batch_size):
+        s = starts[offset : offset + batch_size]
+        e = ends[offset : offset + batch_size]
+        lengths = (e - s).astype(np.float64)
+        seg_means = (sums[e] - sums[s]) / lengths[:, None]
+        covs = (prods[e] - prods[s]) / lengths[:, None, None] - (
+            seg_means[:, :, None] * seg_means[:, None, :]
+        )
+        signs, logdets = np.linalg.slogdet(covs)
+
+        mean_var = np.maximum(np.trace(covs, axis1=1, axis2=2) / p, 0.0)
+        suspect = (
+            (lengths <= p)
+            | (signs <= 0)
+            | (logdets < p * np.log(np.maximum(mean_var, 1e-300)) - 22.0)
+        )
+        for idx in np.flatnonzero(suspect):
+            start_i, end_i = int(s[idx]), int(e[idx])
+            logdet = log_det_covariance(X_arr[start_i:end_i])
+            if np.isnan(logdet):
+                raise RuntimeError(
+                    f"Covariance matrix of X[{start_i}:{end_i}]"
+                    " is not positive definite."
+                )
+            logdets[idx] = logdet
+
+        costs[offset : offset + len(s), 0] = lengths * (const_term + logdets)
+
     return costs
 
 
@@ -54,14 +107,22 @@ def _gaussian_ll_at_fixed_params(X, start, end, mean, log_det_cov, inv_cov):
 
 def _gaussian_cost_fixed_params(starts, ends, X, mean, log_det_cov, inv_cov):
     """Gaussian twice negative log-likelihood cost at fixed params."""
+    starts = np.asarray(starts, dtype=np.intp)
+    ends = np.asarray(ends, dtype=np.intp)
     num_starts = len(starts)
-    costs = np.zeros((num_starts, 1))
-    for i in range(num_starts):
-        ll = _gaussian_ll_at_fixed_params(
-            X, starts[i], ends[i], mean, log_det_cov, inv_cov
-        )
-        costs[i, 0] = -2.0 * ll
-    return costs
+    if num_starts == 0:
+        return np.zeros((0, 1), dtype=np.float64)
+
+    n_samples, p = X.shape
+    X_centered = np.asarray(X, dtype=np.float64) - mean
+    sample_quad = np.sum((X_centered @ inv_cov) * X_centered, axis=1)
+    cum_quad = np.zeros(n_samples + 1, dtype=np.float64)
+    np.cumsum(sample_quad, out=cum_quad[1:])
+
+    n = (ends - starts).astype(np.float64)
+    quad_sums = cum_quad[ends] - cum_quad[starts]
+    costs = n * (p * np.log(2.0 * np.pi) + log_det_cov) + quad_sums
+    return costs.reshape(-1, 1)
 
 
 class MultivariateGaussianCost(BaseCost):
