@@ -815,3 +815,8 @@ def test_maep_evaluate_by_index_single_point():
     maep_raw = MeanAbsoluteErrorPercentage(multioutput="raw_values")
     by_index_mv = maep_raw.evaluate_by_index(y_true_mv, y_pred_mv)
     assert np.allclose(by_index_mv.to_numpy(), [[0.25, 0.25]])
+
+    y_true_int8 = pd.Series([-128], dtype="int8")
+    y_pred_int8 = pd.Series([-127], dtype="int8")
+    by_index_int8 = maep.evaluate_by_index(y_true_int8, y_pred_int8)
+    assert np.allclose(by_index_int8.to_numpy(), [1.0 / 128.0])
