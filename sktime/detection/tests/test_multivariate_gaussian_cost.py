@@ -154,3 +154,13 @@ def test_multivariate_gaussian_cost_integer_fixed_params():
     assert cost_large.evaluate(X_large_int, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
         expected_large
     )
+
+    X_wide = np.full((10, 2), 2**62, dtype=np.int64)
+    mean_wide = np.array([-(2**62), 0], dtype=np.int64)
+    cov_wide = np.array([[4.0 / 3.0, -2.0 / 3.0], [-2.0 / 3.0, 4.0 / 3.0]])
+    cost_wide = MultivariateGaussianCost(param=(mean_wide, cov_wide))
+    expected_wide = cost_wide.evaluate(X_wide.astype(np.float64), [[0, 2]])[0, 0]
+    assert cost_wide.evaluate(X_wide, [[0, 2]])[0, 0] == pytest.approx(expected_wide)
+    assert cost_wide.evaluate(X_wide, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
+        expected_wide
+    )

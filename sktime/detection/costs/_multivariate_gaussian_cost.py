@@ -112,12 +112,14 @@ def _center_rows(X_rows, mean):
         and X_rows.size > 0
         and mean_arr.size > 0
     ):
-        limit = 1 << 62
+        i64 = np.iinfo(np.int64)
+        x_min, x_max = int(X_rows.min()), int(X_rows.max())
+        m_min, m_max = int(mean_arr.min()), int(mean_arr.max())
         if (
-            int(X_rows.min()) >= -limit
-            and int(X_rows.max()) <= limit
-            and int(mean_arr.min()) >= -limit
-            and int(mean_arr.max()) <= limit
+            i64.min <= x_min <= x_max <= i64.max
+            and i64.min <= m_min <= m_max <= i64.max
+            and i64.min <= x_min - m_max
+            and x_max - m_min <= i64.max
         ):
             diff = X_rows.astype(np.int64) - mean_arr.astype(np.int64)
             return diff.astype(np.float64)
