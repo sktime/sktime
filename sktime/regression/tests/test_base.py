@@ -420,3 +420,27 @@ def test_save_estimator_using_cloudpickle(foo):
         assert est.foo(2) == loaded_est.foo(2)
     else:
         assert est.foo == loaded_est.foo
+
+
+def test_regressor_pipeline_empty_transformers():
+    """Test RegressorPipeline and SklearnRegressorPipeline with empty transformers.
+
+    Fixes #11759.
+    """
+    from sklearn.dummy import DummyRegressor as SklearnDummyRegressor
+
+    from sktime.regression.compose import RegressorPipeline, SklearnRegressorPipeline
+
+    RAND_SEED = 42
+    X = _make_panel(n_instances=10, n_timepoints=20, random_state=RAND_SEED)
+    y = _make_regression_y(n_instances=10, random_state=RAND_SEED)
+    X_test = _make_panel(n_instances=5, n_timepoints=20, random_state=RAND_SEED)
+
+    for reg_pipe in [
+        RegressorPipeline(regressor=DummyRegressor(), transformers=[]),
+        SklearnRegressorPipeline(regressor=SklearnDummyRegressor(), transformers=[]),
+    ]:
+        reg_pipe.fit(X, y)
+        y_pred = reg_pipe.predict(X_test)
+        assert len(y_pred) == 5
+        assert isinstance(reg_pipe._repr_html_(), str)
