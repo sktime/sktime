@@ -868,3 +868,22 @@ def test_linex_and_asymmetric_parameter_validation():
         mean_asymmetric_error(y_true, y_pred, left_error_function="abs")
     with pytest.raises(ValueError, match="squared.*absolute"):
         mean_asymmetric_error(y_true, y_pred, right_error_function="invalid")
+
+    assert np.isclose(
+        mean_asymmetric_error(
+            [1 / 3],
+            [0.0],
+            asymmetric_threshold=Fraction(1, 3),
+            left_error_function="absolute",
+            right_error_function="absolute",
+            left_error_penalty=1,
+            right_error_penalty=2,
+        ),
+        1 / 3,
+    )
+    large_b = (
+        np.longdouble("1e400")
+        if np.isfinite(np.longdouble("1e400"))
+        else np.longdouble("1e200")
+    )
+    assert mean_linex_error([1.0], [1.0], a=1.0, b=large_b) == 0.0
