@@ -4165,8 +4165,9 @@ class approx_spl(_BaseTag):
     - Applies to: distributions
     - Values: integers
 
-    Controls the number of samples used to approximate statistics when an
-    exact implementation is not available.
+    Controls the sample count for the ``cdf`` and ``pdfnorm`` approximations.
+    Approximations of the mean, variance, and energy instead use
+    ``approx_mean_spl``, ``approx_var_spl``, and ``approx_energy_spl``, respectively.
     """
 
     _tags = {
