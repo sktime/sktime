@@ -59,6 +59,8 @@ def _gaussian_cost_mle_params(starts, ends, X):
     np.cumsum(X_centered, axis=0, out=sums[1:])
     prods = np.zeros((n_samples + 1, p, p), dtype=np.float64)
     np.cumsum(X_centered[:, :, None] * X_centered[:, None, :], axis=0, out=prods[1:])
+    diag_prods = np.diagonal(prods, axis1=1, axis2=2)
+    eps = np.finfo(np.float64).eps
 
     costs = np.empty((num_starts, 1), dtype=np.float64)
     const_term = p * (np.log(2.0 * np.pi) + 1.0)
@@ -74,10 +76,16 @@ def _gaussian_cost_mle_params(starts, ends, X):
         )
         signs, logdets = np.linalg.slogdet(covs)
 
+        cov_diag = np.diagonal(covs, axis1=1, axis2=2)
+        diag_scale = (diag_prods[e] + diag_prods[s]) / lengths[:, None] + seg_means**2
+        # Flag segments whose covariance diagonal sits near prefix-sum rounding noise
+        # so exact local recomputation catches cancellation on singular intervals.
+        cancel_bound = 32.0 * eps * (e[:, None] + 1.0) * diag_scale
         mean_var = np.maximum(np.trace(covs, axis1=1, axis2=2) / p, 0.0)
         suspect = (
             (lengths <= p)
             | (signs <= 0)
+            | np.any(cov_diag <= cancel_bound, axis=1)
             | (logdets < p * np.log(np.maximum(mean_var, 1e-300)) - 22.0)
         )
         for idx in np.flatnonzero(suspect):
@@ -114,6 +122,16 @@ def _gaussian_cost_fixed_params(starts, ends, X, mean, log_det_cov, inv_cov):
         return np.zeros((0, 1), dtype=np.float64)
 
     n_samples, p = X.shape
+    total_len = int(np.sum(ends - starts))
+    if total_len < n_samples or (num_starts <= 4 and total_len <= n_samples):
+        costs = np.zeros((num_starts, 1), dtype=np.float64)
+        for i in range(num_starts):
+            ll = _gaussian_ll_at_fixed_params(
+                X, starts[i], ends[i], mean, log_det_cov, inv_cov
+            )
+            costs[i, 0] = -2.0 * ll
+        return costs
+
     X_centered = np.asarray(X, dtype=np.float64) - mean
     sample_quad = np.sum((X_centered @ inv_cov) * X_centered, axis=1)
     cum_quad = np.zeros(n_samples + 1, dtype=np.float64)
@@ -121,6 +139,12 @@ def _gaussian_cost_fixed_params(starts, ends, X, mean, log_det_cov, inv_cov):
 
     n = (ends - starts).astype(np.float64)
     quad_sums = cum_quad[ends] - cum_quad[starts]
+    eps = np.finfo(np.float64).eps
+    # Fall back to interval-local summation when prefix subtraction loses precision.
+    round_bound = (ends + 1.0) * eps * cum_quad[ends]
+    suspect = round_bound > 1e-9 * np.maximum(quad_sums, 0.0)
+    for idx in np.flatnonzero(suspect):
+        quad_sums[idx] = float(np.sum(sample_quad[int(starts[idx]) : int(ends[idx])]))
     costs = n * (p * np.log(2.0 * np.pi) + log_det_cov) + quad_sums
     return costs.reshape(-1, 1)
 
