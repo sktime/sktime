@@ -363,7 +363,8 @@ def _calendar_dummies(x, funcs):
     elif funcs == "month_of_quarter":
         cd = (date_sequence.month.astype(np.int64) + 2) % 3 + 1
     elif funcs == "week_of_quarter":
-        day = x["date_sequence"].dt.normalize().dt.tz_localize(None)
+        # drop the time zone first: local midnight does not exist on some DST days
+        day = x["date_sequence"].dt.tz_localize(None).dt.normalize()
         quarter_start = pd.to_datetime(
             {"year": day.dt.year, "month": 3 * day.dt.quarter - 2, "day": 1}
         )

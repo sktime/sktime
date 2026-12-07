@@ -433,6 +433,25 @@ def test_week_of_quarter_late_december():
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize(
+    "start, tz",
+    [("2018-11-04 12:00", "America/Sao_Paulo"), ("2020-11-01 12:00", "America/Havana")],
+)
+def test_week_of_quarter_day_without_unique_local_midnight(start, tz):
+    """Test week_of_quarter on days whose local midnight is skipped or repeated."""
+    y = pd.DataFrame(
+        {"y": range(2)}, index=pd.date_range(start, freq="h", periods=2, tz=tz)
+    )
+    t = DateTimeFeatures(manual_selection=["week_of_quarter"])
+    yt = t.fit_transform(y)
+    # both dates are the Sunday that closes week 5 of Q4
+    assert yt["week_of_quarter"].tolist() == [5, 5]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
     "quarter_start",
     [
         "2018-01-01",  # Monday
