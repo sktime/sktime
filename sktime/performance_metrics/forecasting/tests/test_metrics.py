@@ -792,3 +792,56 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_linex_and_asymmetric_parameter_validation():
+    """Validate NumPy scalars, bool rejection, and error function choices."""
+    from sktime.performance_metrics.forecasting import (
+        mean_asymmetric_error,
+        mean_linex_error,
+    )
+
+    y_true = [1.0, 2.0]
+    y_pred = [0.0, 2.0]
+
+    assert np.isclose(
+        mean_linex_error(y_true, y_pred, a=np.int64(1), b=np.float64(2.0)),
+        mean_linex_error(y_true, y_pred, a=1, b=2.0),
+    )
+    assert np.isclose(
+        mean_asymmetric_error(
+            y_true,
+            y_pred,
+            asymmetric_threshold=np.float32(0.0),
+            left_error_penalty=np.int64(2),
+            right_error_penalty=np.float64(3.0),
+        ),
+        mean_asymmetric_error(
+            y_true,
+            y_pred,
+            asymmetric_threshold=0.0,
+            left_error_penalty=2,
+            right_error_penalty=3.0,
+        ),
+    )
+
+    for bool_val in (True, False, np.bool_(True)):
+        with pytest.raises(ValueError):
+            mean_linex_error(y_true, y_pred, a=bool_val)
+        with pytest.raises(ValueError):
+            mean_linex_error(y_true, y_pred, b=bool_val)
+        with pytest.raises(ValueError):
+            mean_asymmetric_error(y_true, y_pred, left_error_penalty=bool_val)
+        with pytest.raises(ValueError):
+            mean_asymmetric_error(y_true, y_pred, right_error_penalty=bool_val)
+        with pytest.raises(ValueError):
+            mean_asymmetric_error(y_true, y_pred, asymmetric_threshold=bool_val)
+
+    with pytest.raises(ValueError, match="squared.*absolute"):
+        mean_asymmetric_error(y_true, y_pred, left_error_function="abs")
+    with pytest.raises(ValueError, match="squared.*absolute"):
+        mean_asymmetric_error(y_true, y_pred, right_error_function="invalid")
