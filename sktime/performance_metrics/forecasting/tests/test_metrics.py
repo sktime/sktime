@@ -792,3 +792,26 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_maep_evaluate_by_index_single_point():
+    """MAEP evaluate_by_index returns single-point error ratio when n == 1."""
+    from sktime.performance_metrics.forecasting import MeanAbsoluteErrorPercentage
+
+    y_true = pd.Series([2.0])
+    y_pred = pd.Series([2.5])
+
+    maep = MeanAbsoluteErrorPercentage()
+    by_index = maep.evaluate_by_index(y_true, y_pred)
+    assert np.allclose(by_index.to_numpy(), [0.25])
+    assert np.isclose(by_index.iloc[0], maep.evaluate(y_true, y_pred))
+
+    y_true_mv = pd.DataFrame({"a": [2.0], "b": [4.0]})
+    y_pred_mv = pd.DataFrame({"a": [2.5], "b": [3.0]})
+    maep_raw = MeanAbsoluteErrorPercentage(multioutput="raw_values")
+    by_index_mv = maep_raw.evaluate_by_index(y_true_mv, y_pred_mv)
+    assert np.allclose(by_index_mv.to_numpy(), [[0.25, 0.25]])
