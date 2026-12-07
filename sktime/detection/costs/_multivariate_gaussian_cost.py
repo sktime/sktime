@@ -107,7 +107,9 @@ def _gaussian_ll_at_fixed_params(X, start, end, mean, log_det_cov, inv_cov):
     """Gaussian log-likelihood at fixed parameters for a segment."""
     n = end - start
     p = X.shape[1]
-    X_centered = X[start:end] - mean
+    X_centered = np.asarray(X[start:end], dtype=np.float64) - np.asarray(
+        mean, dtype=np.float64
+    )
     quadratic_form = np.sum(X_centered @ inv_cov * X_centered, axis=1)
     twice_ll = -n * p * np.log(2 * np.pi) - n * log_det_cov - np.sum(quadratic_form)
     return twice_ll / 2.0

@@ -123,3 +123,22 @@ def test_multivariate_gaussian_cost_singular_segments_raise():
     cuts_1d_b = np.tile([2, 12], (5, 1))
     with pytest.raises(RuntimeError, match="not positive definite"):
         cost.evaluate(X_1d_cancel, cuts_1d_b)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+def test_multivariate_gaussian_cost_integer_fixed_params():
+    """Integer inputs should match float64 costs on direct and batch routes."""
+    X_uint8 = np.zeros((10, 1), dtype=np.uint8)
+    mean_uint8 = np.array([255], dtype=np.uint8)
+    cov = np.eye(1)
+    cost = MultivariateGaussianCost(param=(mean_uint8, cov))
+
+    expected = 2.0 * (np.log(2.0 * np.pi) + 255.0**2)
+    single = cost.evaluate(X_uint8, [[0, 2]])
+    batch = cost.evaluate(X_uint8, [[0, 2], [0, 10]])
+
+    assert single[0, 0] == pytest.approx(expected)
+    assert batch[0, 0] == pytest.approx(expected)
