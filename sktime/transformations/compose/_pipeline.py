@@ -157,17 +157,6 @@ class TransformerPipeline(_HeterogenousMetaEstimator, BaseTransformer):
             from sktime.transformations.compose._id import Id
 
             self.clone_tags(Id())
-            self.set_tags(
-                **{
-                    "fit_is_empty": True,
-                    "capability:inverse_transform": True,
-                    "transform-returns-same-time-index": True,
-                    "capability:missing_values": True,
-                    "capability:unequal_length": True,
-                    "requires_X": True,
-                    "requires_y": False,
-                }
-            )
             return
 
         first_trafo = ests[0][1]

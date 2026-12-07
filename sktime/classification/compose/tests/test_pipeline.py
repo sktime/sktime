@@ -103,10 +103,13 @@ def test_missing_unequal_tag_inference():
     reason="run test only if classification or distances code has changed",
 )
 def test_classifier_pipeline_empty_transformers():
-    """Test ClassifierPipeline with empty transformers list.
+    """Test ClassifierPipeline and SklearnClassifierPipeline with empty transformers.
 
     Fixes #11759.
     """
+    from sklearn.dummy import DummyClassifier as SklearnDummyClassifier
+
+    from sktime.classification.compose import SklearnClassifierPipeline
     from sktime.classification.dummy import DummyClassifier
 
     RAND_SEED = 42
@@ -114,7 +117,11 @@ def test_classifier_pipeline_empty_transformers():
     X = _make_panel_X(n_instances=10, n_timepoints=20, random_state=RAND_SEED, y=y)
     X_test = _make_panel_X(n_instances=5, n_timepoints=20, random_state=RAND_SEED)
 
-    clf_pipe = ClassifierPipeline(classifier=DummyClassifier(), transformers=[])
-    clf_pipe.fit(X, y)
-    y_pred = clf_pipe.predict(X_test)
-    assert len(y_pred) == 5
+    for clf_pipe in [
+        ClassifierPipeline(classifier=DummyClassifier(), transformers=[]),
+        SklearnClassifierPipeline(classifier=SklearnDummyClassifier(), transformers=[]),
+    ]:
+        clf_pipe.fit(X, y)
+        y_pred = clf_pipe.predict(X_test)
+        assert len(y_pred) == 5
+        assert isinstance(clf_pipe._repr_html_(), str)
