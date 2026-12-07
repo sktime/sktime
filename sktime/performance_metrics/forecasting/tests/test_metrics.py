@@ -873,3 +873,29 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("true_column", [False, True])
+@pytest.mark.parametrize("pred_column", [False, True])
+@pytest.mark.parametrize("multioutput", [[1], [2.0], np.array([1.0])])
+def test_maape_function_single_output_weights(true_column, pred_column, multioutput):
+    """Single-output custom weights retain their previous weighted mean score."""
+    from sktime.performance_metrics.forecasting import (
+        mean_arctangent_absolute_percentage_error,
+    )
+
+    y_true = np.array([1.0, 2.0])
+    y_pred = np.array([2.0, 4.0])
+    if true_column:
+        y_true = y_true[:, None]
+    if pred_column:
+        y_pred = y_pred[:, None]
+
+    result = mean_arctangent_absolute_percentage_error(
+        y_true, y_pred, multioutput=multioutput
+    )
+    np.testing.assert_allclose(result, np.pi / 4)

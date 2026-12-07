@@ -33,8 +33,11 @@ def mean_arctangent_absolute_percentage_error(
         Estimated target values.
     horizon_weight : array-like of shape (fh,), default=None
         Forecast horizon weights.
-    multioutput : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple output values.
+    multioutput : str or array-like, default='uniform_average'
+        Defines aggregating of multiple output values. String values can be
+        'raw_values' or 'uniform_average'. Array-like values of shape
+        (n_outputs,) specify output weights, including a single weight for
+        single-output targets.
     relative_to : {"y_true", "y_pred"}, default="y_true"
         Determines the denominator of the percentage error.
     eps : float, default=None
@@ -47,7 +50,12 @@ def mean_arctangent_absolute_percentage_error(
     loss : float or ndarray of floats
         The computed metric value.
     """
-    _, y_true, y_pred, multioutput = _check_reg_targets(y_true, y_pred, multioutput)
+    # Validate targets without rejecting historically supported single-output weights.
+    # Custom weights are handled by np.average below.
+    target_multioutput = (
+        multioutput if isinstance(multioutput, str) else "uniform_average"
+    )
+    _, y_true, y_pred, _ = _check_reg_targets(y_true, y_pred, target_multioutput)
 
     # Use _percentage_error from common utils to get the element-wise APE
     ape = _percentage_error(
