@@ -438,13 +438,15 @@ def _get_g_matrix_wls_str(X):
     # this is similar to the ols except we have a new matrix W
     smat = _get_s_matrix(X)
 
-    diag_data = np.diag(smat.sum(axis=1).values)
-    w_mat = pd.DataFrame(diag_data, index=smat.index, columns=smat.index)
+    # structural scaling: W = diag(S 1), the number of bottom level nodes under
+    # each node, and G = (S' W^-1 S)^-1 S' W^-1, so the weights are W^-1
+    diag_data = np.diag(1.0 / smat.sum(axis=1).values)
+    w_inv = pd.DataFrame(diag_data, index=smat.index, columns=smat.index)
 
     g_wls_str = pd.DataFrame(
         np.dot(
-            inv(np.dot(np.transpose(smat), np.dot(w_mat, smat))),
-            np.dot(np.transpose(smat), w_mat),
+            inv(np.dot(np.transpose(smat), np.dot(w_inv, smat))),
+            np.dot(np.transpose(smat), w_inv),
         )
     )
     # set indexes of matrix
