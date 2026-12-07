@@ -10,6 +10,8 @@ __all__ = [
 ]
 
 
+import copy
+
 import numpy as np
 import pandas as pd
 from pandas.api.types import is_datetime64_any_dtype
@@ -370,6 +372,7 @@ class CutoffFhSplitter(BaseSplitter):
                 fh = ForecastingHorizon(fh)
 
             if fh.freq is None and isinstance(y, (pd.DatetimeIndex, pd.PeriodIndex)):
+                fh = copy.copy(fh)
                 fh.freq = y.freq or y.inferred_freq
 
         def is_date_like(x):
