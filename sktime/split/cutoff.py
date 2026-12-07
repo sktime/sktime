@@ -369,11 +369,15 @@ class CutoffFhSplitter(BaseSplitter):
             if not isinstance(fh, ForecastingHorizon):
                 fh = ForecastingHorizon(fh)
 
-            if fh.freq is None and isinstance(y, pd.DatetimeIndex):
+            if fh.freq is None and isinstance(y, (pd.DatetimeIndex, pd.PeriodIndex)):
                 fh.freq = y.freq or y.inferred_freq
 
         def is_date_like(x):
-            return is_datetime64_any_dtype(x) or isinstance(x, pd.PeriodDtype)
+            return (
+                is_datetime64_any_dtype(x)
+                or isinstance(x, pd.PeriodDtype)
+                or isinstance(getattr(x, "dtype", None), pd.PeriodDtype)
+            )
 
         if is_date_like(y) and not is_date_like(cutoff):
             cutoff = y[cutoff]

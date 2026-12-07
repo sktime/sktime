@@ -76,9 +76,13 @@ def test_cutoff_fh_splitter():
 @pytest.mark.parametrize("hierarchical", [False, True])
 @pytest.mark.parametrize("fh", [None, [1, 2], ForecastingHorizon([1, 2])])
 @pytest.mark.parametrize("method", ["split", "split_loc", "split_series"])
-def test_cutoff_fh_splitter_relative_cutoffs(hierarchical, fh, method):
+@pytest.mark.parametrize("index_kind", ["datetime", "period"])
+def test_cutoff_fh_splitter_relative_cutoffs(hierarchical, fh, method, index_kind):
     """Test relative cutoffs and horizons on single and hierarchical series."""
-    index = pd.date_range("2000-01-01", periods=8, freq="D")
+    if index_kind == "period":
+        index = pd.period_range("2000-01", periods=8, freq="M")
+    else:
+        index = pd.date_range("2000-01-01", periods=8, freq="D")
     if hierarchical:
         index = pd.MultiIndex.from_product([["a", "b"], index])
     y = pd.DataFrame(np.arange(len(index)), index=index)
