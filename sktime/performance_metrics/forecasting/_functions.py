@@ -2656,6 +2656,13 @@ def _is_real_number(val) -> bool:
     return isinstance(val, Real) and not isinstance(val, (bool, np.bool_))
 
 
+def _to_numeric_scalar(val):
+    """Preserve Python/NumPy numeric scalars; coerce custom Reals like Fraction."""
+    if isinstance(val, (int, float, np.number)):
+        return val
+    return float(val)
+
+
 def _asymmetric_error(
     y_true,
     y_pred,
@@ -2723,7 +2730,6 @@ def _asymmetric_error(
         raise ValueError(
             "`asymmetric_threshold` must be a real number (excluding bool)."
         )
-    asymmetric_threshold = float(asymmetric_threshold)
 
     if not (
         _is_real_number(left_error_penalty) and _is_real_number(right_error_penalty)
@@ -2733,8 +2739,8 @@ def _asymmetric_error(
             "real numbers (excluding bool)."
         )
         raise ValueError(msg)
-    left_error_penalty = float(left_error_penalty)
-    right_error_penalty = float(right_error_penalty)
+    left_error_penalty = _to_numeric_scalar(left_error_penalty)
+    right_error_penalty = _to_numeric_scalar(right_error_penalty)
 
     errors = np.where(
         y_true - y_pred < asymmetric_threshold,
@@ -2780,12 +2786,12 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
         raise ValueError(
             "`a` must be a real number not equal to zero (excluding bool)."
         )
-    a = float(a)
+    a = _to_numeric_scalar(a)
     if not (_is_real_number(b) and b > 0):
         raise ValueError(
             "`b` must be a real number greater than zero (excluding bool)."
         )
-    b = float(b)
+    b = _to_numeric_scalar(b)
     error = y_true - y_pred
     a_error = a * error
     linex_error = b * (np.exp(a_error) - a_error - 1)
