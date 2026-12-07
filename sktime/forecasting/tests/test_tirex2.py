@@ -271,6 +271,13 @@ def test_predict_with_exogenous_data():
 _REVISION = "352636173653592b6dceb3fbeee9224ca97952a9"
 _PRED_LEN = 12
 _N_TRAIN = 132
+# The reference values come from one x86 Windows CPU. With the same package
+# versions, CI runners (Linux x86, macOS arm64, Windows Intel and AMD) differ by
+# up to 4.1e-5 relative. _RTOL follows the formula in test_mantis.py,
+# 6 * sqrt(mean(diffs ** 2)), over all 46 reference values on those runners:
+# 8.2e-5 pooled and 1.0e-4 on the worst runner.
+_RTOL = 1e-4
+_ATOL = 1e-4
 
 Q10_HEAD = [395.39447, 385.98291, 420.048828]
 Q90_HEAD = [439.924347, 433.990448, 476.491486]
@@ -380,10 +387,13 @@ def test_tirex2_predictions_match_upstream(name, expected_head, expected_tail):
     )
 
     assert y_pred.shape == (_PRED_LEN, len(expected_head))
-    for i, (head, tail) in enumerate(zip(expected_head, expected_tail)):
-        values = y_pred.iloc[:, i].to_numpy()
-        np.testing.assert_allclose(values[:3], head, rtol=1e-5, atol=1e-4)
-        np.testing.assert_allclose(values[-2:], tail, rtol=1e-5, atol=1e-4)
+    values = y_pred.to_numpy().T  # [variates, horizon]
+    np.testing.assert_allclose(
+        np.hstack([values[:, :3], values[:, -2:]]),
+        np.hstack([expected_head, expected_tail]),
+        rtol=_RTOL,
+        atol=_ATOL,
+    )
 
 
 @pytest.mark.skipif(
@@ -401,9 +411,5 @@ def test_tirex2_native_quantiles_match_upstream():
         fh=list(range(1, _PRED_LEN + 1)), alpha=[0.1, 0.9]
     )
 
-    np.testing.assert_allclose(
-        quantiles[("y", 0.1)].to_numpy()[:3], Q10_HEAD, rtol=1e-5, atol=1e-4
-    )
-    np.testing.assert_allclose(
-        quantiles[("y", 0.9)].to_numpy()[:3], Q90_HEAD, rtol=1e-5, atol=1e-4
-    )
+    values = quantiles[[("y", 0.1), ("y", 0.9)]].to_numpy()[:3].T
+    np.testing.assert_allclose(values, [Q10_HEAD, Q90_HEAD], rtol=_RTOL, atol=_ATOL)
