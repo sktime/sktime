@@ -180,9 +180,9 @@ class ScaledLogitTransformer(BaseTransformer):
         inverse transformed version of X
         """
         if self.upper_bound and self.lower_bound:
-            X_inv_transformed = self.lower_bound + (
-                self.upper_bound - self.lower_bound
-            ) * expit(X)
+            X_inv_transformed = self.lower_bound * expit(-X) + self.upper_bound * expit(
+                X
+            )
         elif self.upper_bound is not None:
             X_inv_transformed = self.upper_bound - np.exp(-X)
         elif self.lower_bound is not None:
