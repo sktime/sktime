@@ -318,6 +318,37 @@ def test_multioutput_weighted(metric, score_average):
         assert eval_loss_by_index.columns.to_list() == expected_score_ix
 
 
+@pytest.mark.parametrize(
+    "score_average, method, expected",
+    [
+        (True, "evaluate", 3.75),
+        (True, "evaluate_by_index", [3.25, 4.25]),
+        (False, "evaluate", [1.875, 5.625]),
+        (False, "evaluate_by_index", [[1.625, 4.875], [2.125, 6.375]]),
+    ],
+)
+def test_pinball_loss_averages_with_multioutput_weights(
+    score_average, method, expected
+):
+    """Custom weights need not sum to one to give a weighted average."""
+    y_true = pd.DataFrame({"a": [2.0, 4.0], "b": [8.0, 10.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.25, 0.75]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+    loss = PinballLoss(multioutput=[2, 6], score_average=score_average)
+
+    np.testing.assert_allclose(getattr(loss, method)(y_true, y_pred), expected)
+
+
+def test_pinball_loss_rejects_zero_sum_multioutput_weights():
+    """A weighted average requires a nonzero sum of weights."""
+    y_true = pd.DataFrame({"a": [2.0], "b": [8.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    with pytest.raises(ZeroDivisionError, match="Multioutput weights must sum"):
+        PinballLoss(multioutput=[0, 0]).evaluate(y_true, y_pred)
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",

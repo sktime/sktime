@@ -307,6 +307,13 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
                     % (len(multioutput), n_outputs)
                 )
 
+            weight_sum = multioutput.sum(dtype=float)
+            if weight_sum == 0:
+                raise ZeroDivisionError(
+                    "Multioutput weights must sum to a nonzero value."
+                )
+            multioutput = multioutput / weight_sum
+
         return y_true, y_pred, multioutput
 
     def _check_ys(self, y_true, y_pred, multioutput):
