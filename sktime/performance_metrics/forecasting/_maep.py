@@ -2,7 +2,7 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Mean absolute error percentage (MAE%) forecasting error metric."""
 
-import numpy as np
+import pandas as pd
 
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetricFunc
 
@@ -179,17 +179,23 @@ class MeanAbsoluteErrorPercentage(BaseForecastingErrorMetricFunc):
         """
         n = y_true.shape[0]
         if n == 1:
-            yt, yp = (
-                df.astype(
-                    {
-                        col: "int64"
-                        for col in df.columns
-                        if np.issubdtype(df[col].dtype, np.integer)
-                        and df[col].dtype.itemsize < 8
-                    }
-                )
-                for df in (y_true, y_pred)
-            )
+            def _widen_int_cols(df):
+                cols = {}
+                for col in df.columns:
+                    dtype = df[col].dtype
+                    if (
+                        pd.api.types.is_integer_dtype(dtype)
+                        and getattr(dtype, "itemsize", 8) < 8
+                    ):
+                        cols[col] = (
+                            "Int64"
+                            if isinstance(dtype, pd.api.extensions.ExtensionDtype)
+                            else "int64"
+                        )
+                return df.astype(cols) if cols else df
+
+            yt = _widen_int_cols(y_true)
+            yp = _widen_int_cols(y_pred)
             num = (yt - yp).astype(float).abs()
             den = y_true.astype(float).abs()
             pseudo_values = num / den

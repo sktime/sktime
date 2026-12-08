@@ -825,3 +825,8 @@ def test_maep_evaluate_by_index_single_point():
     y_pred_min_int8 = pd.Series([-128], dtype="int8")
     by_index_max_int8 = maep.evaluate_by_index(y_true_max_int8, y_pred_min_int8)
     assert np.allclose(by_index_max_int8.to_numpy(), [255.0 / 127.0])
+
+    y_true_nullable = pd.Series([127], dtype="Int8")
+    y_pred_nullable = pd.Series([-128], dtype="Int8")
+    by_index_nullable = maep.evaluate_by_index(y_true_nullable, y_pred_nullable)
+    assert np.allclose(by_index_nullable.to_numpy(), [255.0 / 127.0])
