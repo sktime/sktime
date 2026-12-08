@@ -562,7 +562,9 @@ class TimerS1Model(TimerS1PreTrainedModel):
         if use_cache:
             use_legacy_cache = not isinstance(past_key_values, Cache)
             if use_legacy_cache:
-                past_key_values = DynamicCache.from_legacy_cache(past_key_values)
+                # from_legacy_cache was removed in transformers 5,
+                # the constructor accepts the legacy format in >=4.56 and 5
+                past_key_values = DynamicCache(past_key_values)
             past_key_values_length = _get_usable_past_kv_length(
                 past_key_values, seq_length
             )
@@ -767,7 +769,7 @@ class TimerS1MTPLayer(nn.Module):
         if use_cache:
             next_cache = (
                 next_decoder_cache.to_legacy_cache()
-                if use_legacy_cache
+                if use_legacy_cache and hasattr(next_decoder_cache, "to_legacy_cache")
                 else next_decoder_cache
             )
 
