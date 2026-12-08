@@ -326,3 +326,29 @@ def test_expandingcutoff_fh_int(fh_int, fh_list):
     for (train_a, test_a), (train_b, test_b) in zip(splits_int, splits_list):
         np.testing.assert_array_equal(train_a, train_b)
         np.testing.assert_array_equal(test_a, test_b)
+
+
+@pytest.mark.parametrize(
+    "index",
+    [pd.RangeIndex(10), pd.period_range("2024-01", periods=10, freq="M")],
+)
+def test_expandingcutoff_checks_first_forecast_window(index):
+    """The first test window must fit, including at the last observation."""
+    y = pd.Series(np.arange(len(index)), index=index)
+    cv = ExpandingCutoffSplitter(cutoff=index[7], fh=[1, 3], step_length=1)
+    [(train, test)] = list(cv.split(y))
+    np.testing.assert_array_equal(train, np.arange(7))
+    np.testing.assert_array_equal(test, [7, 9])
+
+    cv = ExpandingCutoffSplitter(cutoff=index[8], fh=[1, 3], step_length=1)
+    with pytest.raises(ValueError, match="cutoff.*forecasting horizon"):
+        list(cv.split(y))
+
+
+def test_expandingcutoff_keeps_in_sample_training_within_y():
+    """The training window must fit even with a wholly in-sample horizon."""
+    y = pd.Series(np.arange(10))
+    fh = ForecastingHorizon([-2, -1])
+    cv = ExpandingCutoffSplitter(cutoff=8, fh=fh, step_length=1)
+
+    np.testing.assert_array_equal(cv.get_cutoffs(y), [7, 8, 9])
