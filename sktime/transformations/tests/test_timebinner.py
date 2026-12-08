@@ -1,5 +1,7 @@
 """Tests for TimeBinner."""
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -51,12 +53,10 @@ def test_timebinner2():
     not run_test_for_class(TimeBinner),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_timebinner3():
-    """Test TimeBinner."""
+def test_timebinner_partial_aggfunc():
+    """A configured quantile callable aggregates each bin."""
     X, y = load_basic_motions(return_X_y=True)
-
-    def aggfunc(series):
-        return np.quantile(series, q=0.25)
+    aggfunc = partial(np.quantile, q=0.25)
 
     freq = 5
     idx = pd.interval_range(start=0, end=100, freq=freq, closed="right")
