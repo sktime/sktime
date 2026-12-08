@@ -7,7 +7,9 @@ Classes named as ``*Error`` or ``*Loss`` return a value to minimize:
 the lower the better.
 """
 
-from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetricFunc
+from sktime.performance_metrics.forecasting._base import (
+    BaseForecastingErrorMetricFunc,
+)
 from sktime.performance_metrics.forecasting._functions import (
     mean_absolute_error,
     relative_loss,
@@ -15,44 +17,93 @@ from sktime.performance_metrics.forecasting._functions import (
 
 
 class RelativeLoss(BaseForecastingErrorMetricFunc):
-    """Calculate relative loss of forecast versus benchmark forecast.
+    r"""Calculate relative loss of forecast versus benchmark forecast.
 
     Applies a forecasting performance metric to a set of forecasts and
-    benchmark forecasts and reports ratio of the metric from the forecasts to
-    the the metric from the benchmark forecasts. Relative loss output is
-    non-negative floating point. The best value is 0.0.
+    benchmark forecasts and reports the ratio of the metric from the
+    forecasts to the metric from the benchmark forecasts. Relative loss
+    output is non-negative floating point. Lower is better, and the best
+    possible value is 0.0.
 
-    If the score of the benchmark predictions for a given loss function is zero
-    then a large value is returned.
+    For a univariate, non-hierarchical sample of true values
+    :math:`y_1, \dots, y_n`, predicted values
+    :math:`\widehat{y}_1, \dots, \widehat{y}_n`, and benchmark predictions
+    :math:`\widehat{y}_1^{\text{bench}}, \dots, \widehat{y}_n^{\text{bench}}`
+    (in :math:`\mathbb{R}`), at time indices :math:`t_1, \dots, t_n`,
+    given a base loss function :math:`L` (``relative_loss_function``),
+    ``evaluate`` or call returns the Relative Loss:
 
-    This function allows the calculation of scale-free relative loss metrics.
-    Unlike mean absolute scaled error (MASE) the function calculates the
-    scale-free metric relative to a defined loss function on a benchmark
-    method instead of the in-sample training data. Like MASE, metrics created
-    using this function can be used to compare forecast methods on a single
-    series and also to compare forecast accuracy between series.
+    .. math::
+        \text{RelL} = \frac{
+            L(y, \widehat{y})
+        }{
+            \max\left(L(y, \widehat{y}^{\text{bench}}), \epsilon\right)
+        }
 
-    This is useful when a scale-free comparison is beneficial but the training
-    data used to generate some (or all) predictions is unknown such as when
-    comparing the loss of 3rd party forecasts or surveys of professional
-    forecasters.
+    where :math:`\epsilon` is machine epsilon
+    (``np.finfo(np.float64).eps``), used in the denominator to avoid
+    division by zero when the benchmark loss is zero (returning a large
+    value instead of ``inf``).
 
-    Only metrics that do not require y_train are currently supported.
+    When ``relative_loss_function=mean_absolute_error`` (the default),
+    this yields the Relative Mean Absolute Error (RelMAE):
+
+    .. math::
+        \text{RelMAE} = \frac{
+            \frac{1}{n} \sum_{i=1}^n |y_i - \widehat{y}_i|
+        }{
+            \max\left(
+                \frac{1}{n} \sum_{i=1}^n
+                |y_i - \widehat{y}_i^{\text{bench}}|,
+                \epsilon
+            \right)
+        }
+
+    ``multioutput`` and ``multilevel`` control averaging across variables
+    and hierarchy indices, see below.
+
+    ``evaluate_by_index`` returns, at each time index :math:`t_i`, the
+    jackknife pseudo-value
+    :math:`n \cdot \text{RelL} - (n - 1) \cdot \text{RelL}_{(-i)}`,
+    where :math:`\text{RelL}` is the relative loss over all :math:`n`
+    time points and :math:`\text{RelL}_{(-i)}` is the relative loss
+    evaluated with time index :math:`t_i` omitted from :math:`y`,
+    :math:`\widehat{y}`, and :math:`\widehat{y}^{\text{bench}}`.
+
+    This class allows the calculation of scale-free relative loss metrics.
+    Unlike mean absolute scaled error (MASE), the metric is scaled
+    relative to a defined loss function on a benchmark forecast method
+    (``y_pred_benchmark``) instead of the in-sample training data. Like
+    MASE, metrics created using this class can be used to compare
+    forecast methods on a single series and across multiple series.
+
+    This is useful when a scale-free comparison is beneficial, such as
+    when the training data used to generate predictions is unavailable
+    (e.g., comparing third-party forecasts or surveys of professional
+    forecasters).
+
+    Only metrics that do not require ``y_train`` are currently supported.
 
     Parameters
     ----------
-    relative_loss_function : function
-        Function to use in calculation relative loss.
+    relative_loss_function : callable, default=mean_absolute_error
+        Function used to calculate the numerator and denominator losses.
+        Must follow the ``sktime`` forecasting performance metric function
+        signature ``func(y_true, y_pred, multioutput=..., ...)``.
+        Metrics requiring ``y_train`` or ``y_pred_benchmark`` are not
+        supported.
 
     multioutput : 'uniform_average' (default), 1D array-like, or 'raw_values'
-        Whether and how to aggregate metric for multivariate (multioutput) data.
+        Whether and how to aggregate metric for multivariate (multioutput)
+        data.
 
         * If ``'uniform_average'`` (default),
           errors of all outputs are averaged with uniform weight.
         * If 1D array-like, errors are averaged across variables,
           with values used as averaging weights (same order).
         * If ``'raw_values'``,
-          does not average across variables (outputs), per-variable errors are returned.
+          does not average across variables (outputs), per-variable errors
+          are returned.
 
     multilevel : {'raw_values', 'uniform_average', 'uniform_average_time'}
         How to aggregate the metric for hierarchical data (with levels).
@@ -70,13 +121,22 @@ class RelativeLoss(BaseForecastingErrorMetricFunc):
         * If ``False`` (default),
           direct call to the metric object averages over time points,
           equivalent to a call of the ``evaluate`` method.
-        * If ``True``, direct call to the metric object evaluates the metric at each
-          time point, equivalent to a call of the ``evaluate_by_index`` method.
+        * If ``True``, direct call to the metric object evaluates the metric
+          at each time point, equivalent to a call of the
+          ``evaluate_by_index`` method.
+
+    See Also
+    --------
+    MeanAbsoluteScaledError
+    MedianAbsoluteScaledError
+    MeanAbsoluteError
+    MeanSquaredError
 
     References
     ----------
     Hyndman, R. J and Koehler, A. B. (2006). "Another look at measures of
-    forecast accuracy", International Journal of Forecasting, Volume 22, Issue 4.
+    forecast accuracy", International Journal of Forecasting, Volume 22,
+    Issue 4.
 
     Examples
     --------
