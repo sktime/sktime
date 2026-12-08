@@ -52,27 +52,21 @@ def _cost_matrix(
     """
     x_size = x.shape[1]
     y_size = y.shape[1]
-    cost_matrix = np.zeros((x_size, y_size))
+    # cells outside the bounding matrix are never reached, so they must be inf;
+    # a value of 0 would let neighbouring cells skip all previous costs
+    cost_matrix = np.full((x_size, y_size), np.inf)
     # init the first cell
-    if x[0][0] > y[0][0]:
-        cost_matrix[0, 0] = x[0][0] - y[0][0]
-    else:
-        cost_matrix[0, 0] = y[0][0] - x[0][0]
+    cost_matrix[0, 0] = abs(x[0, 0] - y[0, 0])
     # init the rest of the first row and column
     for i in range(1, x_size):
-        cost = _cost(x[0, i], x[0, i - 1], y[0, 0], c)
-        cost_matrix[i][0] = cost_matrix[i - 1][0] + cost
+        if np.isfinite(bounding_matrix[i, 0]):
+            cost = _cost(x[0, i], x[0, i - 1], y[0, 0], c)
+            cost_matrix[i, 0] = cost_matrix[i - 1, 0] + cost
     for i in range(1, y_size):
-        cost = _cost(y[0, i], y[0, i - 1], x[0, 0], c)
-        cost_matrix[0][i] = cost_matrix[0][i - 1] + cost
+        if np.isfinite(bounding_matrix[0, i]):
+            cost = _cost(y[0, i], y[0, i - 1], x[0, 0], c)
+            cost_matrix[0, i] = cost_matrix[0, i - 1] + cost
 
-    for i in range(1, x_size):
-        for j in range(1, y_size):
-            if np.isfinite(bounding_matrix[i, j]):
-                d1 = cost_matrix[i - 1, j - 1] + np.abs(x[0][i] - y[0][j])
-                d2 = cost_matrix[i - 1, j] + _cost(x[0][i], x[0][i - 1], y[0][j], c)
-                d3 = cost_matrix[i, j - 1] + _cost(y[0][j], x[0][i], y[0][j - 1], c)
-                cost_matrix[i][j] = min(d1, d2, d3)
     for i in range(1, x_size):
         for j in range(1, y_size):
             if np.isfinite(bounding_matrix[i, j]):
