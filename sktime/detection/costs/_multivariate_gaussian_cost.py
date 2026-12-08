@@ -87,6 +87,8 @@ def _gaussian_cost_mle_params(starts, ends, X):
             | (signs <= 0)
             | np.any(cov_diag <= cancel_bound, axis=1)
             | (logdets < p * np.log(np.maximum(mean_var, 1e-300)) - 22.0)
+            | ~np.isfinite(logdets)
+            | ~np.all(np.isfinite(covs), axis=(1, 2))
         )
         for idx in np.flatnonzero(suspect):
             start_i, end_i = int(s[idx]), int(e[idx])
@@ -113,16 +115,24 @@ def _center_rows(X_rows, mean):
         and mean_arr.size > 0
     ):
         i64 = np.iinfo(np.int64)
-        x_min, x_max = int(X_rows.min()), int(X_rows.max())
-        m_min, m_max = int(mean_arr.min()), int(mean_arr.max())
         if (
-            i64.min <= x_min <= x_max <= i64.max
-            and i64.min <= m_min <= m_max <= i64.max
-            and i64.min <= x_min - m_max
-            and x_max - m_min <= i64.max
+            int(X_rows.min()) >= i64.min
+            and int(X_rows.max()) <= i64.max
+            and int(mean_arr.min()) >= i64.min
+            and int(mean_arr.max()) <= i64.max
         ):
-            diff = X_rows.astype(np.int64) - mean_arr.astype(np.int64)
-            return diff.astype(np.float64)
+            x_min = X_rows.min(axis=0).astype(object)
+            x_max = X_rows.max(axis=0).astype(object)
+            if mean_arr.ndim <= 1 or mean_arr.shape[0] == 1:
+                m_vec = np.broadcast_to(mean_arr, (X_rows.shape[1],))
+                m_min = m_max = m_vec.astype(object)
+            else:
+                m_b = np.broadcast_to(mean_arr, X_rows.shape)
+                m_min = m_b.min(axis=0).astype(object)
+                m_max = m_b.max(axis=0).astype(object)
+            if np.all((x_min - m_max >= i64.min) & (x_max - m_min <= i64.max)):
+                diff = X_rows.astype(np.int64) - mean_arr.astype(np.int64)
+                return diff.astype(np.float64)
     return np.asarray(X_rows, dtype=np.float64) - np.asarray(mean_arr, dtype=np.float64)
 
 

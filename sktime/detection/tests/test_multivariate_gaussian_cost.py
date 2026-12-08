@@ -164,3 +164,27 @@ def test_multivariate_gaussian_cost_integer_fixed_params():
     assert cost_wide.evaluate(X_wide, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
         expected_wide
     )
+
+    # Opposing-sign columns whose per-column differences still fit int64.
+    X_cols = np.tile(np.array([2**62, -(2**62) + 1], dtype=np.int64), (10, 1))
+    mean_cols = np.array([2**62, -(2**62)], dtype=np.int64)
+    cost_cols = MultivariateGaussianCost(param=(mean_cols, np.eye(2)))
+    expected_cols = 2.0 * (2.0 * np.log(2.0 * np.pi) + 1.0)
+    assert cost_cols.evaluate(X_cols, [[0, 2]])[0, 0] == pytest.approx(expected_cols)
+    assert cost_cols.evaluate(X_cols, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
+        expected_cols
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+def test_multivariate_gaussian_cost_mle_overflow_outlier_fallback():
+    """Prefix product overflow from an earlier outlier still computes finite cost."""
+    X = np.array([1e200, 0.0, 1.0, 0.0, 1.0], dtype=np.float64)[:, None]
+    cuts = np.tile([1, 5], (5, 1))
+
+    got = MultivariateGaussianCost().evaluate(X, cuts)
+    expected = -2.0 * _gaussian_ll_at_mle_params(X, 1, 5)
+    np.testing.assert_allclose(got, np.full((5, 1), expected), rtol=1e-12, atol=1e-12)
