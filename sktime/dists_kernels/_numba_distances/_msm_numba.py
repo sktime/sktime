@@ -55,8 +55,9 @@ def _cost_matrix(
     # cells outside the bounding matrix are never reached, so they must be inf;
     # a value of 0 would let neighbouring cells skip all previous costs
     cost_matrix = np.full((x_size, y_size), np.inf)
-    # init the first cell
-    cost_matrix[0, 0] = abs(x[0, 0] - y[0, 0])
+    # init the first cell, unless the bounding matrix excludes it
+    if np.isfinite(bounding_matrix[0, 0]):
+        cost_matrix[0, 0] = abs(x[0, 0] - y[0, 0])
     # init the rest of the first row and column
     for i in range(1, x_size):
         if np.isfinite(bounding_matrix[i, 0]):

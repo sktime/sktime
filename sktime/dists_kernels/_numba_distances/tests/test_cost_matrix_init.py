@@ -9,7 +9,9 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.dists_kernels._numba_distances import (
+    edr_alignment_path,
     edr_distance,
+    erp_alignment_path,
     erp_distance,
     msm_distance,
 )
@@ -66,7 +68,8 @@ def _msm_reference(x, y, bounding_matrix, c=1.0):
 
     n, m = len(x), len(y)
     cost = np.full((n, m), np.inf)
-    cost[0, 0] = abs(x[0] - y[0])
+    if np.isfinite(bounding_matrix[0, 0]):
+        cost[0, 0] = abs(x[0] - y[0])
     for i in range(1, n):
         if np.isfinite(bounding_matrix[i, 0]):
             cost[i, 0] = cost[i - 1, 0] + split_merge(x[i], x[i - 1], y[0])
@@ -138,3 +141,39 @@ def test_edr_prefix_is_not_free():
     y = np.array([1.0, 2.0, 3.0])
     # 3 deletions, normalised by the longer length
     assert edr_distance(x, y, epsilon=0.5) == pytest.approx(0.5)
+
+
+def _assert_path_in_matrix(path, n, m):
+    assert path[0] == (0, 0)
+    assert path[-1] == (n - 1, m - 1)
+    for (i0, j0), (i1, j1) in zip(path, path[1:]):
+        assert 0 <= i1 < n and 0 <= j1 < m
+        assert (i1 - i0, j1 - j0) in {(0, 1), (1, 0), (1, 1)}
+
+
+@_skip
+def test_edr_alignment_path_stays_in_the_matrix():
+    """On the first row the path can only move left, never wrap to the last row."""
+    x = np.array([0.0, 1.0])
+    y = np.array([0.0, 0.0, 0.0, 0.0])
+    path, _ = edr_alignment_path(x, y, epsilon=0.5)
+    _assert_path_in_matrix(path, 2, 4)
+
+
+@_skip
+def test_erp_alignment_path_stays_in_the_matrix():
+    """On the first column the path can only move up, never wrap to the last one."""
+    x = np.array([0.0, 1.0])
+    y = np.array([1.0, 0.0])
+    path, _ = erp_alignment_path(x, y, g=0.0)
+    _assert_path_in_matrix(path, 2, 2)
+
+
+@_skip
+def test_msm_excluded_origin_is_unreachable():
+    """If the bounding matrix excludes (0, 0), no admissible path exists."""
+    x = np.array([1.0, 2.0])
+    y = np.array([1.0, 2.0])
+    bounding_matrix = np.array([[np.inf, np.inf], [np.inf, 0.0]])
+    assert _msm_reference(x, y, bounding_matrix) == np.inf
+    assert msm_distance(x, y, bounding_matrix=bounding_matrix) == np.inf
