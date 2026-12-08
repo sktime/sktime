@@ -88,6 +88,18 @@ def test_multivariate_gaussian_cost_fixed_cancellation_and_short_query():
     got_short = MultivariateGaussianCost(param=(mean, cov)).evaluate(X, cuts_short)
     np.testing.assert_allclose(got_short, expected_prefix[1:2], rtol=1e-12, atol=1e-12)
 
+    # Prefix overflow from an earlier sample should fall back when quad_sums is NaN.
+    X_overflow = np.array([1e200] + [1.0] * 10, dtype=np.float64)[:, None]
+    got_overflow = MultivariateGaussianCost(param=(mean, cov)).evaluate(
+        X_overflow, np.array([[1, 11], [1, 11]], dtype=np.intp)
+    )
+    np.testing.assert_allclose(
+        got_overflow,
+        np.repeat(expected_prefix[1:2], 2, axis=0),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
 
 @pytest.mark.skipif(
     not run_test_module_changed("sktime.detection"),
@@ -123,6 +135,17 @@ def test_multivariate_gaussian_cost_singular_segments_raise():
     cuts_1d_b = np.tile([2, 12], (5, 1))
     with pytest.raises(RuntimeError, match="not positive definite"):
         cost.evaluate(X_1d_cancel, cuts_1d_b)
+
+    # 2D rank-1 segment after outliers where covariance diagonals look healthy.
+    X_2d_cancel = np.vstack(
+        (
+            [[1e5, 0.0], [0.0, 1e5]],
+            np.tile([[0.0, 0.0], [1.0, 1.0]], (10, 1)),
+        )
+    )
+    cuts_2d_cancel = np.tile([2, 22], (5, 1))
+    with pytest.raises(RuntimeError, match="not positive definite"):
+        cost.evaluate(X_2d_cancel, cuts_2d_cancel)
 
 
 @pytest.mark.skipif(
@@ -173,6 +196,16 @@ def test_multivariate_gaussian_cost_integer_fixed_params():
     assert cost_cols.evaluate(X_cols, [[0, 2]])[0, 0] == pytest.approx(expected_cols)
     assert cost_cols.evaluate(X_cols, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
         expected_cols
+    )
+
+    # Row-shaped (1, p) integer mean works on both direct and batch routes.
+    X_row = np.ones((10, 2), dtype=np.int64)
+    mean_row = np.array([[0, 0]], dtype=np.int64)
+    cost_row = MultivariateGaussianCost(param=(mean_row, np.eye(2)))
+    expected_row = 2.0 * (2.0 * np.log(2.0 * np.pi) + 2.0)
+    assert cost_row.evaluate(X_row, [[0, 2]])[0, 0] == pytest.approx(expected_row)
+    assert cost_row.evaluate(X_row, [[0, 2], [0, 10]])[0, 0] == pytest.approx(
+        expected_row
     )
 
 

@@ -74,21 +74,26 @@ def _gaussian_cost_mle_params(starts, ends, X):
         covs = (prods[e] - prods[s]) / lengths[:, None, None] - (
             seg_means[:, :, None] * seg_means[:, None, :]
         )
-        signs, logdets = np.linalg.slogdet(covs)
+        finite_covs = np.all(np.isfinite(covs), axis=(1, 2))
+        safe_covs = np.where(finite_covs[:, None, None], covs, 0.0)
+        signs, logdets = np.linalg.slogdet(safe_covs)
+        min_eigs = np.linalg.eigvalsh(safe_covs)[:, 0]
 
-        cov_diag = np.diagonal(covs, axis1=1, axis2=2)
+        cov_diag = np.diagonal(safe_covs, axis1=1, axis2=2)
         diag_scale = (diag_prods[e] + diag_prods[s]) / lengths[:, None] + seg_means**2
-        # Flag segments whose covariance diagonal sits near prefix-sum rounding noise
-        # so exact local recomputation catches cancellation on singular intervals.
+        # Flag segments whose covariance diagonal or smallest eigenvalue sits near
+        # prefix-sum rounding noise so exact local recomputation catches cancellation.
         cancel_bound = 32.0 * eps * (e[:, None] + 1.0) * diag_scale
-        mean_var = np.maximum(np.trace(covs, axis1=1, axis2=2) / p, 0.0)
+        eig_bound = np.sum(cancel_bound, axis=1)
+        mean_var = np.maximum(np.trace(safe_covs, axis1=1, axis2=2) / p, 0.0)
         suspect = (
             (lengths <= p)
+            | ~finite_covs
             | (signs <= 0)
-            | np.any(cov_diag <= cancel_bound, axis=1)
-            | (logdets < p * np.log(np.maximum(mean_var, 1e-300)) - 22.0)
             | ~np.isfinite(logdets)
-            | ~np.all(np.isfinite(covs), axis=(1, 2))
+            | np.any(cov_diag <= cancel_bound, axis=1)
+            | (min_eigs <= eig_bound)
+            | (logdets < p * np.log(np.maximum(mean_var, 1e-300)) - 22.0)
         )
         for idx in np.flatnonzero(suspect):
             start_i, end_i = int(s[idx]), int(e[idx])
@@ -124,7 +129,7 @@ def _center_rows(X_rows, mean):
             x_min = X_rows.min(axis=0).astype(object)
             x_max = X_rows.max(axis=0).astype(object)
             if mean_arr.ndim <= 1 or mean_arr.shape[0] == 1:
-                m_vec = np.broadcast_to(mean_arr, (X_rows.shape[1],))
+                m_vec = np.broadcast_to(mean_arr, (1, X_rows.shape[1]))[0]
                 m_min = m_max = m_vec.astype(object)
             else:
                 m_b = np.broadcast_to(mean_arr, X_rows.shape)
@@ -175,7 +180,9 @@ def _gaussian_cost_fixed_params(starts, ends, X, mean, log_det_cov, inv_cov):
     eps = np.finfo(np.float64).eps
     # Fall back to interval-local summation when prefix subtraction loses precision.
     round_bound = (ends + 1.0) * eps * cum_quad[ends]
-    suspect = round_bound > 1e-9 * np.maximum(quad_sums, 0.0)
+    suspect = (round_bound > 1e-9 * np.maximum(quad_sums, 0.0)) | ~np.isfinite(
+        quad_sums
+    )
     for idx in np.flatnonzero(suspect):
         quad_sums[idx] = float(np.sum(sample_quad[int(starts[idx]) : int(ends[idx])]))
     costs = n * (p * np.log(2.0 * np.pi) + log_det_cov) + quad_sums
