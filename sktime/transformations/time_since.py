@@ -30,7 +30,8 @@ class TimeSince(BaseTransformer):
 
     Parameters
     ----------
-    start : a list of start times, optional, default=None (use earliest time in index)
+    start : a start time or list of start times, optional, default=None
+        If None, uses the earliest time in the index.
         a "start time" can be one of the following types:
 
         * int: Start time to compute the time elapsed, use when index is integer.
