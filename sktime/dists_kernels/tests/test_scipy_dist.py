@@ -76,7 +76,6 @@ METRIC_VALUES = [
     "rogerstanimoto",
     "russellrao",
     "seuclidean",
-    "sokalmichener",
     "sokalsneath",
     "sqeuclidean",
     "yule",
@@ -85,11 +84,15 @@ P_VALUES = [1, 2, 5, 10]
 COLALIGN_VALUES = ["intersect", "force-align", "none"]
 
 
+# kulsinski distance is no longer present after scipy 1.11
+# kulczynski1 and sokalmichener were removed in scipy 1.17
+# (sokalmichener is identical to rogerstanimoto, which stays in METRIC_VALUES)
 if _check_soft_dependencies("scipy<1.11.0", severity="none"):
     METRIC_VALUES.append("kulsinski")
 elif _check_soft_dependencies("scipy<1.17.0", severity="none"):
     METRIC_VALUES.append("kulczynski1")
-# kulsinski distance is no longer present after scipy 1.17
+if _check_soft_dependencies("scipy<1.17.0", severity="none"):
+    METRIC_VALUES.append("sokalmichener")
 
 
 @pytest.mark.skipif(
@@ -133,3 +136,30 @@ def _run_scipy_dist_test(x, y):
                     f"Error occurred testing on following parameters"
                     f"metric={metric}, p={p}, colalign={colalign}"
                 )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ScipyDist),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_scipy_dist_var_weights(X1, X2, X1_df, X2_df):
+    """Test that var_weights scales columns, for array and frame input."""
+    for x, y in [(X1, X2), (X1_df, X2_df)]:
+        x_arr = x.to_numpy() if hasattr(x, "to_numpy") else np.asarray(x)
+        y_arr = y.to_numpy() if hasattr(y, "to_numpy") else np.asarray(y)
+        n_features = x_arr.shape[1]
+        var_weights = np.arange(1, n_features + 1, dtype="float")
+
+        # weighted transform should equal unweighted transform of scaled arrays
+        result = ScipyDist(var_weights=var_weights).transform(x, y)
+        expected = ScipyDist().transform(x_arr * var_weights, y_arr * var_weights)
+        assert np.allclose(result, expected)
+
+        # self-transform should give a symmetric matrix with zero diagonal
+        result_self = ScipyDist(var_weights=var_weights).transform(x)
+        assert np.allclose(result_self, result_self.T)
+        assert np.allclose(np.diag(result_self), 0)
+
+        # mismatched weight length should raise
+        with pytest.raises(ValueError, match="weights vector length"):
+            ScipyDist(var_weights=np.ones(n_features + 1)).transform(x, y)
