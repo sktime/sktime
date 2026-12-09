@@ -2,7 +2,13 @@
 
 __all__ = ["Chronos3Forecaster"]
 
+import numpy as np
+import pandas as pd
+
 from sktime.forecasting.base import BaseForecaster
+from sktime.utils.singleton import _multiton
+
+_LOAD_KEYS = frozenset({"device_map", "dtype", "torch_dtype"})
 
 
 class Chronos3Forecaster(BaseForecaster):
@@ -10,15 +16,15 @@ class Chronos3Forecaster(BaseForecaster):
 
     Chronos-3 is a family of pretrained time series foundation models developed
     by Amazon for zero-shot forecasting, available in five sizes from
-    ``amazon/chronos-3-tiny`` to ``amazon/chronos-3-large``. It supports
-    univariate, multivariate, and covariate-informed forecasting, with a context
-    length of up to 32,768 steps and 103 quantile levels from 0.001 to 0.999.
-    The official code and announcement are given at [1]_ and [2]_.
+    ``amazon/chronos-3-tiny`` to ``amazon/chronos-3-large`` (Apache-2.0 weights).
+    It supports univariate, multivariate, and covariate-informed forecasting,
+    with a context length of up to 32,768 steps and 103 quantile levels from
+    0.001 to 0.999. The official code and announcement are given at [1]_ and [2]_.
 
-    This estimator is an early skeleton. Model loading, ``fit``, ``predict`` and
-    ``predict_proba`` are not implemented yet, and calling them raises
-    ``NotImplementedError``. Text steering and aggregate (sum, max, min)
-    forecasts of Chronos-3 are not planned for the first version.
+    Point forecasts returned by ``predict`` are the median (0.5 quantile) of
+    Chronos-3's native quantile grid. Exogenous covariates, ``predict_proba``,
+    and ``update`` are not yet wired up; text steering and aggregate (sum, max,
+    min) forecasts of Chronos-3 are out of scope for the first version.
 
     Parameters
     ----------
@@ -26,13 +32,27 @@ class Chronos3Forecaster(BaseForecaster):
         Path to the Chronos-3 HuggingFace model.
 
     config : dict, optional, default=None
-        Configuration overrides. The supported keys are not yet defined.
+        Configuration overrides forwarded to ``Chronos3Pipeline.from_pretrained``
+        (loading keys) or ``Chronos3Pipeline.predict`` (inference keys) [1]_.
+        Supported loading keys:
 
-    seed : int or None, optional, default=None
-        Random seed for reproducibility.
+        - ``"device_map"`` : str, default="cpu"
+            Device for inference, e.g. ``"cpu"``, ``"cuda"``, ``"mps"``, or
+            ``"auto"``.
+        - ``"dtype"`` / ``"torch_dtype"`` : torch.dtype, optional
+            Weight dtype. When omitted, upstream uses ``float32`` on CPU and
+            the checkpoint's dtype (``float16``) on CUDA.
 
-    ignore_deps : bool, optional, default=False
-        If True, dependency checks are skipped.
+        Other keys are forwarded to ``Chronos3Pipeline.predict`` (e.g.
+        ``"batch_size"``, ``"context_length"``, ``"limit_prediction_length"``,
+        ``"symmetric_averaging"``, ``"trend_differencing"``,
+        ``"context_upsampling"``, ``"clip_nonnegative"``, ``"snap_integers"``,
+        ``"nan_context_fallback"``).
+
+    Attributes
+    ----------
+    model_pipeline : Chronos3Pipeline
+        The underlying Chronos-3 pipeline used for forecasting.
 
     References
     ----------
@@ -74,24 +94,48 @@ class Chronos3Forecaster(BaseForecaster):
     def __init__(
         self,
         model_path: str = "amazon/chronos-3-base",
-        config: dict = None,
-        seed: int | None = None,
-        ignore_deps: bool = False,
+        config: dict | None = None,
     ):
         self.model_path = model_path
-        self.seed = seed
         self.config = config
-        self.ignore_deps = ignore_deps
+        self.model_pipeline = None
 
         super().__init__()
 
-    def __dynamic_tags__(self):
-        """Dynamic tag setter logic for setting tag values conditional on parameters.
+    def __getstate__(self):
+        """Return state for pickling, excluding the unpickleable model pipeline."""
+        state = self.__dict__.copy()
+        state["model_pipeline"] = None
+        return state
 
-        This method should be used for setting dynamic tags only.
-        """
-        if self.ignore_deps:
-            self.set_tags(python_dependencies=[])
+    def _get_pipeline_kwargs(self):
+        cfg = self.config or {}
+        kwargs = {"pretrained_model_name_or_path": self.model_path}
+        device_map = cfg.get("device_map", "cpu")
+        if device_map == "auto":
+            import torch
+
+            device_map = "cuda" if torch.cuda.is_available() else "cpu"
+        kwargs["device_map"] = device_map
+        for key in ("dtype", "torch_dtype"):
+            if key in cfg and cfg[key] is not None:
+                kwargs[key] = cfg[key]
+        return kwargs
+
+    def _get_predict_kwargs(self):
+        if not self.config:
+            return {}
+        return {k: v for k, v in self.config.items() if k not in _LOAD_KEYS}
+
+    def _load_pipeline(self):
+        load_kwargs = self._get_pipeline_kwargs()
+        key = str(sorted(load_kwargs.items()))
+        return _CachedChronos3(key=key, load_kwargs=load_kwargs).load_from_checkpoint()
+
+    def _ensure_model_pipeline_loaded(self):
+        """Reload model pipeline lazily after unpickling."""
+        if self.model_pipeline is None and getattr(self, "_is_fitted", False):
+            self.model_pipeline = self._load_pipeline()
 
     def _fit(self, y, X=None, fh=None):
         """Fit the forecaster to training data.
@@ -109,8 +153,49 @@ class Chronos3Forecaster(BaseForecaster):
         -------
         self
         """
-        # TODO: load the pipeline via a cached ``Chronos3Pipeline``
-        raise NotImplementedError("Chronos3Forecaster._fit is not implemented yet.")
+        self.model_pipeline = self._load_pipeline()
+        self._cur_y = y
+        self._cur_X = X
+        self._y_index_names = y.index.names
+        return self
+
+    def _run_forecast(self, fh, X=None):
+        """Run Chronos-3 inference once and slice to the requested horizon.
+
+        Parameters
+        ----------
+        fh : ForecastingHorizon
+            Forecasting horizon.
+        X : pd.DataFrame, optional
+            Future exogenous covariates.
+
+        Returns
+        -------
+        pred_tensor : torch.Tensor of shape (n_variates, n_quantiles, len(fh))
+            Quantile forecasts at the requested ``fh`` steps.
+        quantiles : list of float
+            Native quantile levels of the model.
+        pred_index : pd.Index
+            Absolute time index corresponding to ``fh``.
+        """
+        self._ensure_model_pipeline_loaded()
+
+        fh_rel = fh.to_relative(self.cutoff)
+        step_indices = fh_rel.to_numpy() - 1
+        prediction_length = int(fh_rel.to_numpy().max())
+
+        input_dict = {"target": self._cur_y.to_numpy(dtype=np.float32).T}
+
+        pred_tensor = self.model_pipeline.predict(
+            [input_dict],
+            prediction_length=prediction_length,
+            **self._get_predict_kwargs(),
+        )[0]
+
+        pred_index = fh.to_absolute_index(self.cutoff)
+        pred_index.names = self._y_index_names
+
+        return pred_tensor[:, :, step_indices], self.model_pipeline.quantiles, pred_index
 
     def _predict(self, fh, X=None):
         """Forecast time series at future horizon.
@@ -125,10 +210,18 @@ class Chronos3Forecaster(BaseForecaster):
         Returns
         -------
         y_pred : pd.DataFrame
-            Point forecasts.
+            Point forecasts (median of the native quantile grid).
         """
-        # TODO: median of the quantile forecast as the point forecast
-        raise NotImplementedError("Chronos3Forecaster._predict is not implemented yet.")
+        pred_tensor, quantiles, pred_index = self._run_forecast(fh, X)
+
+        median_idx = quantiles.index(0.5)
+        point_forecast = pred_tensor[:, median_idx, :].numpy().T
+
+        return pd.DataFrame(
+            point_forecast,
+            index=pred_index,
+            columns=self._get_varnames(),
+        )
 
     def _predict_proba(self, fh, X=None, marginal=True):
         """Compute/return fully probabilistic forecasts.
@@ -157,5 +250,34 @@ class Chronos3Forecaster(BaseForecaster):
         """Return testing parameter settings for the estimator."""
         return [
             {"model_path": "amazon/chronos-3-tiny"},
-            {"model_path": "amazon/chronos-3-tiny", "seed": 42},
+            {
+                "model_path": "amazon/chronos-3-tiny",
+                "config": {
+                    "context_length": 64,
+                    "symmetric_averaging": False,
+                    "context_upsampling": False,
+                },
+            },
         ]
+
+
+@_multiton
+class _CachedChronos3:
+    """Cached Chronos-3 pipeline to share one immutable instance in memory."""
+
+    def __init__(self, key, load_kwargs):
+        self.key = key
+        self.load_kwargs = load_kwargs
+        self.model_pipeline = None
+
+    def load_from_checkpoint(self):
+        """Load Chronos-3 pipeline from pretrained checkpoint."""
+        if self.model_pipeline is not None:
+            return self.model_pipeline
+
+        from chronos import Chronos3Pipeline
+
+        pipeline = Chronos3Pipeline.from_pretrained(**self.load_kwargs)
+        pipeline.model.eval()
+        self.model_pipeline = pipeline
+        return self.model_pipeline
