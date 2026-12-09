@@ -415,6 +415,14 @@ class GreedyGaussianSegmentation(BaseDetector):
        "Greedy Gaussian segmentation of multivariate time series.",
        Adv Data Anal Classif 13, 727-751 (2019).
        https://doi.org/10.1007/s11634-018-0335-0
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.detection.ggs import GreedyGaussianSegmentation
+    >>> y = pd.DataFrame({"a": [0.0, 0.1, 0.0, 5.0, 5.1, 5.0]})
+    >>> det = GreedyGaussianSegmentation(k_max=1, random_state=42)
+    >>> y_hat = det.fit_predict(y)
     """
 
     _tags = {
@@ -437,7 +445,6 @@ class GreedyGaussianSegmentation(BaseDetector):
             "test_transform_output_type",
             "test_inheritance",
             "test_create_test_instance",
-            "test_class_has_doctest_example",
         ],
     }
 
