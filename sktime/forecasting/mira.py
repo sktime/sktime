@@ -55,7 +55,7 @@ class MIRAForecaster(BaseForecaster):
     >>> y_train, _ = temporal_train_test_split(y)
     >>> f = MIRAForecaster()  # doctest: +SKIP
     >>> f.fit(y_train)  # doctest: +SKIP
-    >>> y_pred = f.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = f.predict(fh=3)  # doctest: +SKIP
     """
 
     _tags = {
@@ -80,8 +80,9 @@ class MIRAForecaster(BaseForecaster):
         "python_dependencies": [
             "torch",
             "torchdiffeq",
-            "transformers==4.40.1",
-            "accelerate==0.28.0",
+            # MIRA uses Cache.get_max_length, removed in transformers 4.49.
+            "transformers>=4.40.1,<4.49",
+            "accelerate>=0.28.0",
         ],
         "X_inner_mtype": "pd.DataFrame",
         "y_inner_mtype": "pd.DataFrame",
@@ -94,6 +95,7 @@ class MIRAForecaster(BaseForecaster):
         "requires-fh-in-fit": False,
         "tests:vm": True,
         "tests:libs": ["sktime.libs.mira"],
+        "tests:specific": ["sktime.forecasting.tests.test_mira"],
     }
 
     def __init__(
