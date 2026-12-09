@@ -1,12 +1,12 @@
 """Wrappers to convert distance to kernel or kernel to distance."""
 
-__author__ = ["fkiraly"]
+__author__ = ["fkiraly", "shubham5080"]
 
 import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ"]
+SUPPORTED_MTYPES = ["pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class IndepDist(BasePairwiseTransformerPanel):
@@ -62,7 +62,7 @@ class IndepDist(BasePairwiseTransformerPanel):
     _tags = {
         # packaging info
         # --------------
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         # estimator type
         # --------------
         "X_inner_mtype": SUPPORTED_MTYPES,
