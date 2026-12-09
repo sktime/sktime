@@ -4454,7 +4454,7 @@
     {
       "login": "YuvrajVerma09arch",
       "name": "Yuvraj Verma",
-      "avatar_url": "https://avatars.githubusercontent.com/u/222043891?v=4",
+      "avatar_url": "https://avatars.githubusercontent.com/u/290229478",
       "profile": "https://github.com/YuvrajVerma09arch",
       "contributions": [
         "doc",
@@ -4499,6 +4499,15 @@
         "code",
         "doc"
       ]
+    },
+    {
+        "login": "ramanbansal1",
+        "name": "Raman Bansal",
+        "avatar_url": "https://avatars.githubusercontent.com/u/290229478?v=4",
+        "profile": "github.com/ramanbansal1",
+        "contributions": [
+            "code"
+        ]
     }
   ]
 }

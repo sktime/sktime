@@ -28,7 +28,8 @@ class ScipyDist(BasePairwiseTransformer):
             ``jaccard``, ``jensenshannon``,
             ``kulsinski`` (< scipy 1.11) or ``kulczynski1`` (scipy >=1.11, <1.17),
             ``mahalanobis``, ``matching``, ``minkowski``,
-            ``rogerstanimoto``, ``russellrao``, ``seuclidean``, ``sokalmichener``,
+            ``rogerstanimoto``, ``russellrao``, ``seuclidean``,
+            ``sokalmichener`` (< scipy 1.17, identical to ``rogerstanimoto``),
             ``sokalsneath``, ``sqeuclidean``, ``yule``
         if function, should have signature 1D-np.array x 1D-np.array -> float
     p:  if metric=``minkowski``, the ``p`` in ``p-norm``, otherwise irrelevant
@@ -123,7 +124,7 @@ class ScipyDist(BasePairwiseTransformer):
             X2 = X2.select_dtypes("number").to_numpy(dtype="float")
 
         if np.ndim(var_weights) == 1:
-            if len(var_weights) == len(X.columns) == len(X2.columns):
+            if len(var_weights) == X.shape[1] == X2.shape[1]:
                 X = var_weights * X
                 X2 = var_weights * X2
             else:
