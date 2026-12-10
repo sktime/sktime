@@ -305,21 +305,15 @@ class AuroraForecaster(BaseForecaster):
         if fh is None:
             fh = self.fh
 
-        from skpro.distributions.empirical import Empirical
-
         samples = self._generate_samples(fh)
-        n_vars, n_samples, _ = samples.shape
-        fh_abs = fh.to_absolute_index(self.cutoff)
-        sample_index = pd.MultiIndex.from_product(
-            [range(n_samples), fh_abs],
-            names=["sample", *fh_abs.names],
+        index = fh.to_absolute_index(self.cutoff)
+        index.names = self._context.index.names
+        return _samples_to_empirical(
+            samples,
+            index,
+            self._get_varnames(),
+            marginal,
         )
-        samples_df = pd.DataFrame(
-            samples.transpose(1, 2, 0).reshape(-1, n_vars),
-            index=sample_index,
-            columns=self._get_varnames(),
-        )
-        return Empirical(samples_df, time_indep=marginal)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
@@ -361,6 +355,23 @@ def _as_dataframe(y):
     if isinstance(y, pd.Series):
         return y.to_frame()
     return y
+
+
+def _samples_to_empirical(samples, index, varnames, marginal):
+    """Convert generated samples to an empirical predictive distribution."""
+    from skpro.distributions.empirical import Empirical
+
+    n_vars, n_samples, _ = samples.shape
+    sample_index = pd.MultiIndex.from_product(
+        [range(n_samples), index],
+        names=["sample", *index.names],
+    )
+    samples_df = pd.DataFrame(
+        samples.transpose(1, 2, 0).reshape(-1, n_vars),
+        index=sample_index,
+        columns=varnames,
+    )
+    return Empirical(samples_df, time_indep=marginal)
 
 
 def _resolve_device(device):
