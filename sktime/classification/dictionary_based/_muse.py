@@ -11,12 +11,23 @@ import math
 
 import numpy as np
 from joblib import Parallel, delayed
-from scipy.sparse import hstack
+from scipy.sparse import csr_matrix, hstack
 from sklearn.linear_model import LogisticRegression, RidgeClassifierCV
+from sklearn.multiclass import OneVsRestClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer
 from sklearn.utils import check_random_state
 
 from sktime.classification.base import BaseClassifier
 from sktime.utils.warnings import warn
+
+
+def _add_intercept_col(X):
+    """Append a constant column, so the intercept is regularised as in liblinear."""
+    ones = np.ones((X.shape[0], 1), dtype=X.dtype)
+    if isinstance(X, np.ndarray):
+        return np.hstack([X, ones])
+    return hstack([X, csr_matrix(ones)]).tocsr()
 
 
 class MUSE(BaseClassifier):
@@ -268,10 +279,20 @@ class MUSE(BaseClassifier):
         if not self.support_probabilities:
             self.clf = RidgeClassifierCV(alphas=np.logspace(-3, 3, 10))
         else:
-            self.clf = LogisticRegression(
-                max_iter=5000,
-                # class_weight="balanced",
-                random_state=self.random_state,
+            # one-vs-rest on an appended intercept column reproduces the previous
+            # liblinear fit, without the solver/dual arguments deprecated in 1.10
+            self.clf = make_pipeline(
+                FunctionTransformer(_add_intercept_col),
+                OneVsRestClassifier(
+                    LogisticRegression(
+                        max_iter=5000,
+                        solver="lbfgs",
+                        fit_intercept=False,
+                        tol=1e-6,
+                        # class_weight="balanced",
+                        random_state=self.random_state,
+                    )
+                ),
             )
 
         self.clf.fit(all_words, y)
