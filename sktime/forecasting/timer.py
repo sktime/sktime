@@ -71,7 +71,7 @@ class TimerForecaster(BaseForecaster):
     ...     model_name="thuml/timer-base-84m",
     ... )  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
     """
 
     _tags = {
@@ -95,6 +95,8 @@ class TimerForecaster(BaseForecaster):
         # CI and test tags
         # ----------------
         "tests:vm": True,
+        "tests:libs": ["sktime.libs.timer"],
+        "tests:specific": ["sktime.forecasting.tests.test_timer"],
     }
 
     def __init__(
