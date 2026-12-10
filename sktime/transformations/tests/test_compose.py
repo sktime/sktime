@@ -218,27 +218,34 @@ def test_featureunion_orders_combined_time_index():
 
 @pytest.mark.parametrize("prefix", [[], [["north"]]], ids=["panel", "hierarchical"])
 @pytest.mark.parametrize("y_times", [[1, 2], [2]])
-def test_featureunion_orders_panel_time_index_within_instances(prefix, y_times):
-    """Keep existing panel order when all instances are already chronological."""
+@pytest.mark.parametrize("repeat_names", [False, True])
+def test_featureunion_orders_panel_time_index_within_instances(
+    prefix, y_times, repeat_names
+):
+    """Sort times within each instance while retaining instance order."""
+    groups = [*prefix, ["b", "a"]]
+    names = ["point"] * (len(groups) + 1) if repeat_names else None
     X = pd.DataFrame(
         {"value": [200.0, 300.0, 20.0, 30.0]},
-        index=pd.MultiIndex.from_product([*prefix, ["b", "a"], [2, 3]]),
+        index=pd.MultiIndex.from_product([*groups, [2, 3]], names=names),
     )
     y = pd.DataFrame(
         {"value": [210.0, 21.0] if y_times == [2] else [100.0, 210.0, 10.0, 21.0]},
-        index=pd.MultiIndex.from_product([*prefix, ["b", "a"], y_times]),
+        index=pd.MultiIndex.from_product([*groups, y_times], names=names),
     )
     union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
 
     Xt = union.fit_transform(X, y)
 
+    group_order = Xt.index.droplevel(-1).unique()
+    pd.testing.assert_index_equal(group_order, X.index.droplevel(-1).unique())
     if y_times == [2]:
         pd.testing.assert_index_equal(Xt.index, X.index)
     else:
         for instance in ("a", "b"):
             instance_rows = Xt.index.get_level_values(-2) == instance
             times = Xt.index.get_level_values(-1)[instance_rows]
-            pd.testing.assert_index_equal(times, pd.Index([1, 2, 3]))
+            pd.testing.assert_index_equal(times, pd.Index([1, 2, 3], name=times.name))
     pd.testing.assert_series_equal(
         Xt.loc[X.index, "x__value"], X["value"], check_names=False
     )

@@ -53,6 +53,7 @@ from sktime.datatypes._series._check import (
     _check_pddataframe_series,
     _index_equally_spaced,
 )
+from sktime.datatypes._utilities import _is_monotonic_time_index
 from sktime.utils.validation.series import is_in_valid_index_types, is_integer_index
 
 VALID_MULTIINDEX_TYPES = (pd.RangeIndex, pd.Index)
@@ -565,22 +566,13 @@ def _check_pdmultiindex_panel(obj, return_metadata=False, var_name="obj", panel=
         )
         return _ret(False, msg, None, return_metadata)
 
-    # check if time index is monotonic increasing for each group
-    if not index.is_monotonic_increasing:
-        index_frame = index.to_frame()
-        if (
-            not index_frame.groupby(level=list(range(index.nlevels - 1)), sort=False)[
-                index_frame.columns[-1]
-            ]
-            .is_monotonic_increasing.astype(bool)
-            .all()
-        ):
-            msg = (
-                f"The (time) index of {var_name} must be sorted monotonically "
-                f"increasing. Use {var_name}.sort_index() to sort the index, or "
-                f"{var_name}.duplicated() to find duplicates."
-            )
-            return _ret(False, msg, None, return_metadata)
+    if not _is_monotonic_time_index(index):
+        msg = (
+            f"The (time) index of {var_name} must be sorted monotonically "
+            f"increasing. Use {var_name}.sort_index() to sort the index, or "
+            f"{var_name}.duplicated() to find duplicates."
+        )
+        return _ret(False, msg, None, return_metadata)
 
     metadata = dict()
 
