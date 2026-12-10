@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 from typing import Dict, Union
 
-import torch
-from safetensors.torch import load_file
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
+load_file = _safe_import("safetensors.torch.load_file")
 
 from .config import PRESETS, SaturnConfig
 from .encoder import SaturnEncoder

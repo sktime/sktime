@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
+nn = _safe_import("torch.nn")
+F = _safe_import("torch.nn.functional")
 
 from .config import CONV_KERNEL, N_SCALES, PATCH_SIZE
 

@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional
 
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
+nn = _safe_import("torch.nn")
+F = _safe_import("torch.nn.functional")
 
 from .config import DROPOUT, N_LAYERS, PATCH_SIZE, SaturnConfig
 from .tokenizer import PatchTokenizer
