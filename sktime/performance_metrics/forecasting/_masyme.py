@@ -47,13 +47,17 @@ class MeanAsymmetricError(BaseForecastingErrorMetricFunc):
     selected by ``left_error_function`` and ``right_error_function``,
     each either :math:`f(e) = e^2` (``'squared'``) or :math:`f(e) = |e|`
     (``'absolute'``). The time indices are not used.
+    If ``sample_weight`` is passed, the mean is weighted accordingly.
 
     ``multioutput`` and ``multilevel`` control averaging across variables and
     hierarchy indices, see below.
 
     ``evaluate_by_index`` returns, at a time index :math:`t_i`,
-    the asymmetric loss at that time index, :math:`L(e_i)`,
+    the jackknife pseudo-value of the mean asymmetric loss at that time index,
     for all time indices :math:`t_1, \dots, t_n` in the input.
+    Without ``sample_weight``, this equals the asymmetric loss
+    at that time index, :math:`L(e_i)`.
+    As a jackknife estimate, it requires at least two time points.
 
     Many forecasting loss functions (like those discussed in [1]_) assume that
     over- and under- predictions should receive an equal penalty. However, this
@@ -64,7 +68,8 @@ class MeanAsymmetricError(BaseForecastingErrorMetricFunc):
     Setting ``asymmetric_threshold`` to zero, ``left_error_function`` to
     ``'squared'`` and ``right_error_function`` to ``'absolute'`` results in a
     greater penalty applied to over-predictions (:math:`e_i < 0`, i.e.,
-    ``y_true - y_pred < 0``), for errors of magnitude larger than one.
+    ``y_true - y_pred < 0``), for errors of magnitude larger than one,
+    if ``left_error_penalty`` and ``right_error_penalty`` are equal.
     The opposite is true for ``left_error_function`` set to ``'absolute'``
     and ``right_error_function`` set to ``'squared'``.
 
