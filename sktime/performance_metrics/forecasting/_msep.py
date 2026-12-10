@@ -174,6 +174,15 @@ class MeanSquaredErrorPercentage(BaseForecastingErrorMetricFunc):
 
         n = raw_values_mse.shape[0]
 
+        # jackknife pseudo-values are undefined for a single time point,
+        # n * msep - (n - 1) * msep_jk reduces to the MSE% at that point
+        if n == 1:
+            pseudo_values = raw_values_mse / raw_values_p.abs()
+            if self.square_root:
+                pseudo_values = pseudo_values.pow(0.5)
+            pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
+            return self._handle_multioutput(pseudo_values, multioutput)
+
         num_mean = raw_values_mse.mean()
         denom_mean = raw_values_p.mean()
 
