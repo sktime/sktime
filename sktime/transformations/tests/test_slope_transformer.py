@@ -81,6 +81,11 @@ def test_output_with_integer_series(dtype):
     expected = [1.0, (9 + math.sqrt(277)) / 14]
     np.testing.assert_allclose(np.asarray(res).ravel(), expected)
 
+    if dtype is np.int64:
+        # values above 2**53 must not be merged by the conversion to float
+        res_offset = SlopeTransformer(num_intervals=2).fit_transform(X + 2**53)
+        np.testing.assert_allclose(np.asarray(res_offset).ravel(), expected)
+
 
 @pytest.mark.skipif(
     not run_test_for_class(SlopeTransformer),
