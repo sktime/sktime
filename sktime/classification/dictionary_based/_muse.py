@@ -273,9 +273,7 @@ class MUSE(BaseClassifier):
                 solver="liblinear",
                 dual=True,
                 # class_weight="balanced",
-                penalty="l2",
                 random_state=self.random_state,
-                n_jobs=self.n_jobs,
             )
 
         self.clf.fit(all_words, y)
