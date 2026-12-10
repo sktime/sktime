@@ -237,6 +237,10 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
             Xt_list = [trafo.fit_transform(X, y) for trafo in transformers]
 
         transformer_names = self._get_estimator_names(self.transformer_list_)
+        if self.transformer_weights is not None:
+            for i, name in enumerate(transformer_names):
+                if name in self.transformer_weights:
+                    Xt_list[i] = Xt_list[i] * self.transformer_weights[name]
 
         Xt = pd.concat(
             Xt_list, axis=1, keys=transformer_names, names=["transformer", "variable"]
