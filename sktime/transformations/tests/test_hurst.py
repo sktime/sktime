@@ -38,3 +38,35 @@ def test_hurst_rs_valid_series():
     res = HurstExponentTransformer(method="rs").fit_transform(s)
     assert res.shape == (1, 3)
     assert np.isfinite(res["hurst_exponent"].iloc[0])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(HurstExponentTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["rs", "dfa"])
+def test_hurst_retains_paired_lags_and_values(monkeypatch, method):
+    """Test that filtering non-finite lag values preserves lag-to-value pairing."""
+    tx = HurstExponentTransformer(method=method)
+    tx._effective_lags = [2, 3, 4, 5]
+
+    values_by_lag = {2: 1.0, 3: np.nan, 4: 4.0, 5: 8.0}
+    calc_attr = "_calculate_rs" if method == "rs" else "_calculate_dfa"
+    monkeypatch.setattr(tx, calc_attr, lambda ts, lag: values_by_lag[lag])
+
+    captured = {}
+
+    def fake_fit_hurst(lags, tau):
+        captured["lags"] = lags
+        captured["tau"] = tau
+        tx.confidence_interval_ = (0.0, 1.0)
+        return 0.5
+
+    monkeypatch.setattr(tx, "_fit_hurst", fake_fit_hurst)
+
+    ts = pd.Series(np.arange(10, dtype=float))
+    result = tx._hurst_exponent(ts)
+
+    assert result == 0.5
+    assert captured["lags"] == [2, 4, 5]
+    assert captured["tau"] == [1.0, 4.0, 8.0]
