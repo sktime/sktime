@@ -4527,6 +4527,16 @@
       "contributions": [
         "doc"
       ]
+    },
+    {
+      "login": "ouroboros1X",
+      "name": "Vinayak Dhemare",
+      "avatar_url": "https://avatars.githubusercontent.com/u/296901009?v=4",
+      "profile": "https://github.com/ouroboros1X",
+      "contributions": [
+        "code",
+        "bug"
+      ]
     }
   ]
 }
