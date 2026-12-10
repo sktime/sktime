@@ -27,9 +27,8 @@ def _is_monotonic_time_index(index):
     index = index.set_names([None] * index.nlevels)
     times = pd.Series(index.get_level_values(-1), index=index)
     group_levels = list(range(index.nlevels - 1))
-    return bool(
-        times.groupby(level=group_levels, sort=False).is_monotonic_increasing.all()
-    )
+    grouped_times = times.groupby(level=group_levels, sort=False, dropna=False)
+    return bool(grouped_times.is_monotonic_increasing.all())
 
 
 def get_time_index(X):

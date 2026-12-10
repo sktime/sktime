@@ -245,8 +245,10 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
         )
 
         # An outer join can append earlier time points after later ones.
-        returns_series = self.get_tag("scitype:transform-output") == "Series"
-        if returns_series and not _is_monotonic_time_index(Xt.index):
+        output_scitype = self.get_tag("scitype:transform-output")
+        if output_scitype in ("Series", "Panel") and not _is_monotonic_time_index(
+            Xt.index
+        ):
             if isinstance(Xt.index, pd.MultiIndex):
                 # Order by time without changing the first-seen instance order.
                 index = Xt.index.set_names([None] * Xt.index.nlevels)
