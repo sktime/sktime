@@ -64,7 +64,9 @@ def _gaussian_cost_mle_params(starts, ends, X):
 
     costs = np.empty((num_starts, 1), dtype=np.float64)
     const_term = p * (np.log(2.0 * np.pi) + 1.0)
-    batch_size = 4096
+    # Cap (batch_size, p, p) float64 covariance workspaces (~32 MB per array)
+    # while keeping batch_size=4096 for low-dimensional inputs (p <= 31).
+    batch_size = min(4096, max(1, 4_000_000 // (p * p)))
 
     for offset in range(0, num_starts, batch_size):
         s = starts[offset : offset + batch_size]
@@ -75,17 +77,21 @@ def _gaussian_cost_mle_params(starts, ends, X):
             seg_means[:, :, None] * seg_means[:, None, :]
         )
         finite_covs = np.all(np.isfinite(covs), axis=(1, 2))
-        safe_covs = np.where(finite_covs[:, None, None], covs, 0.0)
-        signs, logdets = np.linalg.slogdet(safe_covs)
-        min_eigs = np.linalg.eigvalsh(safe_covs)[:, 0]
+        batch_covs = (
+            covs
+            if np.all(finite_covs)
+            else np.where(finite_covs[:, None, None], covs, 0.0)
+        )
+        signs, logdets = np.linalg.slogdet(batch_covs)
+        min_eigs = np.linalg.eigvalsh(batch_covs)[:, 0]
 
-        cov_diag = np.diagonal(safe_covs, axis1=1, axis2=2)
+        cov_diag = np.diagonal(batch_covs, axis1=1, axis2=2)
         diag_scale = (diag_prods[e] + diag_prods[s]) / lengths[:, None] + seg_means**2
         # Flag segments whose covariance diagonal or smallest eigenvalue sits near
         # prefix-sum rounding noise so exact local recomputation catches cancellation.
         cancel_bound = 32.0 * eps * (e[:, None] + 1.0) * diag_scale
         eig_bound = np.sum(cancel_bound, axis=1)
-        mean_var = np.maximum(np.trace(safe_covs, axis1=1, axis2=2) / p, 0.0)
+        mean_var = np.maximum(np.trace(batch_covs, axis1=1, axis2=2) / p, 0.0)
         suspect = (
             (lengths <= p)
             | ~finite_covs

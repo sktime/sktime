@@ -221,3 +221,18 @@ def test_multivariate_gaussian_cost_mle_overflow_outlier_fallback():
     got = MultivariateGaussianCost().evaluate(X, cuts)
     expected = -2.0 * _gaussian_ll_at_mle_params(X, 1, 5)
     np.testing.assert_allclose(got, np.full((5, 1), expected), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+def test_multivariate_gaussian_cost_high_dim_batch_chunking():
+    """High-dimensional MLE batching bounds covariance memory and matches reference."""
+    rng = np.random.default_rng(77)
+    X = rng.normal(size=(201, 200))
+    cuts = np.tile([0, 201], (1024, 1))
+
+    got = MultivariateGaussianCost().evaluate(X, cuts)
+    expected = -2.0 * _gaussian_ll_at_mle_params(X, 0, 201)
+    np.testing.assert_allclose(got, np.full((1024, 1), expected), rtol=1e-9, atol=1e-9)
