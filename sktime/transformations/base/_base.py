@@ -1166,6 +1166,8 @@ class BaseTransformer(BaseEstimator):
             case = "case 3: requires vectorization"
             req_vec_because_rows = True
         metadata["_convert_case"] = case
+        # scitype of the slices that X is vectorized over, set below if case 3
+        metadata["_X_iterate_scitype"] = None
 
         # checking X vs tags
         inner_univariate = not self.get_tag("capability:multivariate")
@@ -1282,6 +1284,8 @@ class BaseTransformer(BaseEstimator):
         # elif case == "case 3: requires vectorization":
         else:  # if requires_vectorization
             iterate_X = _most_complex_scitype(X_inner_scitype, X_scitype)
+            # remember the scitype vectorized over, needed in _convert_output
+            metadata["_X_iterate_scitype"] = iterate_X
             X_schema, X_inner = prepare_VectorizedDF(
                 X=X,
                 iterate_as=iterate_X,
@@ -1460,14 +1464,18 @@ class BaseTransformer(BaseEstimator):
             )
         elif output_scitype == "Primitives":
             # vectorization causes a superfluous zero level
-            # if we have a Series input that is vectorized,
+            # if we vectorize over Series, i.e., _transform sees single Series,
             # as in that case the index should be "0-level" (no levels)
             # but this is not possible in pandas, so it will have a level
             # which always has the entry 0.
             # in this case, we need to strip this level
+            # if we vectorize over Panel (e.g., Hierarchical input, Panel inner),
+            # the last level is the instance index returned by _transform,
+            # which is not superfluous and must be kept
             Xt_has_superfluous_zero_level = (
                 X_input_scitype != "Series"
                 and case == "case 3: requires vectorization"
+                and metadata.get("_X_iterate_scitype", "Series") == "Series"
                 and isinstance(Xt, (pd.DataFrame, pd.Series))
             )
             # we ensure the output is pd_DataFrame_Table
