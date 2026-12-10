@@ -144,6 +144,10 @@ class SlopeTransformer(BaseTransformer):
         -------
         m : an int corresponding to the gradient of the best fit line.
         """
+        # statistics.mean returns a value of the input type, so the mean of numpy
+        # integers would be truncated. Use floats for the fit.
+        Y = np.asarray(Y, dtype=float)
+
         # Create a list that contains 1,2,3,4,...,len(Y) for the x coordinates.
         X = [(i + 1) for i in range(len(Y))]
 

@@ -70,6 +70,22 @@ def test_output_of_transformer():
     not run_test_for_class(SlopeTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+def test_output_with_integer_series(dtype):
+    """Test that integer series give the slopes of the same float series."""
+    # the mean of the first interval, 2.5, is not a whole number
+    X = np.array([[[1, 2, 4, 3, 6, 8, 7, 11]]], dtype=dtype)
+
+    res = SlopeTransformer(num_intervals=2).fit_transform(X)
+
+    expected = [1.0, (9 + math.sqrt(277)) / 14]
+    np.testing.assert_allclose(np.asarray(res).ravel(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("num_intervals,corr_series_length", [(2, 2), (5, 5), (8, 8)])
 def test_output_dimensions(num_intervals, corr_series_length):
     """Test output dimensions."""
