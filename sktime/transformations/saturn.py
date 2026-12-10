@@ -77,7 +77,7 @@ class SaturnTransformer(BaseTransformer):
         ],
         "tests:vm": True,
         "tests:specific": ["sktime.transformations.tests.test_saturn"],
-        "X_inner_mtype": "df-list",
+        "X_inner_mtype": "pd-multiindex",
         "scitype:transform-input": "Series",
         "scitype:transform-output": "Primitives",
         "capability:multivariate": True,
@@ -119,15 +119,19 @@ class SaturnTransformer(BaseTransformer):
         from sktime.libs.saturn import embed
 
         model = _load_model(self.model_name, self.device)
+        instances, frames = [], []
+        for instance, frame in X.groupby(level=0, sort=False):
+            instances.append(instance)
+            frames.append(frame)
         result = []
-        for start in range(0, len(X), self.batch_size):
-            batch = X[start : start + self.batch_size]
+        for start in range(0, len(frames), self.batch_size):
+            batch = frames[start : start + self.batch_size]
             windows = np.stack(
                 [_window(frame, self.length_handling) for frame in batch]
             )
             z = embed(model, windows, pool=self.pool, batch_size=self.batch_size)
             result.append(z.reshape(len(batch), -1).numpy())
-        return pd.DataFrame(np.concatenate(result))
+        return pd.DataFrame(np.concatenate(result), index=instances)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):

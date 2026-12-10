@@ -68,6 +68,25 @@ def test_license_required_before_load():
         SaturnTransformer(model_name="nonexistent").fit_transform(np.ones((1, 1, 8)))
 
 
+def test_instance_ids_preserved():
+    """Rows keep instance labels in input order, so FeatureUnion stays aligned."""
+    from sktime.transformations.summarize import SummaryTransformer
+
+    rng = np.random.default_rng(0)
+    X = pd.concat(
+        {k: pd.DataFrame(rng.normal(size=(50, 2))) for k in ["b", "a"]},
+    )
+    encoder = SaturnTransformer("saturn-1m", license_accepted=True)
+    assert list(encoder.fit_transform(X).index) == ["b", "a"]
+
+    union = (encoder + SummaryTransformer()).fit_transform(X)
+    assert list(union.index) == ["b", "a"]
+    assert not union.isna().any().any()
+
+    unlabelled = encoder.fit_transform(rng.normal(size=(3, 2, 50)))
+    assert list(unlabelled.index) == [0, 1, 2]
+
+
 def test_classifier_pipeline_on_unequal_series():
     """Encode a ragged panel in batches before fitting a classifier."""
     from sklearn.linear_model import LogisticRegression
