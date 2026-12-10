@@ -20,6 +20,7 @@ from sktime.transformations.compose import (
     IxToX,
     OptionalPassthrough,
     TransformerPipeline,
+    YtoX,
 )
 from sktime.transformations.exponent import ExponentTransformer
 from sktime.transformations.impute import Imputer
@@ -197,6 +198,53 @@ def test_featureunion_transform_cols():
     )
 
     assert deep_equals(Xt.columns, expected_cols), msg
+
+
+def test_featureunion_orders_combined_time_index():
+    """Join differing time indices in chronological order."""
+    X = pd.DataFrame({"value": [20.0, 30.0]}, index=[2, 3])
+    y = pd.DataFrame({"value": [10.0, 21.0]}, index=[1, 2])
+    union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
+
+    expected = pd.DataFrame(
+        {
+            "x__value": [float("nan"), 20.0, 30.0],
+            "y__value": [10.0, 21.0, float("nan")],
+        },
+        index=[1, 2, 3],
+    )
+    pd.testing.assert_frame_equal(union.fit_transform(X, y), expected)
+
+
+@pytest.mark.parametrize("prefix", [[], [["north"]]], ids=["panel", "hierarchical"])
+@pytest.mark.parametrize("y_times", [[1, 2], [2]])
+def test_featureunion_orders_panel_time_index_within_instances(prefix, y_times):
+    """Keep existing panel order when all instances are already chronological."""
+    X = pd.DataFrame(
+        {"value": [200.0, 300.0, 20.0, 30.0]},
+        index=pd.MultiIndex.from_product([*prefix, ["b", "a"], [2, 3]]),
+    )
+    y = pd.DataFrame(
+        {"value": [210.0, 21.0] if y_times == [2] else [100.0, 210.0, 10.0, 21.0]},
+        index=pd.MultiIndex.from_product([*prefix, ["b", "a"], y_times]),
+    )
+    union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
+
+    Xt = union.fit_transform(X, y)
+
+    if y_times == [2]:
+        pd.testing.assert_index_equal(Xt.index, X.index)
+    else:
+        for instance in ("a", "b"):
+            instance_rows = Xt.index.get_level_values(-2) == instance
+            times = Xt.index.get_level_values(-1)[instance_rows]
+            pd.testing.assert_index_equal(times, pd.Index([1, 2, 3]))
+    pd.testing.assert_series_equal(
+        Xt.loc[X.index, "x__value"], X["value"], check_names=False
+    )
+    pd.testing.assert_series_equal(
+        Xt.loc[y.index, "y__value"], y["value"], check_names=False
+    )
 
 
 @pytest.mark.skipif(
