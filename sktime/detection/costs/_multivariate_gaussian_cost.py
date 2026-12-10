@@ -144,6 +144,32 @@ def _center_rows(X_rows, mean):
             if np.all((x_min - m_max >= i64.min) & (x_max - m_min <= i64.max)):
                 diff = X_rows.astype(np.int64) - mean_arr.astype(np.int64)
                 return diff.astype(np.float64)
+        out = np.asarray(X_rows, dtype=np.float64) - np.asarray(
+            mean_arr, dtype=np.float64
+        )
+        x_fits = (
+            X_rows <= np.uint64(i64.max)
+            if np.issubdtype(X_rows.dtype, np.unsignedinteger)
+            else (X_rows >= i64.min) & (X_rows <= i64.max)
+        )
+        m_fits = (
+            mean_arr <= np.uint64(i64.max)
+            if np.issubdtype(mean_arr.dtype, np.unsignedinteger)
+            else (mean_arr >= i64.min) & (mean_arr <= i64.max)
+        )
+        x_i64 = np.where(x_fits, X_rows, 0).astype(np.int64)
+        m_i64 = np.where(m_fits, mean_arr, 0).astype(np.int64)
+        safe_pos_m = np.where(m_i64 >= 0, m_i64, 0)
+        safe_neg_m = np.where(m_i64 < 0, m_i64, 0)
+        in_range = np.where(
+            m_i64 >= 0,
+            x_i64 >= i64.min + safe_pos_m,
+            x_i64 <= i64.max + safe_neg_m,
+        )
+        diff_fits = np.broadcast_to(x_fits & m_fits & in_range, out.shape)
+        exact = np.zeros(out.shape, dtype=np.int64)
+        np.subtract(x_i64, m_i64, where=diff_fits, out=exact)
+        return np.where(diff_fits, exact.astype(np.float64), out)
     return np.asarray(X_rows, dtype=np.float64) - np.asarray(mean_arr, dtype=np.float64)
 
 

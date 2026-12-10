@@ -208,6 +208,19 @@ def test_multivariate_gaussian_cost_integer_fixed_params():
         expected_row
     )
 
+    # An excluded extreme integer row must not degrade precision on selected rows.
+    X_excl = np.array([-(2**63)] + [2**53 + 1] * 10, dtype=np.int64)[:, None]
+    mean_excl = np.array([2**53], dtype=np.int64)
+    cost_excl = MultivariateGaussianCost(param=(mean_excl, np.eye(1)))
+    expected_excl = 10.0 * (np.log(2.0 * np.pi) + 1.0)
+    assert cost_excl.evaluate(X_excl, [[1, 11]])[0, 0] == pytest.approx(expected_excl)
+    np.testing.assert_allclose(
+        cost_excl.evaluate(X_excl, [[1, 11], [1, 11]]),
+        np.full((2, 1), expected_excl),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
 
 @pytest.mark.skipif(
     not run_test_module_changed("sktime.detection"),
