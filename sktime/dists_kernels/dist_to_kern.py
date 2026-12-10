@@ -42,6 +42,17 @@ class KernelFromDist(BasePairwiseTransformerPanel):
     dist_diag : pairwise transformer of BasePairwiseTransformer scitype, or
         series-to-panel transformer of Basetransformer scitype, or
         callable np.ndarray (n_samples, nd) -> (n_samples, )
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_unit_test
+    >>> from sktime.dists_kernels.dist_to_kern import KernelFromDist
+    >>> from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
+    >>> X, _ = load_unit_test(split="train")
+    >>> kern = KernelFromDist(dist=ConstantPwTrafoPanel(constant=1))
+    >>> kmat = kern.transform(X[:3])
+    >>> kmat.shape
+    (3, 3)
     """
 
     _tags = {
@@ -54,7 +65,6 @@ class KernelFromDist(BasePairwiseTransformerPanel):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(self, dist, dist_diag=None):
@@ -179,6 +189,17 @@ class DistFromKernel(BasePairwiseTransformerPanel):
     ----------
     kernel : pairwise transformer of BasePairwiseTransformer scitype, or
         callable np.ndarray (n_samples, nd) x (n_samples, nd) -> (n_samples x n_samples)
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_unit_test
+    >>> from sktime.dists_kernels.dist_to_kern import DistFromKernel
+    >>> from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
+    >>> X, _ = load_unit_test(split="train")
+    >>> dist = DistFromKernel(kernel=ConstantPwTrafoPanel(constant=1))
+    >>> dmat = dist.transform(X[:3])
+    >>> dmat.shape
+    (3, 3)
     """
 
     _tags = {
@@ -191,7 +212,6 @@ class DistFromKernel(BasePairwiseTransformerPanel):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(self, kernel):
