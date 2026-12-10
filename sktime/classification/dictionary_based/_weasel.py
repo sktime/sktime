@@ -264,8 +264,6 @@ class WEASEL(BaseClassifier):
         else:
             self.clf = LogisticRegression(
                 max_iter=5000,
-                solver="liblinear",
-                dual=True,
                 # class_weight="balanced",
                 random_state=self.random_state,
             )
