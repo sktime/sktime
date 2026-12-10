@@ -146,12 +146,15 @@ def plot_series(
         colors = sns.color_palette("colorblind", n_colors=n_series)
 
     # plot series
+    series_artist = None
     for y, color, label, marker in zip(l_series, colors, labels, markers):
         # scatter if little data is available or index is not complete
         if len(y) <= 3:  # or not np.array_equal(np.arange(x[0], x[-1] + 1), x):
-            ax.scatter(y.index, y.values, marker=marker, label=label, color=color, s=4)
+            series_artist = ax.scatter(
+                y.index, y.values, marker=marker, label=label, color=color, s=4
+            )
         else:
-            ax.plot(
+            (series_artist,) = ax.plot(
                 y.index, y.values, marker=marker, label=label, color=color, markersize=4
             )
 
@@ -173,14 +176,14 @@ def plot_series(
             pred_interval.index = pred_interval.index.to_timestamp()
         check_interval_df(pred_interval, l_series[-1].index)
 
-        ax = plot_interval(ax, pred_interval)
+        ax = plot_interval(ax, pred_interval, series_artist=series_artist)
     if _ax_kwarg_is_none:
         return fig, ax
     else:
         return ax
 
 
-def plot_interval(ax, interval_df):
+def plot_interval(ax, interval_df, *, series_artist=None):
     """Plot prediction intervals on an existing matplotlib axes.
 
     This function overlays prediction intervals on an existing plot to visualize
@@ -192,6 +195,9 @@ def plot_interval(ax, interval_df):
         The axes to add the prediction intervals to.
     interval_df : pd.DataFrame
         A multi-index DataFrame containing prediction intervals.
+    series_artist : matplotlib Line2D or PathCollection, optional
+        Forecast line or scatter used to color a single interval. Defaults to the
+        last line on the axes, or the last scatter when the axes contain no lines.
 
     Returns
     -------
@@ -244,14 +250,22 @@ def plot_interval(ax, interval_df):
     n = len(interval_df.columns.levels[1])
     colors = sns.color_palette("colorblind", n_colors=n)
     if n == 1:
-        # Match the most recently plotted series, including short scatter series.
-        for artist in reversed(ax.get_children()):
-            if isinstance(artist, Line2D):
-                colors[0] = artist.get_color()
-                break
-            if isinstance(artist, PathCollection) and len(artist.get_facecolors()):
-                colors[0] = artist.get_facecolors()[0]
-                break
+        if series_artist is None:
+            artists = ax.get_lines() or [
+                artist
+                for artist in ax.collections
+                if isinstance(artist, PathCollection)
+            ]
+            if artists:
+                series_artist = artists[-1]
+        if isinstance(series_artist, Line2D):
+            colors[0] = series_artist.get_color()
+        elif isinstance(series_artist, PathCollection):
+            scatter_colors = series_artist.get_facecolors()
+            if not len(scatter_colors):
+                scatter_colors = series_artist.get_edgecolors()
+            if len(scatter_colors):
+                colors[0] = scatter_colors[0]
 
     for i, cov in enumerate(interval_df.columns.levels[1]):
         ax.fill_between(

@@ -246,10 +246,12 @@ def test_plot_series_uniform_treatment_of_int64_range_index_types():
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize("with_history", [False, True])
-def test_plot_series_interval(with_history):
+@pytest.mark.parametrize("fillstyle", ["full", "none"])
+def test_plot_series_interval(with_history, fillstyle):
     """The interval for a short forecast uses the forecast scatter color."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import to_rgb
+    from matplotlib.markers import MarkerStyle
 
     from sktime.forecasting.base import ForecastingHorizon
     from sktime.forecasting.naive import NaiveForecaster
@@ -261,11 +263,15 @@ def test_plot_series_interval(with_history):
     pred = model.predict(fh)
     interval = model.predict_interval(fh)
     series = (y[:-3], y[-3:], pred) if with_history else (pred,)
-    fig, ax = plot_series(*series, pred_interval=interval)
+    colors = ["black", "gray", "purple"] if with_history else ["purple"]
+    markers = ["o"] * (len(series) - 1) + [MarkerStyle("o", fillstyle=fillstyle)]
+    fig, ax = plot_series(
+        *series, colors=colors, markers=markers, pred_interval=interval
+    )
     try:
         fig.canvas.draw()
-        scatter, band = ax.collections[-2:]
-        assert to_rgb(band.get_facecolor()[0]) == to_rgb(scatter.get_facecolor()[0])
+        band = ax.collections[-1]
+        assert to_rgb(band.get_facecolor()[0]) == to_rgb("purple")
     finally:
         plt.close(fig)
 
