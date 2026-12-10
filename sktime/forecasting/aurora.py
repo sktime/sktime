@@ -120,7 +120,6 @@ class AuroraForecaster(BaseForecaster):
             "torchvision",
             "huggingface-hub",
             "safetensors",
-            "skpro",
         ],
         "X_inner_mtype": "pd.DataFrame",
         "y_inner_mtype": "pd.DataFrame",
