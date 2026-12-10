@@ -349,6 +349,17 @@ def test_pinball_loss_rejects_zero_sum_multioutput_weights():
         PinballLoss(multioutput=[0, 0]).evaluate(y_true, y_pred)
 
 
+def test_pinball_loss_scales_large_multioutput_weights_without_overflow():
+    """Large multioutput weights with overflowing sum still normalize."""
+    y_true = pd.DataFrame({"a": [2.0], "b": [6.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    loss = PinballLoss(multioutput=[1e308, 1e308])
+    np.testing.assert_allclose(loss.evaluate(y_true, y_pred), 2.0)
+    np.testing.assert_allclose(loss.evaluate_by_index(y_true, y_pred), [2.0])
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
