@@ -56,3 +56,27 @@ def test_resizing():
     #       that we set above
     ts_lens_after_resize = [len(Xt.iloc[0].iloc[i]) for i in range(len(Xt.iloc[0]))]
     assert all([length == target_len for length in ts_lens_after_resize])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TSInterpolator),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_resizing_shortest_column_first():
+    """Longer nested columns must be preserved when the first column is shorter."""
+    # shortest column first: conversion must keep all observations of ``b``
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([1.0, 2.0]), pd.Series([3.0, 4.0])],
+            "b": [
+                pd.Series([10.0, 20.0, 30.0, 40.0]),
+                pd.Series([50.0, 60.0, 70.0, 80.0]),
+            ],
+        }
+    )
+    Xt = TSInterpolator(length=4).fit_transform(X)
+    # longer column should resample from the full [10,20,30,40], not truncated [10,20]
+    b0 = list(Xt.iloc[0, 1])
+    assert len(b0) == 4
+    assert b0[0] == pytest.approx(10.0)
+    assert b0[-1] == pytest.approx(40.0)
