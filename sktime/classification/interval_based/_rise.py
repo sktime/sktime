@@ -327,7 +327,7 @@ class RandomIntervalSpectralEnsemble(BaseClassifier):
             The predicted classes.
         """
         proba = self._predict_proba(X)
-        return np.asarray([self.classes_[np.argmax(prob)] for prob in proba])
+        return self.classes_[np.argmax(proba, axis=1)]
 
     def _predict_proba(self, X) -> np.ndarray:
         """Find probability estimates for each class for all cases in X.
