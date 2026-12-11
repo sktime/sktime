@@ -179,16 +179,37 @@ class HurstExponentTransformer(BaseTransformer):
         return self._fit_hurst(self._effective_lags[: len(tau)], tau)
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
-        """Calculate rescaled range for a given lag."""
-        rolling_mean = ts.rolling(window=lag).mean()
-        dev_from_mean = ts - rolling_mean
-        range_ts = (
-            dev_from_mean.rolling(window=lag).max()
-            - dev_from_mean.rolling(window=lag).min()
-        )
-        std_ts = ts.rolling(window=lag).std()
-        rs = range_ts / std_ts
-        return np.nanmean(rs)
+        """Calculate rescaled range for a given lag (classical R/S).
+
+        For each non-overlapping window of length ``lag``:
+        - centre observations by the window mean,
+        - form the cumulative sum of deviations,
+        - take the range of the cumulative path (including the origin),
+        - divide by the sample standard deviation of the window.
+
+        Returns the mean R/S over all complete windows, or NaN if none
+        are valid.
+        """
+        values = ts.to_numpy(dtype=float)
+        n = len(values)
+        n_windows = n // lag
+        if n_windows == 0:
+            return np.nan
+        rs_values = []
+        for i in range(n_windows):
+            window = values[i * lag : (i + 1) * lag]
+            mean = window.mean()
+            centered = window - mean
+            cumulative = np.cumsum(centered)
+            # include origin so the path starts at 0 (classical definition)
+            path = np.concatenate(([0.0], cumulative))
+            R = np.ptp(path)
+            S = window.std(ddof=1)
+            if S > 0:
+                rs_values.append(R / S)
+        if not rs_values:
+            return np.nan
+        return float(np.mean(rs_values))
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
