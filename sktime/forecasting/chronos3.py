@@ -24,8 +24,15 @@ class Chronos3Forecaster(BaseForecaster):
     Point forecasts returned by ``predict`` are the median (0.5 quantile) of
     Chronos-3's native quantile grid. Exogenous covariates ``X`` passed in
     ``fit`` are treated as known-future covariates if also present in the
-    predict-time ``X``, and as past-only covariates otherwise. ``predict_proba``
-    and ``update`` are not yet wired up; text steering and aggregate (sum, max,
+    predict-time ``X``, and as past-only covariates otherwise.
+
+    Probabilistic forecasts via ``predict_quantiles``, ``predict_interval``,
+    and ``predict_proba`` (returning an ``skpro`` ``HistogramQPD`` with
+    ``tails="mass"``) are built from the native quantile grid
+    ``model_pipeline.quantiles``. Like ``Chronos3Pipeline.predict_quantiles``,
+    levels between adjacent native quantiles are linearly interpolated and
+    levels outside the native grid are clamped to the nearest native quantile.
+    ``update`` is not yet wired up; text steering and aggregate (sum, max,
     min) forecasts of Chronos-3 are out of scope for the first version.
 
     Parameters
@@ -174,10 +181,11 @@ class Chronos3Forecaster(BaseForecaster):
 
         Returns
         -------
-        pred_tensor : torch.Tensor of shape (n_variates, n_quantiles, len(fh))
-            Quantile forecasts at the requested ``fh`` steps.
+        values : np.ndarray of shape (n_variates, n_quantiles, len(fh))
+            Monotonically sorted quantile forecasts at the requested ``fh``
+            steps.
         quantiles : list of float
-            Native quantile levels of the model.
+            Sorted native quantile levels of the model.
         pred_index : pd.Index
             Absolute time index corresponding to ``fh``.
         """
@@ -237,7 +245,14 @@ class Chronos3Forecaster(BaseForecaster):
             **self._get_predict_kwargs(),
         )[0]
 
-        return pred_tensor[:, :, step_indices], self.model_pipeline.quantiles, pred_index
+        quantiles = self.model_pipeline.quantiles
+        order = np.argsort(quantiles, kind="stable")
+        quantiles = [quantiles[i] for i in order]
+        # (n_variates, n_quantiles, len(fh)), sorted along quantile axis
+        values = pred_tensor[:, :, step_indices].detach().float().cpu().numpy()
+        values = np.sort(values[:, order, :], axis=1)
+
+        return values, quantiles, pred_index
 
     def _predict(self, fh, X=None):
         """Forecast time series at future horizon.
@@ -254,16 +269,46 @@ class Chronos3Forecaster(BaseForecaster):
         y_pred : pd.DataFrame
             Point forecasts (median of the native quantile grid).
         """
-        pred_tensor, quantiles, pred_index = self._run_forecast(fh, X)
+        values, quantiles, pred_index = self._run_forecast(fh, X)
 
         median_idx = quantiles.index(0.5)
-        point_forecast = pred_tensor[:, median_idx, :].numpy().T
+        point_forecast = values[:, median_idx, :].T
 
         return pd.DataFrame(
             point_forecast,
             index=pred_index,
             columns=self._get_varnames(),
         )
+
+    def _predict_quantiles(self, fh, X, alpha):
+        """Compute/return prediction quantiles for a forecast.
+
+        Parameters
+        ----------
+        fh : ForecastingHorizon
+            Forecasting horizon.
+        X : pd.DataFrame, optional
+            Future exogenous covariates.
+        alpha : list of float
+            Quantile levels to forecast. Levels between native quantiles are
+            linearly interpolated; levels outside the native grid are clamped.
+
+        Returns
+        -------
+        quantiles : pd.DataFrame
+            Quantile forecasts with MultiIndex columns ``(variable, alpha)``.
+        """
+        values, quantiles, pred_index = self._run_forecast(fh, X)
+
+        levels = np.asarray(quantiles, dtype=float)
+        # (n_variates, n_quantiles, len(fh)) -> (n_variates, len(alpha), len(fh))
+        interpolated = np.apply_along_axis(
+            lambda q: np.interp(alpha, levels, q), 1, values
+        )
+        data = interpolated.transpose(2, 0, 1).reshape(len(pred_index), -1)
+        columns = pd.MultiIndex.from_product([self._get_varnames(), alpha])
+
+        return pd.DataFrame(data, index=pred_index, columns=columns)
 
     def _predict_proba(self, fh, X=None, marginal=True):
         """Compute/return fully probabilistic forecasts.
@@ -279,13 +324,23 @@ class Chronos3Forecaster(BaseForecaster):
 
         Returns
         -------
-        pred_dist : skpro BaseDistribution
-            Predictive distribution.
+        pred_dist : skpro HistogramQPD
+            Predictive distribution parameterized by the native quantile grid
+            ``model_pipeline.quantiles``.
         """
-        # TODO: HistogramQPD on the native quantile grid
-        raise NotImplementedError(
-            "Chronos3Forecaster._predict_proba is not implemented yet."
+        from skpro.distributions import HistogramQPD
+
+        values, quantiles, pred_index = self._run_forecast(fh, X)
+
+        columns = self._get_varnames()
+        # HistogramQPD expects rows indexed by (quantile_level, time_index)
+        row_index = pd.MultiIndex.from_product([quantiles, pred_index])
+        data = values.transpose(1, 2, 0).reshape(
+            len(quantiles) * len(pred_index), len(columns)
         )
+        q_df = pd.DataFrame(data, index=row_index, columns=columns)
+
+        return HistogramQPD(q_df, tails="mass", index=pred_index, columns=columns)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
