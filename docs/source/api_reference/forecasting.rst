@@ -713,6 +713,14 @@ Domain agnostic foundation models
 
     HFTransformersForecaster
 
+.. currentmodule:: sktime.forecasting.kumo
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    KumoForecaster
+
 .. currentmodule:: sktime.forecasting.lagllama
 
 .. autosummary::
