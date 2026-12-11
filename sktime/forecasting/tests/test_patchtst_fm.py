@@ -3,6 +3,8 @@
 
 import copy
 import pickle
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -291,6 +293,114 @@ def test_patchtst_fm_local_files_only_uncached_raises():
     )
     with pytest.raises(OSError):
         f.fit(y, fh=1)
+
+
+def test_patchtst_fm_pickle_random_init_fresh_process(tmp_path):
+    """model_path=None preserves weights and predictions across fresh processes."""
+    y = _make_series(36, columns=("a", "b"))
+    forecaster = PatchTSTFMForecaster(
+        model_path=None, config=_R2_OFFLINE_CFG, device="cpu"
+    )
+    forecaster.fit(y, fh=[1, 2, 3, 4])
+
+    pred_orig = forecaster.predict()
+    q_orig = forecaster.predict_quantiles(alpha=[0.1, 0.5, 0.9])
+
+    pkl_path = tmp_path / "random_init_forecaster.pkl"
+    pred_path = tmp_path / "pred_orig.pkl"
+    q_path = tmp_path / "q_orig.pkl"
+    pkl_path.write_bytes(pickle.dumps(forecaster))
+    pred_path.write_bytes(pickle.dumps(pred_orig))
+    q_path.write_bytes(pickle.dumps(q_orig))
+
+    cfg_path = tmp_path / "cfg.pkl"
+    y_path = tmp_path / "y.pkl"
+    cfg_path.write_bytes(pickle.dumps(_R2_OFFLINE_CFG))
+    y_path.write_bytes(pickle.dumps(y))
+
+    script = f"""
+import pickle
+from pathlib import Path
+import pandas as pd
+from sktime.forecasting.patchtst_fm import PatchTSTFMForecaster
+
+cfg = pickle.loads(Path({str(cfg_path)!r}).read_bytes())
+y = pickle.loads(Path({str(y_path)!r}).read_bytes())
+
+# Pre-populate the fresh process _multiton cache with unrelated random weights
+# under the same config to confirm restoration does not collide with it.
+other = PatchTSTFMForecaster(model_path=None, config=cfg, device="cpu")
+other.fit(y, fh=[1, 2, 3, 4])
+_ = other.predict()
+
+raw = Path({str(pkl_path)!r}).read_bytes()
+restored = pickle.loads(raw)
+assert restored._cached_model is None
+assert restored._serialized_state_dict is not None
+
+# Verify chained pickling without calling predict() retains serialized weights
+repickled = pickle.loads(pickle.dumps(restored))
+assert repickled._cached_model is None
+assert repickled._serialized_state_dict is not None
+
+pred_restored = restored.predict()
+q_restored = restored.predict_quantiles(alpha=[0.1, 0.5, 0.9])
+assert restored._cached_model is not None
+assert restored._cached_model is not other._cached_model
+
+pred_repickled = repickled.predict()
+pred_orig = pickle.loads(Path({str(pred_path)!r}).read_bytes())
+q_orig = pickle.loads(Path({str(q_path)!r}).read_bytes())
+
+pd.testing.assert_frame_equal(pred_restored, pred_orig)
+pd.testing.assert_frame_equal(q_restored, q_orig)
+pd.testing.assert_frame_equal(pred_repickled, pred_orig)
+"""
+
+    subprocess.run([sys.executable, "-c", script], check=True)  # noqa: S603
+
+
+def test_patchtst_fm_pretrained_pickle_lazy_reload(tmp_path):
+    """Pretrained checkpoints omit serialized weights and reload lazily."""
+    from tsfm_public import PatchTSTFMConfig, PatchTSTFMForPrediction
+
+    ckpt_dir = tmp_path / "local_patchtst_fm"
+    cfg = PatchTSTFMConfig(**_R1_OFFLINE_CFG)
+    PatchTSTFMForPrediction(cfg).save_pretrained(ckpt_dir)
+
+    y = _make_series(32)
+    forecaster = PatchTSTFMForecaster(
+        model_path=str(ckpt_dir), local_files_only=True, device="cpu"
+    )
+    forecaster.fit(y, fh=[1, 2, 3])
+    pred_orig = forecaster.predict()
+
+    state = forecaster.__getstate__()
+    assert state["_cached_model"] is None
+    assert state["_serialized_state_dict"] is None
+
+    pkl_path = tmp_path / "pretrained_forecaster.pkl"
+    pred_path = tmp_path / "pred_orig.pkl"
+    pkl_path.write_bytes(pickle.dumps(forecaster))
+    pred_path.write_bytes(pickle.dumps(pred_orig))
+
+    script = f"""
+import pickle
+from pathlib import Path
+import pandas as pd
+
+restored = pickle.loads(Path({str(pkl_path)!r}).read_bytes())
+assert restored._cached_model is None
+assert restored._serialized_state_dict is None
+
+pred_restored = restored.predict()
+assert restored._cached_model is not None
+
+pred_orig = pickle.loads(Path({str(pred_path)!r}).read_bytes())
+pd.testing.assert_frame_equal(pred_restored, pred_orig)
+"""
+
+    subprocess.run([sys.executable, "-c", script], check=True)  # noqa: S603
 
 
 # ---------------------------------------------------------------------------

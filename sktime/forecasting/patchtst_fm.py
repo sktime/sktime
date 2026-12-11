@@ -5,6 +5,8 @@ __author__ = ["aryamanDutta"]
 __all__ = ["PatchTSTFMForecaster"]
 
 import json
+import uuid
+import weakref
 
 import numpy as np
 import pandas as pd
@@ -14,6 +16,7 @@ from sktime.forecasting.base import BaseForecaster
 from sktime.utils.singleton import _multiton
 
 DEFAULT_MODEL_PATH = "ibm-granite/granite-timeseries-patchtst-fm-r2"
+_LIVE_RANDOM_MODELS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
 def _resolve_device(device: str | None) -> str:
@@ -42,13 +45,20 @@ class _CachedPatchTSTFM:
         local_files_only: bool,
         config: dict | None,
         device: str,
+        state_dict: dict | None = None,
+        state_id: str | None = None,
     ):
         from huggingface_hub.errors import GatedRepoError
         from tsfm_public import PatchTSTFMConfig, PatchTSTFMForPrediction
 
+        self.state_id = None
         if model_path is None:
             cfg = PatchTSTFMConfig(**dict(config or {}))
             self.model = PatchTSTFMForPrediction(cfg)
+            if state_dict is not None:
+                self.model.load_state_dict(state_dict, strict=True)
+            self.state_id = state_id or uuid.uuid4().hex
+            _LIVE_RANDOM_MODELS[self.state_id] = self
         else:
             kwargs = {"local_files_only": local_files_only}
             if revision is not None:
@@ -87,9 +97,17 @@ class PatchTSTFMForecaster(BaseForecaster):
 
     Multivariate forecasting is channel-independent: each column of ``y`` is
     normalized via internal RevIN and forecast independently in a single
-    batched forward pass, with no cross-channel interaction. Missing observations
+    batched forward pass, with no cross-channel interaction. Supported outputs
+    include point forecasts (``predict``), probabilistic distributions
+    (``predict_proba``), quantile forecasts (``predict_quantiles``), and
+    prediction intervals (``predict_interval``). Missing observations
     (``NaN``) are passed through to the model's observed mask so missing past
     time points are imputed internally alongside forecasting.
+
+    Fine-tuning is not supported: pretrained checkpoint weights remain frozen
+    during ``fit``, which validates configuration, caches the model, and stores
+    the trailing context window. Exogenous variables supplied via ``X`` are
+    ignored and not used by the model (``capability:exogenous=False``).
 
     Parameters
     ----------
@@ -121,16 +139,20 @@ class PatchTSTFMForecaster(BaseForecaster):
 
     Notes
     -----
-    - ``predict`` returns the model's native mean point forecast
-      (trapezoidal integration over its 99 quantile outputs).
-    - ``predict_quantiles`` interpolates requested probability levels linearly
-      over the model's 99 native quantile levels ``[0.01, ..., 0.99]``,
-      clamping levels outside that grid to the boundary quantiles.
-    - ``predict_proba`` returns a ``skpro`` ``HistogramQPD`` constructed from
-      the 99 native quantile levels with ``tails="mass"`` (each tail outside
-      ``[0.01, 0.99]`` contributes 1% point mass). Its ``mean()`` agrees with
-      ``predict`` within float32 precision.
-    - ``granite-tsfm`` on PyPI requires ``>=3.11,<3.14``,
+    - **Probabilistic outputs**: ``predict`` returns the model's native mean
+      point forecast (trapezoidal integration over its 99 quantile outputs);
+      ``predict_quantiles`` interpolates requested probability levels linearly
+      over the 99 native quantile levels ``[0.01, ..., 0.99]`` and clamps
+      out-of-range levels to the boundary quantiles; ``predict_proba`` returns
+      a ``skpro`` ``HistogramQPD`` with ``tails="mass"`` whose ``mean()``
+      agrees with ``predict`` within float32 precision.
+    - **Gated checkpoints**: If ``model_path`` points to a gated Hugging Face
+      repository, access must first be granted by IBM / the repository owner on
+      Hugging Face. Authenticate via ``hf auth login`` or the ``HF_TOKEN``
+      environment variable (never hardcode tokens in source code). If loading
+      fails due to missing access or credentials, loading raises ``ValueError``
+      (wrapping ``GatedRepoError``) with authentication instructions.
+    - **Dependencies**: ``granite-tsfm`` on PyPI requires ``>=3.11,<3.14``,
       ``transformers>=4.57.6,<6``, ``torch>=2.10,<2.12``,
       ``scikit-learn<1.8``, ``pandas>=2.3.3,<4``, and ``numpy<3``.
 
@@ -205,6 +227,8 @@ class PatchTSTFMForecaster(BaseForecaster):
         self.config = config
         self._cached_model = None
         self._device = None
+        self._serialized_state_dict = None
+        self._serialized_state_id = None
         super().__init__()
 
     def _validate_params(self) -> None:
@@ -242,15 +266,71 @@ class PatchTSTFMForecaster(BaseForecaster):
         )
 
     def _ensure_model(self):
-        if self._cached_model is None:
-            self._cached_model = self._load_model()
+        if self._cached_model is not None:
+            return self._cached_model
+        if self.model_path is None and self._serialized_state_dict is not None:
+            resolved_device = _resolve_device(self.device)
+            live = _LIVE_RANDOM_MODELS.get(self._serialized_state_id)
+            if live is not None and live.device == resolved_device:
+                self._device = resolved_device
+                self._cached_model = live
+                self._serialized_state_dict = None
+                return live
+            self._device = resolved_device
+            config_key = (
+                json.dumps(self.config, sort_keys=True)
+                if self.config is not None
+                else None
+            )
+            key_dict = {
+                "model_path": None,
+                "revision": self.revision,
+                "local_files_only": self.local_files_only,
+                "config": config_key,
+                "device": resolved_device,
+                "state_id": self._serialized_state_id,
+            }
+            self._cached_model = _CachedPatchTSTFM(
+                key=str(sorted(key_dict.items())),
+                model_path=None,
+                revision=self.revision,
+                local_files_only=self.local_files_only,
+                config=self.config,
+                device=resolved_device,
+                state_dict=self._serialized_state_dict,
+                state_id=self._serialized_state_id,
+            )
+            self._serialized_state_dict = None
+            return self._cached_model
+        self._cached_model = self._load_model()
         return self._cached_model
 
     def __getstate__(self):
-        """Exclude device-bound model cache when pickling or deep-copying."""
+        """Return state for pickling or deep-copying.
+
+        For pretrained checkpoints (``model_path`` is set), excludes
+        ``_cached_model`` so weights reload lazily on demand without
+        duplicating checkpoint payloads. For ``model_path=None``, serializes the
+        CPU ``state_dict`` and state ID so restored instances produce matching
+        predictions across fresh Python processes.
+        """
         state = self.__dict__.copy()
+        cached = state.get("_cached_model")
         state["_cached_model"] = None
+        if self.model_path is None:
+            if cached is not None:
+                state["_serialized_state_id"] = getattr(cached, "state_id", None)
+                state["_serialized_state_dict"] = {
+                    k: v.detach().cpu() for k, v in cached.model.state_dict().items()
+                }
+        else:
+            state["_serialized_state_id"] = None
+            state["_serialized_state_dict"] = None
         return state
+
+    def __setstate__(self, state):
+        """Restore serialized estimator state."""
+        self.__dict__.update(state)
 
     def _slice_context(
         self, y: pd.DataFrame, max_context: int | None = None
@@ -284,6 +364,9 @@ class PatchTSTFMForecaster(BaseForecaster):
             Reference to self.
         """
         self._validate_params()
+        # Clear any previously deserialized random weights before (re-)fitting.
+        self._serialized_state_dict = None
+        self._serialized_state_id = None
         # Always resolve via _load_model() in case set_params altered loading args;
         # _multiton makes unchanged reloads an O(1) dictionary lookup.
         cached = self._load_model()
@@ -420,6 +503,8 @@ class PatchTSTFMForecaster(BaseForecaster):
         point_vals, _, _, pred_index, var_names = self._forecast_raw(fh)
         return pd.DataFrame(point_vals, index=pred_index, columns=var_names)
 
+    # Note: BaseForecaster dispatches via keyword args (fh=fh, X=X, alpha=alpha),
+    # intentionally overriding _PredictProbaMixin._predict_quantiles(alpha, **kwargs).
     def _predict_quantiles(self, fh, X, alpha):
         """Compute quantile forecasts via linear interpolation on the native grid.
 
@@ -449,6 +534,8 @@ class PatchTSTFMForecaster(BaseForecaster):
         values = interpolated.reshape(len(var_names) * len(alpha), -1).T
         return pd.DataFrame(values, index=pred_index, columns=columns)
 
+    # Note: BaseForecaster dispatches via keyword args (fh=fh, X=X, marginal=...),
+    # intentionally overriding _PredictProbaMixin._predict_proba.
     def _predict_proba(self, fh, X, marginal=True):
         """Compute probabilistic forecasts using ``skpro.distributions.HistogramQPD``.
 
