@@ -6,7 +6,9 @@ import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-SUPPORTED_MTYPES = ["pd-multiindex"]  # drop nested_univ (#10716)
+# Prefer numpy3D first so nested public input converts instance-wise
+# (preserves per-variable observations; avoids union-of-timestamps reshape errors).
+SUPPORTED_MTYPES = ["numpy3D", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class IndepDist(BasePairwiseTransformerPanel):
@@ -124,24 +126,35 @@ class IndepDist(BasePairwiseTransformerPanel):
         Parameters
         ----------
         X: sktime Panel data container
+            ``numpy3D`` ndarray of shape ``(n_instances, n_vars, n_timepoints)``
+            or ``pd-multiindex`` DataFrame
         X2: sktime Panel data container
 
         Returns
         -------
         distmat: np.array of shape [n, m]
-            (i,j)-th entry contains distance/kernel between X.iloc[i] and X2.iloc[j]
+            (i,j)-th entry contains distance/kernel between X[i] and X2[j]
         """
         dist = self.dist
         aggfun = self._aggfun
 
         mats = []
-        for col in X.columns:
-            X_sub = X.loc[:, [col]]
-            if X2 is None:
-                X2_sub = None
-            else:
-                X2_sub = X2.loc[:, [col]]
-            mats += [dist.transform(X_sub, X2_sub)]
+        if isinstance(X, np.ndarray):
+            # numpy3D: slice each variable independently
+            n_vars = X.shape[1]
+            for i in range(n_vars):
+                X_sub = X[:, i : i + 1, :]
+                X2_sub = None if X2 is None else X2[:, i : i + 1, :]
+                mats.append(dist.transform(X_sub, X2_sub))
+        else:
+            # pd-multiindex DataFrame: subset columns
+            for col in X.columns:
+                X_sub = X.loc[:, [col]]
+                if X2 is None:
+                    X2_sub = None
+                else:
+                    X2_sub = X2.loc[:, [col]]
+                mats.append(dist.transform(X_sub, X2_sub))
 
         if isinstance(self.aggfun, str) or self.aggfun is None:
             distmat = aggfun(mats, axis=0)
