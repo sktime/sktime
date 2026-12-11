@@ -801,10 +801,12 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
 
             spl_df = pd.concat(spl_parts, axis=0)
         else:
-            # Single series: (sample, time) index
+            # Single series: (sample, time) index. Keep the forecast index name
+            # so predict and distribution summaries match y's index.
+            time_name = fh_idx.name if fh_idx.name is not None else "time"
             traj_array = trajectories[None]
             multi_idx = pd.MultiIndex.from_arrays(
-                [s_arr, t_arr], names=["sample", "time"]
+                [s_arr, t_arr], names=["sample", time_name]
             )
             vals = traj_array.reshape(n_rows, len(y_cols))
             spl_df = pd.DataFrame(vals, index=multi_idx, columns=y_cols)
