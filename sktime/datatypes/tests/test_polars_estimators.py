@@ -106,6 +106,22 @@ def test_polars_series_to_series_transformer(scitype):
 
 
 @skip_if_unchanged
+@pytest.mark.parametrize("scitype", ["Panel", "Hierarchical"])
+def test_polars_panel_to_series_transformer(scitype):
+    """Test a panel-to-series transformer on polars input returns polars output."""
+    from sktime.transformations.merger import Merger
+
+    X = _make_polars(scitype)
+
+    Xt = Merger(method="mean").fit_transform(X)
+    Xt_pd = Merger(method="mean").fit_transform(_to_pandas(X, scitype))
+
+    scitype_out = "Series" if scitype == "Panel" else "Panel"
+    _assert_polars_mtype(Xt, scitype_out)
+    _assert_same_values(Xt, Xt_pd, scitype_out)
+
+
+@skip_if_unchanged
 @pytest.mark.parametrize("scitype", SCITYPES)
 def test_polars_series_to_primitives_transformer(scitype):
     """Test a series-to-primitives transformer on polars input.

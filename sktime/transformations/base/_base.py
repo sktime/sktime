@@ -1462,13 +1462,27 @@ class BaseTransformer(BaseEstimator):
             #     store=_converter_store_X,
             #     store_behaviour="freeze",
             # )
-            return convert_to(
+            Xt = convert_to(
                 Xt,
                 to_type=X_output_mtype,
                 as_scitype=output_scitype,
                 store=_converter_store_X,
                 store_behaviour="freeze",
             )
+            # polars input results in polars output, also for panel-to-series,
+            # where the pandas output mtype was selected above
+            panel_to_series = (
+                X_input_scitype != "Series"
+                and self.get_tag("scitype:transform-input") == "Panel"
+            )
+            if panel_to_series and X_input_mtype in self.ALLOWED_INPUT_MTYPES_POLARS:
+                X_output_mtype = _coerce_to_list(X_output_mtype)
+                Xt = convert_to(
+                    Xt,
+                    to_type=[_PANDAS_TO_POLARS[x] for x in X_output_mtype],
+                    as_scitype=output_scitype,
+                )
+            return Xt
         elif output_scitype == "Primitives":
             # vectorization causes a superfluous zero level
             # if we have a Series input that is vectorized,
@@ -1701,6 +1715,13 @@ class BaseTransformer(BaseEstimator):
 
 # initialize dynamic docstrings
 BaseTransformer._init_dynamic_doc()
+
+
+_PANDAS_TO_POLARS = {
+    "pd.DataFrame": "pl.DataFrame",
+    "pd-multiindex": "polars_panel",
+    "pd_multiindex_hier": "polars_hierarchical",
+}
 
 
 def _table_to_polars(Xt):
