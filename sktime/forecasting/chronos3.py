@@ -43,8 +43,10 @@ class Chronos3Forecaster(BaseForecaster):
 
     Parameters
     ----------
-    model_path : str, default="amazon/chronos-3-base"
+    model_path : str, default="amazon/chronos-3-small"
         Hugging Face repository id or local checkpoint path for Chronos-3.
+        Available sizes are ``amazon/chronos-3-tiny``, ``mini``, ``small``
+        (CPU-friendly), and ``base``, ``large`` (GPU recommended).
 
     device_map : str, default="cpu"
         Device for inference, e.g. ``"cpu"``, ``"cuda"``, ``"mps"``, or
@@ -121,7 +123,7 @@ class Chronos3Forecaster(BaseForecaster):
     >>> from sktime.split import temporal_train_test_split
     >>> y = load_airline()
     >>> y_train, y_test = temporal_train_test_split(y)
-    >>> forecaster = Chronos3Forecaster("amazon/chronos-3-base")  # doctest: +SKIP
+    >>> forecaster = Chronos3Forecaster("amazon/chronos-3-small")  # doctest: +SKIP
     >>> forecaster.fit(y_train)  # doctest: +SKIP
     >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
     >>> y_quantiles = forecaster.predict_quantiles(  # doctest: +SKIP
@@ -153,7 +155,7 @@ class Chronos3Forecaster(BaseForecaster):
         # ------------------------
         "shorthands": {
             "chronos_3": (
-                'Chronos3Forecaster(model_path="amazon/chronos-3-base", '
+                'Chronos3Forecaster(model_path="amazon/chronos-3-small", '
                 'device_map="auto")'
             ),
             "chronos_3_tiny": (
@@ -181,7 +183,7 @@ class Chronos3Forecaster(BaseForecaster):
 
     def __init__(
         self,
-        model_path: str = "amazon/chronos-3-base",
+        model_path: str = "amazon/chronos-3-small",
         device_map: str = "cpu",
         context_length: int | None = None,
         symmetric_averaging: bool = True,
