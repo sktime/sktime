@@ -5,9 +5,28 @@ __all__ = ["Chronos3Forecaster"]
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
+
+
+def _is_numeric_series(series):
+    """Return True for numeric non-boolean Series (excluding Categoricals)."""
+    return is_numeric_dtype(series) and not is_bool_dtype(series)
+
+
+def _cast_non_numeric_to_object(X):
+    """Convert non-numeric columns to object so categoricals survive update_data."""
+    if X is None:
+        return None
+    non_num = [col for col in X.columns if not _is_numeric_series(X[col])]
+    if not non_num:
+        return X
+    X = X.copy()
+    for col in non_num:
+        X[col] = X[col].astype(object)
+    return X
 
 
 class Chronos3Forecaster(BaseForecaster):
@@ -27,10 +46,10 @@ class Chronos3Forecaster(BaseForecaster):
 
     Chronos-3 outputs quantiles only (no separate mean head), so point
     forecasts returned by ``predict`` are the median (0.5 quantile) of the
-    native quantile grid. Numeric exogenous covariates ``X`` passed in ``fit``
-    are treated as known-future covariates if also present in the predict-time
-    ``X``, and as past-only covariates otherwise. Calling ``update`` extends
-    the stored context without reloading pretrained weights.
+    native quantile grid. Exogenous covariates ``X`` (numeric or categorical)
+    passed in ``fit`` are treated as known-future covariates if also present in
+    the predict-time ``X``, and as past-only covariates otherwise. Calling
+    ``update`` extends the stored context without reloading pretrained weights.
 
     Probabilistic forecasts via ``predict_quantiles``, ``predict_interval``,
     and ``predict_proba`` (returning an ``skpro`` ``HistogramQPD`` with
@@ -137,7 +156,7 @@ class Chronos3Forecaster(BaseForecaster):
         "maintainers": ["hasanfaesal"],
         "python_dependencies": ["chronos-forecasting>=3.0.0,<4.0.0"],
         "capability:exogenous": True,
-        "capability:categorical_in_X": False,
+        "capability:categorical_in_X": True,
         "requires-fh-in-fit": False,
         "X-y-must-have-same-index": True,
         "capability:missing_values": False,
@@ -259,7 +278,7 @@ class Chronos3Forecaster(BaseForecaster):
         """
         self.model_pipeline = self._load_pipeline()
         self._cur_y = y
-        self._cur_X = X
+        self._cur_X = _cast_non_numeric_to_object(X)
         self._y_index_names = y.index.names
         return self
 
@@ -301,7 +320,7 @@ class Chronos3Forecaster(BaseForecaster):
 
         self._cur_y = update_data(self._cur_y, y)
         if X is not None:
-            self._cur_X = update_data(self._cur_X, X)
+            self._cur_X = update_data(self._cur_X, _cast_non_numeric_to_object(X))
 
         return self
 
@@ -336,10 +355,18 @@ class Chronos3Forecaster(BaseForecaster):
 
         input_dict = {"target": self._cur_y.to_numpy(dtype=np.float32).T}
 
+        col_is_numeric = {}
         if self._cur_X is not None:
             past_X = self._cur_X.loc[self._cur_y.index]
+            col_is_numeric = {
+                col: _is_numeric_series(past_X[col]) for col in past_X.columns
+            }
             input_dict["past_covariates"] = {
-                col: past_X[col].to_numpy(dtype=np.float32) for col in past_X.columns
+                col: past_X[col].to_numpy(
+                    dtype=np.float32 if col_is_numeric[col] else object,
+                    na_value=np.nan,
+                )
+                for col in past_X.columns
             }
 
         if X is not None:
@@ -371,7 +398,10 @@ class Chronos3Forecaster(BaseForecaster):
                     "Prediction-time X is missing index values required by fh."
                 )
             input_dict["future_covariates"] = {
-                col: future_X[col].to_numpy(dtype=np.float32)
+                col: future_X[col].to_numpy(
+                    dtype=np.float32 if col_is_numeric[col] else object,
+                    na_value=np.nan,
+                )
                 for col in future_X.columns
             }
 

@@ -296,3 +296,96 @@ def test_chronos3_update_extends_context_without_reloading():
         f_cov.update(y_new)
     f_cov.update(y_new, X=X_all.iloc[len(y_init) :])
     assert len(f_cov._cur_X) == len(y_combined)
+
+
+@pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
+def test_chronos3_categorical_covariates_match_upstream_and_survive_update():
+    """Categorical covariates (strings, bools, numeric-labeled Categoricals)
+    match upstream Chronos3Pipeline and survive mismatched categories across
+    fit, update, and predict."""
+    rng = np.random.default_rng(7)
+    n_fit, n_upd, horizon = 48, 8, 6
+    n_hist = n_fit + n_upd
+    y_all = pd.DataFrame({"target": rng.standard_normal(n_hist).astype(np.float32)})
+
+    past_num = rng.standard_normal(n_hist).astype(np.float32)
+    past_str = np.array(["a", "b", "c"] * (n_hist // 3 + 1))[:n_hist]
+    past_bool = np.array([True, False] * (n_hist // 2))
+    # Numeric-labeled Categorical with different categories in fit vs update vs predict
+    fit_tier = pd.Categorical([1, 2] * (n_fit // 2), categories=[1, 2])
+    upd_tier = pd.Categorical([2, 3] * (n_upd // 2), categories=[2, 3])
+    fut_tier = pd.Categorical([1, 3, 4, 2, 1, 4], categories=[1, 2, 3, 4])
+
+    X_fit = pd.DataFrame(
+        {
+            "num": past_num[:n_fit],
+            "label": past_str[:n_fit],
+            "flag": past_bool[:n_fit],
+            "tier": fit_tier,
+        },
+        index=range(n_fit),
+    )
+    X_upd = pd.DataFrame(
+        {
+            "num": past_num[n_fit:],
+            "label": past_str[n_fit:],
+            "flag": past_bool[n_fit:],
+            "tier": upd_tier,
+        },
+        index=range(n_fit, n_hist),
+    )
+    X_fut = pd.DataFrame(
+        {
+            "num": rng.standard_normal(horizon).astype(np.float32),
+            "label": ["b", "unseen", "a", "c", "unseen", "b"],
+            "flag": [False, True, False, True, False, True],
+            "tier": fut_tier,
+        },
+        index=range(n_hist, n_hist + horizon),
+    )
+
+    forecaster = Chronos3Forecaster(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        symmetric_averaging=False,
+        context_upsampling=False,
+        model_kwargs=_base_model_kwargs(),
+    )
+    fh = np.arange(1, horizon + 1)
+    forecaster.fit(y_all.iloc[:n_fit], X=X_fit, fh=fh)
+    forecaster.update(y_all.iloc[n_fit:], X=X_upd)
+    y_pred = forecaster.predict(fh=fh, X=X_fut)
+
+    # Compare directly against upstream Chronos3Pipeline.predict
+    up_input = {
+        "target": y_all["target"].to_numpy(dtype=np.float32),
+        "past_covariates": {
+            "num": past_num,
+            "label": past_str.astype(object),
+            "flag": past_bool.astype(object),
+            "tier": np.concatenate(
+                [fit_tier.astype(object), upd_tier.astype(object)]
+            ),
+        },
+        "future_covariates": {
+            "num": X_fut["num"].to_numpy(dtype=np.float32),
+            "label": X_fut["label"].to_numpy(dtype=object),
+            "flag": X_fut["flag"].to_numpy(dtype=object),
+            "tier": fut_tier.astype(object),
+        },
+    }
+    up_tensor = forecaster.model_pipeline.predict(
+        [up_input],
+        prediction_length=horizon,
+        symmetric_averaging=False,
+        context_upsampling=False,
+    )[0]
+    median_idx = forecaster.model_pipeline.quantiles.index(0.5)
+    expected = up_tensor[0, median_idx, :].numpy()
+
+    np.testing.assert_allclose(
+        y_pred.to_numpy().ravel(),
+        expected,
+        rtol=1e-5,
+        atol=1e-5,
+    )
