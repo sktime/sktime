@@ -7,7 +7,9 @@ from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 from sktime.transformations.base import BaseTransformer
 from sktime.transformations.compose import TransformerPipeline
 
-SUPPORTED_MTYPES = ["pd-multiindex", "df-list", "numpy3D"]  # drop nested_univ (#10716)
+# Prefer numpy3D first so nested public input converts instance-wise
+# (avoids union-of-timestamps reshape errors via pd-multiindex).
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel):
