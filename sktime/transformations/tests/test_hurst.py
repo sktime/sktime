@@ -21,9 +21,7 @@ def test_rs_matches_classical_rescaled_range():
         centered = windows - windows.mean(axis=1, keepdims=True)
         cumulative = np.cumsum(centered, axis=1)
         cumulative = np.column_stack([np.zeros(len(windows)), cumulative])
-        rs.append(
-            np.mean(np.ptp(cumulative, axis=1) / windows.std(axis=1, ddof=1))
-        )
+        rs.append(np.mean(np.ptp(cumulative, axis=1) / windows.std(axis=1, ddof=1)))
     reference = np.polyfit(np.log(scales), np.log(rs), 1)[0]
 
     assert model.hurst_estimate_ == pytest.approx(reference, rel=1e-6)
@@ -34,9 +32,21 @@ def test_rs_simple_window():
     # mean 2, cumdev path [0,2,4,6,4,2,0], range 6
     # sample std of window = sqrt(24/5) ≈ 2.19089, R/S ≈ 2.7386
     x = np.array([4.0, 4.0, 4.0, 0.0, 0.0, 0.0])
-    # use lag equal to series length so one window
-    model = HurstExponentTransformer(method="rs", lags=[6]).fit(pd.Series(x))
-    # with one lag the slope fit is degenerate; check the internal R/S value
+    model = HurstExponentTransformer(method="rs")
     rs = model._calculate_rs(pd.Series(x), 6)
     expected = 6.0 / np.std(x, ddof=1)
     assert rs == pytest.approx(expected, rel=1e-9)
+
+
+def test_rs_preserves_lags_when_a_scale_has_no_valid_windows():
+    """Fit each finite R/S value against the lag that produced it."""
+    X = pd.Series([0.0] * 14 + [1.0])
+    model = HurstExponentTransformer(method="rs", lags=[2, 3, 5])
+
+    # Lag 2 discards the final value. At lags 3 and 5, the lone varying
+    # window ends with 1, yielding R/S = (lag - 1) / sqrt(lag).
+    rs_3 = 2 / np.sqrt(3)
+    rs_5 = 4 / np.sqrt(5)
+    expected = np.log(rs_5 / rs_3) / np.log(5 / 3)
+
+    assert model.fit(X).hurst_estimate_ == pytest.approx(expected)
