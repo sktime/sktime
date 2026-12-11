@@ -82,7 +82,8 @@ class PlateauFinder(BaseTransformer):
 
         # find plateaus (segments of the same value)
         for inst in instances:
-            x = np.asarray(X.xs(inst, level=0)[column_name], dtype=float)
+            # keep input dtype (avoid float casting that collapses large int64 values)
+            x = np.asarray(X.xs(inst, level=0)[column_name])
 
             # find indices of transition
             if np.isnan(self.value):
