@@ -62,25 +62,22 @@ _CHRONOS3_COVARIATES_EXPECTED_HEAD = [
 ]
 
 
-def _base_config(**overrides):
+def _base_model_kwargs():
     import torch
 
-    cfg = {
-        "device_map": "cpu",
+    return {
         "dtype": torch.float32,
         "revision": _CHRONOS3_TINY_REVISION,
     }
-    cfg.update(overrides)
-    return cfg
 
 
 @pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
 @pytest.mark.parametrize(
-    "extra_config,expected_head",
+    "extra_kwargs,expected_head",
     _CHRONOS3_AIRLINE_REFERENCE_CASES,
 )
 def test_chronos3_airline_predictions_match_source_reference(
-    extra_config, expected_head
+    extra_kwargs, expected_head
 ):
     """Univariate Chronos-3 predictions match upstream Chronos3Pipeline outputs."""
     y = load_airline()
@@ -89,7 +86,9 @@ def test_chronos3_airline_predictions_match_source_reference(
 
     forecaster = Chronos3Forecaster(
         model_path=_CHRONOS3_TINY_MODEL,
-        config=_base_config(**extra_config),
+        device_map="cpu",
+        model_kwargs=_base_model_kwargs(),
+        **extra_kwargs,
     )
     y_pred = forecaster.fit(y_train, fh=fh).predict(fh=fh)
 
@@ -111,7 +110,8 @@ def test_chronos3_multivariate_matches_source_reference():
 
     forecaster = Chronos3Forecaster(
         model_path=_CHRONOS3_TINY_MODEL,
-        config=_base_config(),
+        device_map="cpu",
+        model_kwargs=_base_model_kwargs(),
     )
     fh = np.arange(1, prediction_length + 1)
     y_pred = forecaster.fit(y, fh=fh).predict(fh=fh)
@@ -143,7 +143,8 @@ def test_chronos3_covariates_match_source_reference():
 
     forecaster = Chronos3Forecaster(
         model_path=_CHRONOS3_TINY_MODEL,
-        config=_base_config(),
+        device_map="cpu",
+        model_kwargs=_base_model_kwargs(),
     )
     fh = np.arange(1, prediction_length + 1)
     y_pred = forecaster.fit(y, X=X_train, fh=fh).predict(fh=fh, X=X_future)
@@ -176,7 +177,10 @@ def test_chronos3_predict_proba_consistent_with_predict_quantiles(columns):
 
     forecaster = Chronos3Forecaster(
         model_path=_CHRONOS3_TINY_MODEL,
-        config=_base_config(symmetric_averaging=False, context_upsampling=False),
+        device_map="cpu",
+        symmetric_averaging=False,
+        context_upsampling=False,
+        model_kwargs=_base_model_kwargs(),
     )
     forecaster.fit(y)
 
@@ -240,8 +244,14 @@ def test_chronos3_update_extends_context_without_reloading():
     y_combined = y.iloc[:-8]
     fh = [1, 2, 3, 4]
 
-    cfg = _base_config(symmetric_averaging=False, context_upsampling=False)
-    forecaster = Chronos3Forecaster(model_path=_CHRONOS3_TINY_MODEL, config=cfg)
+    model_kwargs = _base_model_kwargs()
+    forecaster = Chronos3Forecaster(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        symmetric_averaging=False,
+        context_upsampling=False,
+        model_kwargs=model_kwargs,
+    )
     forecaster.fit(y_init)
     pipeline_before = forecaster.model_pipeline
 
@@ -250,7 +260,13 @@ def test_chronos3_update_extends_context_without_reloading():
 
     y_pred_updated = forecaster.predict(fh=fh)
     y_pred_refit = (
-        Chronos3Forecaster(model_path=_CHRONOS3_TINY_MODEL, config=cfg)
+        Chronos3Forecaster(
+            model_path=_CHRONOS3_TINY_MODEL,
+            device_map="cpu",
+            symmetric_averaging=False,
+            context_upsampling=False,
+            model_kwargs=model_kwargs,
+        )
         .fit(y_combined)
         .predict(fh=fh)
     )
@@ -268,7 +284,13 @@ def test_chronos3_update_extends_context_without_reloading():
         {"cov": np.arange(len(y_combined), dtype=float)},
         index=y_combined.index,
     )
-    f_cov = Chronos3Forecaster(model_path=_CHRONOS3_TINY_MODEL, config=cfg)
+    f_cov = Chronos3Forecaster(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        symmetric_averaging=False,
+        context_upsampling=False,
+        model_kwargs=model_kwargs,
+    )
     f_cov.fit(y_init, X=X_all.iloc[: len(y_init)])
     with pytest.raises(ValueError, match="fit and update"):
         f_cov.update(y_new)

@@ -9,8 +9,6 @@ import pandas as pd
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
-_LOAD_KEYS = frozenset({"device_map", "dtype", "torch_dtype", "revision"})
-
 
 class Chronos3Forecaster(BaseForecaster):
     """Interface to the Chronos-3 Zero-Shot Forecaster by Amazon Research.
@@ -23,8 +21,9 @@ class Chronos3Forecaster(BaseForecaster):
     context length of up to 32,768 steps (longer histories are truncated
     upstream) and 103 quantile levels from 0.001 to 0.999. The native forecast
     horizon is 1,024 steps; horizons beyond 1,024 are forecast autoregressively
-    by unrolling quantiles unless ``limit_prediction_length=True`` is set in
-    ``config``. The official code and announcement are given at [1]_ and [2]_.
+    by unrolling quantiles unless ``limit_prediction_length=True`` is passed in
+    ``predict_kwargs``. The official code and announcement are given at [1]_
+    and [2]_.
 
     Chronos-3 outputs quantiles only (no separate mean head), so point
     forecasts returned by ``predict`` are the median (0.5 quantile) of the
@@ -47,26 +46,63 @@ class Chronos3Forecaster(BaseForecaster):
     model_path : str, default="amazon/chronos-3-base"
         Hugging Face repository id or local checkpoint path for Chronos-3.
 
-    config : dict or None, default=None
-        Configuration overrides forwarded to ``Chronos3Pipeline.from_pretrained``
-        (loading keys) or ``Chronos3Pipeline.predict`` (inference keys) [1]_.
-        Supported loading keys:
+    device_map : str, default="cpu"
+        Device for inference, e.g. ``"cpu"``, ``"cuda"``, ``"mps"``, or
+        ``"auto"`` (resolves to ``"cuda"`` when available, else ``"cpu"``).
 
-        - ``"device_map"`` : str, default="cpu"
-            Device for inference, e.g. ``"cpu"``, ``"cuda"``, ``"mps"``, or
-            ``"auto"``.
+    context_length : int or None, default=None
+        Maximum number of recent history steps read by the model. ``None`` uses
+        the model's native context length (32,768 steps).
+
+    symmetric_averaging : bool, default=True
+        If ``True``, averages each forecast with the negated forecast of the
+        negated series, improving accuracy at up to 2x compute.
+
+    context_upsampling : bool, default=True
+        If ``True``, upsamples histories of at most 1,024 steps by 4x and
+        averages the forecast back, improving accuracy on short histories at up
+        to 4x compute.
+
+    model_kwargs : dict or None, default=None
+        Additional keyword arguments forwarded to
+        ``Chronos3Pipeline.from_pretrained`` [1]_. Commonly used keys include:
+
         - ``"dtype"`` / ``"torch_dtype"`` : torch.dtype, optional
             Weight dtype. When omitted, upstream uses ``float32`` on CPU and
             the checkpoint's dtype (``float16``) on CUDA.
         - ``"revision"`` : str, optional
             Hugging Face Hub branch, tag, or commit SHA to pin the checkpoint.
+        - ``"local_files_only"`` : bool, optional
+            If ``True``, load only from local cache without network access.
+        - ``"cache_dir"`` : str, optional
+            Directory for caching downloaded Hugging Face files.
+        - ``"token"`` : str or bool, optional
+            Hugging Face Hub authentication token.
 
-        Other keys are forwarded to ``Chronos3Pipeline.predict`` [1]_:
-        ``"batch_size"`` (int), ``"context_length"`` (int or None),
-        ``"limit_prediction_length"`` (bool), ``"symmetric_averaging"`` (bool),
-        ``"trend_differencing"`` (bool), ``"context_upsampling"`` (bool),
-        ``"clip_nonnegative"`` (bool), ``"snap_integers"`` (bool), and
-        ``"nan_context_fallback"`` (``"zero"`` or None).
+        Must not duplicate ``"pretrained_model_name_or_path"`` or
+        ``"device_map"``.
+
+    predict_kwargs : dict or None, default=None
+        Additional keyword arguments forwarded to ``Chronos3Pipeline.predict``
+        [1]_. Commonly used keys include:
+
+        - ``"batch_size"`` : int, default=128
+            Number of series per forward pass.
+        - ``"limit_prediction_length"`` : bool, default=False
+            If ``True``, raise when the horizon exceeds 1,024 steps instead of
+            unrolling autoregressively.
+        - ``"trend_differencing"`` : bool, default=False
+            If ``True``, also forecast trending series from first differences
+            and average with the level forecast.
+        - ``"clip_nonnegative"`` : bool, default=True
+            If ``True``, clip forecasts at 0 for non-negative histories.
+        - ``"snap_integers"`` : bool, default=True
+            If ``True``, round forecasts for integer-valued histories.
+        - ``"nan_context_fallback"`` : {"zero", None}, default="zero"
+            Fallback when context is entirely missing.
+
+        Must not duplicate ``"prediction_length"``, ``"context_length"``,
+        ``"symmetric_averaging"``, or ``"context_upsampling"``.
 
     Attributes
     ----------
@@ -118,27 +154,27 @@ class Chronos3Forecaster(BaseForecaster):
         "shorthands": {
             "chronos_3": (
                 'Chronos3Forecaster(model_path="amazon/chronos-3-base", '
-                'config={"device_map": "auto"})'
+                'device_map="auto")'
             ),
             "chronos_3_tiny": (
                 'Chronos3Forecaster(model_path="amazon/chronos-3-tiny", '
-                'config={"device_map": "auto"})'
+                'device_map="auto")'
             ),
             "chronos_3_mini": (
                 'Chronos3Forecaster(model_path="amazon/chronos-3-mini", '
-                'config={"device_map": "auto"})'
+                'device_map="auto")'
             ),
             "chronos_3_small": (
                 'Chronos3Forecaster(model_path="amazon/chronos-3-small", '
-                'config={"device_map": "auto"})'
+                'device_map="auto")'
             ),
             "chronos_3_base": (
                 'Chronos3Forecaster(model_path="amazon/chronos-3-base", '
-                'config={"device_map": "auto"})'
+                'device_map="auto")'
             ),
             "chronos_3_large": (
                 'Chronos3Forecaster(model_path="amazon/chronos-3-large", '
-                'config={"device_map": "auto"})'
+                'device_map="auto")'
             ),
         },
     }
@@ -146,10 +182,20 @@ class Chronos3Forecaster(BaseForecaster):
     def __init__(
         self,
         model_path: str = "amazon/chronos-3-base",
-        config: dict | None = None,
+        device_map: str = "cpu",
+        context_length: int | None = None,
+        symmetric_averaging: bool = True,
+        context_upsampling: bool = True,
+        model_kwargs: dict | None = None,
+        predict_kwargs: dict | None = None,
     ):
         self.model_path = model_path
-        self.config = config
+        self.device_map = device_map
+        self.context_length = context_length
+        self.symmetric_averaging = symmetric_averaging
+        self.context_upsampling = context_upsampling
+        self.model_kwargs = model_kwargs
+        self.predict_kwargs = predict_kwargs
         self.model_pipeline = None
 
         super().__init__()
@@ -161,27 +207,31 @@ class Chronos3Forecaster(BaseForecaster):
         return state
 
     def _get_pipeline_kwargs(self):
-        cfg = self.config or {}
-        kwargs = {"pretrained_model_name_or_path": self.model_path}
-        device_map = cfg.get("device_map", "cpu")
+        device_map = self.device_map
         if device_map == "auto":
             import torch
 
             device_map = "cuda" if torch.cuda.is_available() else "cpu"
-        kwargs["device_map"] = device_map
-        for key in ("dtype", "torch_dtype", "revision"):
-            if key in cfg and cfg[key] is not None:
-                kwargs[key] = cfg[key]
-        return kwargs
+        return dict(
+            pretrained_model_name_or_path=self.model_path,
+            device_map=device_map,
+            **(self.model_kwargs or {}),
+        )
 
     def _get_predict_kwargs(self):
-        if not self.config:
-            return {}
-        return {k: v for k, v in self.config.items() if k not in _LOAD_KEYS}
+        return dict(
+            context_length=self.context_length,
+            symmetric_averaging=self.symmetric_averaging,
+            context_upsampling=self.context_upsampling,
+            **(self.predict_kwargs or {}),
+        )
 
     def _load_pipeline(self):
         load_kwargs = self._get_pipeline_kwargs()
-        key = str(sorted(load_kwargs.items()))
+        key_kwargs = {
+            k: "<redacted>" if k == "token" else v for k, v in load_kwargs.items()
+        }
+        key = str(sorted(key_kwargs.items()))
         return _CachedChronos3(key=key, load_kwargs=load_kwargs).load_from_checkpoint()
 
     def _ensure_model_pipeline_loaded(self):
@@ -433,11 +483,10 @@ class Chronos3Forecaster(BaseForecaster):
             {"model_path": "amazon/chronos-3-tiny"},
             {
                 "model_path": "amazon/chronos-3-tiny",
-                "config": {
-                    "context_length": 64,
-                    "symmetric_averaging": False,
-                    "context_upsampling": False,
-                },
+                "context_length": 64,
+                "symmetric_averaging": False,
+                "context_upsampling": False,
+                "predict_kwargs": {"batch_size": 64},
             },
         ]
 
