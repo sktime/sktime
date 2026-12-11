@@ -962,3 +962,28 @@ def test_gmrelse_evaluate_by_index_rejects_non_finite_input():
     metric = GeometricMeanRelativeSquaredError()
     with pytest.raises(ValueError):
         metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_normalizes_output_weights():
+    """GMRSE evaluate_by_index normalizes custom multioutput weights."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0], "b": [0.0, 0.0]})
+    y_pred = pd.DataFrame({"a": [2.0, 1.0], "b": [1.0, 2.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+    weights = [1.0, 3.0]
+
+    raw = GeometricMeanRelativeSquaredError(multioutput="raw_values")
+    raw_values = raw.evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench
+    )
+    weighted = GeometricMeanRelativeSquaredError(multioutput=weights)
+    by_index = weighted.evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench
+    )
+
+    expected = np.average(np.asarray(raw_values), axis=1, weights=weights)
+    np.testing.assert_allclose(np.asarray(by_index), expected)

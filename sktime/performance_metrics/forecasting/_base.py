@@ -869,7 +869,8 @@ class BaseForecastingErrorMetric(BaseMetric):
                     return df.mean(axis=1)
 
         # else, we expect multioutput to be array-like
-        return df.dot(multioutput)
+        # normalize the weights, as np.average does for the functional metrics
+        return df.dot(multioutput) / np.sum(multioutput)
 
 
 class BaseForecastingErrorMetricFunc(BaseForecastingErrorMetric):
