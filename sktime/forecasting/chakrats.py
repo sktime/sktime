@@ -242,11 +242,11 @@ class ChakraTSForecaster(BaseForecaster):
                 raise ValueError(
                     "X was passed to fit, so predict needs X over the forecast steps"
                 )
-            future = X.reindex(index)
-            if future.isna().all(axis=1).any():
+            if not index.isin(X.index).all():
                 raise ValueError(
                     f"X must cover every forecast step 1..{horizon} after the cutoff"
                 )
+            future = X.reindex(index)
             past = self._cur_X.reindex(self._cur_y.index)
             known = {}
             for col in past.columns:
