@@ -95,10 +95,10 @@ class StatThresholdAnomaliser(BaseDetector):
         detector = self.change_detector.clone()
         detector.fit(X)
         segments = detector.transform(X)["labels"]
-        df = pd.concat([X, segments], axis=1)
+        df = pd.concat([X, segments], axis=1).reset_index(drop=True)
 
         anomalies = []
-        for _, segment in df.reset_index(drop=True).groupby("labels"):
+        for _, segment in df.groupby(df.iloc[:, -1].to_numpy()):
             segment_stat = self.stat(segment.iloc[:, 0].values)
             if segment_stat < self.stat_lower or segment_stat > self.stat_upper:
                 anomalies.append((int(segment.index[0]), int(segment.index[-1] + 1)))
