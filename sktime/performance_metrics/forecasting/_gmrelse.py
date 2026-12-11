@@ -7,8 +7,13 @@ Classes named as ``*Error`` or ``*Loss`` return a value to minimize:
 the lower the better.
 """
 
+import numpy as np
+import pandas as pd
+
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetricFunc
+from sktime.performance_metrics.forecasting._common import _relative_error
 from sktime.performance_metrics.forecasting._functions import (
+    EPS,
     geometric_mean_relative_squared_error,
 )
 
@@ -119,6 +124,90 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
             multilevel=multilevel,
             by_index=by_index,
         )
+
+    def _evaluate_by_index(self, y_true, y_pred, **kwargs):
+        """Return the metric evaluated at each time point.
+
+        private _evaluate_by_index containing core logic, called from
+        evaluate_by_index
+
+        The jackknife pseudo-values are computed in closed form, instead of
+        re-evaluating the metric n times, i.e., in O(n) rather than O(n^2).
+
+        Writing e_t = (y_t - y_hat_t) / (y_t - y_hat^b_t) for the relative
+        error at time point t, the metric is the geometric mean of the
+        squared relative errors, f = exp((1/n) * sum_t log(e_t^2)), so that
+        dropping time point t gives
+        f_{-t} = exp((1/(n-1)) * (sum_s log(e_s^2) - log(e_t^2))),
+        and the pseudo-value at t is n * f - (n-1) * f_{-t}.
+
+        For square_root=True the metric is the square root of the above,
+        and the same relation is applied to the square root directly.
+
+        Parameters
+        ----------
+        y_true : pandas.DataFrame with RangeIndex, integer index, or DatetimeIndex
+            Ground truth (correct) target values.
+            Time series in sktime pd.DataFrame format for Series type.
+
+        y_pred : pandas.DataFrame with RangeIndex, integer index, or DatetimeIndex
+            Predicted values to evaluate.
+            Time series in sktime pd.DataFrame format for Series type.
+
+        kwargs : dict
+            must contain y_pred_benchmark, benchmark predictions.
+
+        Returns
+        -------
+        loss : pd.Series or pd.DataFrame
+            Calculated metric, by time point (jackknife pseudo-values).
+
+            * pd.Series if self.multioutput="uniform_average" or array-like;
+              index is equal to index of y_true;
+              entry at index i is metric at time i, averaged over variables.
+            * pd.DataFrame if self.multioutput="raw_values";
+              index and columns equal to those of y_true;
+              i,j-th entry is metric at time i, at variable j.
+        """
+        multioutput = self.multioutput
+
+        y_pred_benchmark = kwargs.pop("y_pred_benchmark", None)
+        if y_pred_benchmark is None:
+            msg = (
+                "GeometricMeanRelativeSquaredError requires y_pred_benchmark. "
+                "Pass y_pred_benchmark as a keyword argument when calling "
+                "the metric."
+            )
+            raise ValueError(msg)
+
+        relative_errors = _relative_error(y_true, y_pred, y_pred_benchmark)
+        squared = np.square(np.asarray(relative_errors, dtype="float64"))
+        squared = np.where(squared == 0.0, EPS, squared)
+
+        log_squared = np.log(squared)
+        log_sum = log_squared.sum(axis=0)
+        n = squared.shape[0]
+        expon = 0.5 if self.square_root else 1.0
+
+        if n == 1:
+            # jackknife is not defined for a single time point,
+            # the metric value itself is returned
+            raw_values = np.exp(expon * log_squared / n)
+        else:
+            value_all = np.exp(expon * log_sum / n)
+            value_loo = np.exp(expon * (log_sum - log_squared) / (n - 1))
+            raw_values = n * value_all - (n - 1) * value_loo
+
+        if isinstance(y_true, pd.DataFrame):
+            pseudo_values = pd.DataFrame(
+                raw_values, index=y_true.index, columns=y_true.columns
+            )
+        else:
+            pseudo_values = pd.DataFrame(raw_values)
+
+        pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
+
+        return self._handle_multioutput(pseudo_values, multioutput)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
