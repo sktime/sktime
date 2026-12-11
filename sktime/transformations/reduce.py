@@ -128,7 +128,7 @@ class TimeBinner(BaseTransformer):
             assert callable(aggfunc), (
                 "aggfunc should be callable withsignature 1D -> float"
             )
-            if aggfunc.__name__ == "<lambda>":
+            if getattr(aggfunc, "__name__", None) == "<lambda>":
                 warnings.warn(
                     "Save and load will not work with lambda functions",
                     stacklevel=2,
