@@ -881,3 +881,84 @@ def test_gmrelse_evaluate_by_index_single_time_point(square_root):
     expected = metric.evaluate(y_true, y_pred, y_pred_benchmark=y_bench)
 
     np.testing.assert_allclose(np.asarray(by_index), np.array([expected]))
+
+
+def _gmrse_reference(y_true, y_pred, y_bench, weights=None, square_root=False):
+    """Reference GMRSE on numpy arrays, with optional weights per time point."""
+    eps = np.finfo(np.float64).eps
+    denominator = y_true - y_bench
+    denominator = np.where(
+        denominator >= 0,
+        np.maximum(denominator, eps),
+        np.minimum(denominator, -eps),
+    )
+    squared = np.square((y_true - y_pred) / denominator)
+    squared = np.where(squared == 0.0, eps, squared)
+    log_squared = np.log(squared)
+    if weights is None:
+        value = np.exp(log_squared.mean(axis=0))
+    else:
+        weighted_log = weights.reshape(-1, 1) * log_squared
+        value = np.exp(weighted_log.sum(axis=0) / weights.sum())
+    return np.sqrt(value) if square_root else value
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_gmrelse_evaluate_by_index_with_horizon_weight(square_root):
+    """GMRSE evaluate_by_index drops the omitted horizon_weight, as before."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    rng = np.random.RandomState(7)
+    n = 6
+    y_true = rng.rand(n, 2) + 1.0
+    y_pred = rng.rand(n, 2) + 1.0
+    y_bench = rng.rand(n, 2) + 1.0
+    w = np.array([1.0, 3.0, 0.5, 2.0, 1.5, 2.5])
+
+    index = pd.RangeIndex(n)
+    metric = GeometricMeanRelativeSquaredError(
+        square_root=square_root, multioutput="raw_values"
+    )
+    by_index = metric.evaluate_by_index(
+        pd.DataFrame(y_true, index=index),
+        pd.DataFrame(y_pred, index=index),
+        y_pred_benchmark=pd.DataFrame(y_bench, index=index),
+        horizon_weight=w,
+    )
+
+    full = _gmrse_reference(y_true, y_pred, y_bench, w, square_root)
+    expected = [
+        n * full
+        - (n - 1)
+        * _gmrse_reference(
+            np.delete(y_true, i, axis=0),
+            np.delete(y_pred, i, axis=0),
+            np.delete(y_bench, i, axis=0),
+            np.delete(w, i),
+            square_root,
+        )
+        for i in range(n)
+    ]
+
+    np.testing.assert_allclose(np.asarray(by_index), np.asarray(expected))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_rejects_non_finite_input():
+    """GMRSE evaluate_by_index rejects non-finite values, as evaluate does."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0], "b": [np.nan, 0.0]})
+    y_pred = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+
+    metric = GeometricMeanRelativeSquaredError()
+    with pytest.raises(ValueError):
+        metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)

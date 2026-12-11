@@ -16,6 +16,7 @@ from sktime.performance_metrics.forecasting._functions import (
     EPS,
     geometric_mean_relative_squared_error,
 )
+from sktime.utils.sklearn import _check_reg_targets
 
 
 class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
@@ -180,22 +181,50 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
             )
             raise ValueError(msg)
 
-        relative_errors = _relative_error(y_true, y_pred, y_pred_benchmark)
+        # validate the inputs as the functional metric does, e.g. reject
+        # non-finite values, which the output mean would otherwise drop
+        _, y_true_checked, y_pred_checked, _ = _check_reg_targets(
+            y_true, y_pred, multioutput
+        )
+        _, _, y_benchmark_checked, _ = _check_reg_targets(
+            y_true, y_pred_benchmark, multioutput
+        )
+
+        relative_errors = _relative_error(
+            y_true_checked, y_pred_checked, y_benchmark_checked
+        )
         squared = np.square(np.asarray(relative_errors, dtype="float64"))
         squared = np.where(squared == 0.0, EPS, squared)
 
         log_squared = np.log(squared)
-        log_sum = log_squared.sum(axis=0)
         n = squared.shape[0]
         expon = 0.5 if self.square_root else 1.0
+
+        horizon_weight = kwargs.get("horizon_weight", None)
+        if horizon_weight is None:
+            weighted_log = log_squared
+            weight_sum = n
+            weight_loo = n - 1
+        else:
+            weight = np.asarray(horizon_weight, dtype="float64").reshape(-1, 1)
+            if weight.shape[0] != n:
+                msg = (
+                    "horizon_weight must have the same length as y_true, "
+                    f"found {weight.shape[0]} and {n}."
+                )
+                raise ValueError(msg)
+            weighted_log = weight * log_squared
+            weight_sum = weight.sum()
+            weight_loo = weight_sum - weight
 
         if n == 1:
             # jackknife is not defined for a single time point,
             # the metric value itself is returned
-            raw_values = np.exp(expon * log_squared / n)
+            raw_values = np.exp(expon * weighted_log.sum(axis=0) / weight_sum)
         else:
-            value_all = np.exp(expon * log_sum / n)
-            value_loo = np.exp(expon * (log_sum - log_squared) / (n - 1))
+            log_sum = weighted_log.sum(axis=0)
+            value_all = np.exp(expon * log_sum / weight_sum)
+            value_loo = np.exp(expon * (log_sum - weighted_log) / weight_loo)
             raw_values = n * value_all - (n - 1) * value_loo
 
         if isinstance(y_true, pd.DataFrame):
