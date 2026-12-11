@@ -1,6 +1,8 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Interfaces to estimators from darts by Unit8."""
 
+from skbase.utils.dependencies import _check_soft_dependencies
+
 from sktime.forecasting.base.adapters._darts import (
     FUTURE_LAGS_TYPE,
     LAGS_TYPE,
@@ -159,7 +161,6 @@ class DartsRegressionModel(_DartsRegressionAdapter):
 
     def _create_forecaster(self: "DartsRegressionModel"):
         """Create Darts model."""
-        from darts.models import RegressionModel
         from sklearn.base import clone
         from sklearn.linear_model import LinearRegression
 
@@ -167,6 +168,15 @@ class DartsRegressionModel(_DartsRegressionAdapter):
             self._model = LinearRegression(n_jobs=-1)
         else:
             self._model = clone(self.model)
+
+        # RegressionModel was deprecated in darts 0.36.0 in favour of SKLearnModel
+        # darts is distributed as "darts" and "u8darts", so we need to check both
+        if _check_soft_dependencies(
+            "u8darts>=0.36.0", severity="none"
+        ) or _check_soft_dependencies("darts>=0.36.0", severity="none"):
+            from darts.models import SKLearnModel as RegressionModel
+        else:
+            from darts.models import RegressionModel
 
         model = RegressionModel(
             lags=self.lags,

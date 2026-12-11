@@ -4,13 +4,14 @@
 
 import importlib
 import re
+import warnings
 
 import numpy as np
 import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
-from sktime.datasets import load_longley
+from sktime.datasets import load_airline, load_longley
 from sktime.forecasting.darts import (
     DartsLinearRegressionModel,
     DartsRegressionModel,
@@ -269,3 +270,22 @@ def test_darts_regression_parity(model):
     pred_sktime = sktime_model.predict(list(range(1, 7)))
 
     np.testing.assert_allclose(pred_sktime.to_numpy(), darts_pred.to_numpy(), rtol=1e-4)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DartsRegressionModel),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_darts_regression_model_no_regressionmodel_deprecation_warning():
+    """Test that fit does not raise darts RegressionModel DeprecationWarning."""
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        DartsRegressionModel(lags=12, output_chunk_length=3).fit(load_airline())
+
+    deprecation_messages = [
+        str(w.message)
+        for w in record
+        if issubclass(w.category, DeprecationWarning)
+        and "RegressionModel" in str(w.message)
+    ]
+    assert not deprecation_messages, deprecation_messages
