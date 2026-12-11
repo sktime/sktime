@@ -287,16 +287,17 @@ class ElbowClassSum(BaseTransformer):
         centroids_no_y = centroids.drop("class_vals", axis=1)
         centroids_no_y.columns = X.columns
 
+        # pairwise trafos that reshape by shared time labels need local 0..T-1 indexes;
+        # plain callables keep the original time labels in nested Series cells.
         X_norm = _reset_panel_time_index(X)
         dists = []
         for c in X.columns:
-            Xc = X_norm[[c]]
-            # plain callables are documented to expect nested_univ Series cells
             if callable(t) and not isinstance(t, BasePairwiseTransformerPanel):
-                Xc = convert(Xc, "pd-multiindex", "nested_univ")
+                # preserve original time labels for index-sensitive callables
+                Xc = convert(X[[c]], "pd-multiindex", "nested_univ")
                 dists.append(np.asarray(t(Xc)).sum())
             else:
-                dists.append(t(Xc).sum())
+                dists.append(t(X_norm[[c]]).sum())
         dists = pd.Series(dists)
         self.distance_frame_ = dists
 

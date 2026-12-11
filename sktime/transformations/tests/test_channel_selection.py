@@ -91,3 +91,34 @@ def test_elbow_class_sum_interleaved_and_callable():
         return np.ones((n, m))
 
     ElbowClassSum(distance=nest_ones).fit(Xm, y)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ElbowClassSum),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_elbow_class_sum_callable_preserves_time_index_scores():
+    """Index-sensitive callables must see original nested Series indexes."""
+    # shared non-default time labels [10, 20]; reset to 0..1 would change the score
+    idx = pd.MultiIndex.from_product([[0, 1, 2, 3], [10, 20]])
+    X = pd.DataFrame(
+        {
+            "a": np.arange(8, dtype=float),
+            "b": np.arange(10, 18, dtype=float),
+        },
+        index=idx,
+    )
+    y = np.array([0, 0, 1, 1])
+
+    def index_sum_dist(X_panel, X2=None):
+        assert isinstance(X_panel.iloc[0, 0], pd.Series)
+        score = float(sum(float(s.index.to_numpy().sum()) for s in X_panel.iloc[:, 0]))
+        n = len(X_panel)
+        return np.full((n, n), score)
+
+    cs = ElbowClassSum(distance=index_sum_dist)
+    cs.fit(X, y)
+    # each series index sums to 10+20=30; four series → 120; matrix sum ×16
+    expected = 120.0 * 16
+    assert cs.distance_frame_.tolist() == pytest.approx([expected, expected])
+    # if labels were reset to 0..1, score would be (0+1)*4*16 = 64
