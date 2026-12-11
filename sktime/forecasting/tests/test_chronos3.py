@@ -29,6 +29,93 @@ _SKIP_REASON = "run test only if softdeps are present and incrementally (if requ
 #   transformers 5.27.0, numpy 2.5.5, pandas 3.1.2
 # - device_map="cpu", dtype=torch.float32 pinned for cross-platform BLAS
 #   reproducibility (Linux/macOS/Windows) and to avoid xdist refs/main races.
+#
+# Generator snippet (run in a standalone venv with `chronos-forecasting==3.0.0`):
+#
+#     import numpy as np
+#     import torch
+#     from chronos import Chronos3Pipeline
+#
+#     REVISION = "2e83f1493447bff4ff28c9e810298afca3d52273"
+#     AIRLINE = [...]  # 144 monthly counts from sktime.datasets.load_airline()
+#     pipe = Chronos3Pipeline.from_pretrained(
+#         "amazon/chronos-3-tiny",
+#         revision=REVISION,
+#         device_map="cpu",
+#         dtype=torch.float32,
+#     )
+#     pipe.model.eval()
+#     q_idx = lambda q: pipe.quantiles.index(q)
+#
+#     # 1a / 1b. Univariate airline (default vs truncated + non-default options)
+#     y_air = np.asarray(AIRLINE[:-16], dtype=np.float32)
+#     p_def = pipe.predict([{"target": y_air}], prediction_length=16)[0]
+#     airline_default = p_def[0, q_idx(0.5), :3].tolist()
+#     p_trunc = pipe.predict(
+#         [{"target": y_air}],
+#         prediction_length=16,
+#         context_length=50,
+#         symmetric_averaging=False,
+#         context_upsampling=False,
+#     )[0]
+#     airline_truncated = p_trunc[0, q_idx(0.5), :3].tolist()
+#
+#     # 2. Multivariate (3 variates, T=100, horizon=12)
+#     target_mv = np.random.default_rng(0).standard_normal((3, 100)).astype(np.float32)
+#     p_mv = pipe.predict([{"target": target_mv}], prediction_length=12)[0]
+#     multivariate = p_mv[:, q_idx(0.5), :3].T.tolist()
+#
+#     # 3. Past-only + known-future covariates (T=80, horizon=8) + 0.1/0.9 quantiles
+#     rng_cov = np.random.default_rng(1)
+#     target_cov = rng_cov.standard_normal(80).astype(np.float32)
+#     past_cov1 = rng_cov.standard_normal(80).astype(np.float32)
+#     past_cov2 = rng_cov.standard_normal(80).astype(np.float32)
+#     future_cov1 = rng_cov.standard_normal(8).astype(np.float32)
+#     p_cov = pipe.predict(
+#         [{
+#             "target": target_cov,
+#             "past_covariates": {"cov1": past_cov1, "cov2": past_cov2},
+#             "future_covariates": {"cov1": future_cov1},
+#         }],
+#         prediction_length=8,
+#     )[0]
+#     covariates = p_cov[0, q_idx(0.5), :3].tolist()
+#     covariates_quantiles = {q: p_cov[0, q_idx(q), :3].tolist() for q in (0.1, 0.9)}
+#
+#     # 4. Mixed numeric + categorical covariates (T=56, horizon=6)
+#     rng_cat = np.random.default_rng(7)
+#     cat_target = rng_cat.standard_normal(56).astype(np.float32)
+#     cat_past_num = rng_cat.standard_normal(56).astype(np.float32)
+#     cat_fut_num = rng_cat.standard_normal(6).astype(np.float32)
+#     p_cat = pipe.predict(
+#         [{
+#             "target": cat_target,
+#             "past_covariates": {
+#                 "num": cat_past_num,
+#                 "label": np.array(["a", "b", "c"] * 19)[:56].astype(object),
+#                 "flag": np.array([True, False] * 28, dtype=object),
+#                 "tier": np.array([1, 2] * 24 + [2, 3] * 4, dtype=object),
+#             },
+#             "future_covariates": {
+#                 "num": cat_fut_num,
+#                 "label": np.array(
+#                     ["b", "unseen", "a", "c", "unseen", "b"], dtype=object
+#                 ),
+#                 "flag": np.array(
+#                     [False, True, False, True, False, True], dtype=object
+#                 ),
+#                 "tier": np.array([1, 3, 4, 2, 1, 4], dtype=object),
+#             },
+#         }],
+#         prediction_length=6,
+#         symmetric_averaging=False,
+#         context_upsampling=False,
+#     )[0]
+#     categorical_covariates = p_cat[0, q_idx(0.5), :].tolist()
+#
+# Note: airline forecasts are exact ``.0`` integers because ``load_airline`` is
+# integer-valued and Chronos-3 defaults to ``snap_integers=True``; the other
+# reference cases verify unrounded float32 values.
 _CHRONOS3_TINY_MODEL = "amazon/chronos-3-tiny"
 _CHRONOS3_TINY_REVISION = "2e83f1493447bff4ff28c9e810298afca3d52273"
 
@@ -59,6 +146,20 @@ _CHRONOS3_COVARIATES_EXPECTED_HEAD = [
     -0.08296376466751099,
     -0.14804133772850037,
     -0.06964464485645294,
+]
+
+_CHRONOS3_COVARIATES_EXPECTED_QUANTILES = {
+    0.1: [-1.2347228527069092, -1.29743492603302, -1.2254514694213867],
+    0.9: [1.066835880279541, 1.0278782844543457, 1.0995303392410278],
+}
+
+_CHRONOS3_CATEGORICAL_EXPECTED = [
+    0.1757023185491562,
+    -0.11942324042320251,
+    0.20456184446811676,
+    0.07487384974956512,
+    0.004818573594093323,
+    0.2504405975341797,
 ]
 
 
@@ -155,6 +256,16 @@ def test_chronos3_covariates_match_source_reference():
         rtol=1e-5,
         atol=1e-4,
     )
+
+    alphas = list(_CHRONOS3_COVARIATES_EXPECTED_QUANTILES)
+    q_pred = forecaster.predict_quantiles(fh=fh, X=X_future, alpha=alphas)
+    for alpha, expected_q in _CHRONOS3_COVARIATES_EXPECTED_QUANTILES.items():
+        np.testing.assert_allclose(
+            q_pred[("target", alpha)].iloc[:3].to_numpy(),
+            np.asarray(expected_q, dtype=np.float32),
+            rtol=1e-5,
+            atol=1e-4,
+        )
 
 
 @pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
@@ -356,36 +467,9 @@ def test_chronos3_categorical_covariates_match_upstream_and_survive_update():
     forecaster.update(y_all.iloc[n_fit:], X=X_upd)
     y_pred = forecaster.predict(fh=fh, X=X_fut)
 
-    # Compare directly against upstream Chronos3Pipeline.predict
-    up_input = {
-        "target": y_all["target"].to_numpy(dtype=np.float32),
-        "past_covariates": {
-            "num": past_num,
-            "label": past_str.astype(object),
-            "flag": past_bool.astype(object),
-            "tier": np.concatenate(
-                [fit_tier.astype(object), upd_tier.astype(object)]
-            ),
-        },
-        "future_covariates": {
-            "num": X_fut["num"].to_numpy(dtype=np.float32),
-            "label": X_fut["label"].to_numpy(dtype=object),
-            "flag": X_fut["flag"].to_numpy(dtype=object),
-            "tier": fut_tier.astype(object),
-        },
-    }
-    up_tensor = forecaster.model_pipeline.predict(
-        [up_input],
-        prediction_length=horizon,
-        symmetric_averaging=False,
-        context_upsampling=False,
-    )[0]
-    median_idx = forecaster.model_pipeline.quantiles.index(0.5)
-    expected = up_tensor[0, median_idx, :].numpy()
-
     np.testing.assert_allclose(
         y_pred.to_numpy().ravel(),
-        expected,
+        np.asarray(_CHRONOS3_CATEGORICAL_EXPECTED, dtype=np.float32),
         rtol=1e-5,
-        atol=1e-5,
+        atol=1e-4,
     )
