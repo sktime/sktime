@@ -11,7 +11,6 @@ __author__ = [
 __all__ = []
 
 import os
-import tempfile
 
 import numpy as np
 import pandas as pd
@@ -32,880 +31,245 @@ from sktime.datasets._data_io import MODULE, _load_provided_dataset
 from sktime.datasets._readers_writers.tsf import _convert_tsf_to_hierarchical
 from sktime.datatypes import check_is_mtype
 
-
-# TODO: Refactor this, create a file and test tsfile instead of creating and
-# checking in the same function
-def test_load_from_tsfile_to_dataframe():
-    """Test the load_from_tsfile_to_dataframe() function."""
-    # Test that an empty file is classed an invalid
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = ""
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file and assert that it is invalid
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-    finally:
-        os.remove(path)
-    # Test that a file with an incomplete set of metadata is invalid
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps true\n@univariate true\n"
-            )
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file and assert that it is invalid
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-    finally:
-        os.remove(path)
-    # Test that a file with a complete set of metadata but no data is invalid
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel false\n@data"
-            )
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file and assert that it is invalid
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-    finally:
-        os.remove(path)
-    # Test that a file with a complete set of metadata and no data but
-    # invalid metadata values is invalid
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = (
-                "@problemName\n@timeStamps\n@univariate true\n@classLabel false\n@data"
-            )
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file and assert that it is invalid
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-    finally:
-        os.remove(path)
-    # Test that a file with a complete set of metadata and a single
-    # case/dimension parses correctly
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2)"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file
-            df = load_from_tsfile_to_dataframe(path)
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-            np.testing.assert_equal(len(df), 1)
-            np.testing.assert_equal(len(df.columns), 1)
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 1)
-            series = df["dim_0"][0]
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-    finally:
-        os.remove(path)
-    # Test that a file with a complete set of metadata and 2 cases with 3
-    # dimensions parses correctly
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6)\n"
-            file_contents += "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16)     \n"
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file
-            df = load_from_tsfile_to_dataframe(path)
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-            np.testing.assert_equal(len(df), 2)
-            np.testing.assert_equal(len(df.columns), 3)
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 3.0)
-            np.testing.assert_equal(series[1], 4.0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 15.0)
-            np.testing.assert_equal(series[1], 16.0)
-    finally:
-        os.remove(path)
-    # Test that a file with a complete set of metadata and time-series of
-    # different length parses correctly
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3):(0, 5), (1, 6)\n"
-            file_contents += "(0, 11), (1, 12):(0, 13), (1,14):(0, 15)\n"
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-            # Parse the file
-            df = load_from_tsfile_to_dataframe(path)
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-
-            np.testing.assert_equal(len(df), 2)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 1)
-            np.testing.assert_equal(series[0], 3.0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 1)
-            np.testing.assert_equal(series[0], 15.0)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data but an
-    # inconsistent number of dimensions across cases is classed as invalid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6)\n"
-            file_contents += "(0, 11), (1, 12):(0, 13), (1,14)    \n"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file and assert that it is invalid
-
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data but missing
-    # values after a tuple is classed as invalid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5),\n"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file and assert that it is invalid
-
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data and some
-    # empty dimensions is classed as valid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):     :(0, 5), (1, 6)\n"
-            file_contents += "(0, 11), (1, 12):(0, 13), (1,14)    :       \n"
-            file_contents += (
-                "(0, 21), (1, 22):(0, 23), (1,24)    :   (0,25), (1, 26)    \n"
-            )
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file
-
-            df = load_from_tsfile_to_dataframe(path)
-
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-
-            np.testing.assert_equal(len(df), 3)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_0"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 21.0)
-            np.testing.assert_equal(series[1], 22.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_1"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 23.0)
-            np.testing.assert_equal(series[1], 24.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 0)
-
-            series = df["dim_2"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 25.0)
-            np.testing.assert_equal(series[1], 26.0)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data that
-    # contains datetimes as timestamps and has some empty dimensions is
-    # classed as valid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += (
-                "(01/01/2019 00:00:00, 1),  (01/02/2019 "
-                "00:00:00, 2)  :                               "
-                "                      : (01/05/2019 00:00:00, "
-                "5), (01/06/2019 00:00:00, 6)\n"
-            )
-            file_contents += (
-                "(01/01/2020 00:00:00, 11), (01/02/2020 "
-                "00:00:00, 12) : (01/03/2020 00:00:00, 13), "
-                "(01/04/2020 00:00:00, 14) :  \n"
-            )
-            file_contents += (
-                "(01/01/2021 00:00:00, 21), (01/02/2021 "
-                "00:00:00, 22) : (01/03/2021 00:00:00, 23), "
-                "(01/04/2021 00:00:00, 24) :  \n"
-            )
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file
-
-            df = load_from_tsfile_to_dataframe(path)
-
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-
-            np.testing.assert_equal(len(df), 3)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series["01/01/2019"], 1.0)
-            np.testing.assert_equal(series["01/02/2019"], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series["01/01/2020"], 11.0)
-            np.testing.assert_equal(series["01/02/2020"], 12.0)
-
-            series = df["dim_0"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series["01/01/2021"], 21.0)
-            np.testing.assert_equal(series["01/02/2021"], 22.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series["01/03/2020"], 13.0)
-            np.testing.assert_equal(series["01/04/2020"], 14.0)
-
-            series = df["dim_1"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series["01/03/2021"], 23.0)
-            np.testing.assert_equal(series["01/04/2021"], 24.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series["01/05/2019"], 5.0)
-            np.testing.assert_equal(series["01/06/2019"], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 0)
-
-            series = df["dim_2"][2]
-            np.testing.assert_equal(len(series), 0)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file that mixes timestamp conventions is invalid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += (
-                "(01/01/2019 00:00:00, 1),  (01/02/2019 "
-                "00:00:00, 2)  :                               "
-                "                      : (01/05/2019 00:00:00, "
-                "5), (01/06/2019 00:00:00, 6)\n"
-            )
-            file_contents += (
-                "(00, 11), (1, 12) : (01/03/2020 00:00:00, 13), "
-                "(01/04/2020 00:00:00, 14) :  \n"
-            )
-            file_contents += (
-                "(01/01/2021 00:00:00, 21), (01/02/2021 "
-                "00:00:00, 22) : (01/03/2021 00:00:00, 23), "
-                "(01/04/2021 00:00:00, 24) :  \n"
-            )
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file and assert that it is invalid
-
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data but missing
-    # classes is classed as invalid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel true 0 1 "
-                "2\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6)\n"
-            file_contents += "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16)     \n"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file and assert that it is invalid
-
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data but invalid
-    # classes is classed as invalid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel true 0 1 "
-                "2\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6) : 0 \n"
-            file_contents += (
-                "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16)   : 3  \n"
-            )
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file and assert that it is invalid
-
-            np.testing.assert_raises(IOError, load_from_tsfile_to_dataframe, path)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data with classes
-    # is classed as valid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "true\n@univariate true\n@classLabel true 0 1 "
-                "2\n@data\n"
-            )
-            file_contents += "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6): 0\n"
-            file_contents += (
-                "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16): 2     \n"
-            )
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file
-
-            df, y = load_from_tsfile_to_dataframe(path)
-
-            # Test the DataFrame of X values returned accurately reflects
-            # the data in the file
-
-            np.testing.assert_equal(len(df), 2)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 3.0)
-            np.testing.assert_equal(series[1], 4.0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 2)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 15.0)
-            np.testing.assert_equal(series[1], 16.0)
-
-            # Test that the class values are as expected
-
-            np.testing.assert_equal(len(y), 2)
-            np.testing.assert_equal(y[0], "0")
-            np.testing.assert_equal(y[1], "2")
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data, with no
-    # timestamps, is classed as valid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "false\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "1,2:3,4:5,6\n"
-            file_contents += "11,12:13,14:15,16\n"
-            file_contents += "21,22:23,24:25,26\n"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file
-
-            df = load_from_tsfile_to_dataframe(path)
-
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-
-            np.testing.assert_equal(len(df), 3)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_0"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 21.0)
-            np.testing.assert_equal(series[1], 22.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 3.0)
-            np.testing.assert_equal(series[1], 4.0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_1"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 23.0)
-            np.testing.assert_equal(series[1], 24.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 15.0)
-            np.testing.assert_equal(series[1], 16.0)
-
-            series = df["dim_2"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 25.0)
-            np.testing.assert_equal(series[1], 26.0)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data, with no
-    # timestamps and some empty dimensions, is classed as valid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "false\n@univariate true\n@classLabel "
-                "false\n@data\n"
-            )
-            file_contents += "1,2::5,6\n"
-            file_contents += "11,12:13,14:15,16\n"
-            file_contents += "21,22:23,24:\n"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file
-
-            df = load_from_tsfile_to_dataframe(path)
-
-            # Test the DataFrame returned accurately reflects the data in
-            # the file
-
-            np.testing.assert_equal(len(df), 3)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_0"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 21.0)
-            np.testing.assert_equal(series[1], 22.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_1"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 23.0)
-            np.testing.assert_equal(series[1], 24.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 15.0)
-            np.testing.assert_equal(series[1], 16.0)
-
-            series = df["dim_2"][2]
-            np.testing.assert_equal(len(series), 0)
-
-    finally:
-        os.remove(path)
-
-    # Test that a file with a complete set of metadata and data, with no
-    # timestamps and some empty dimensions and classes, is classed as valid
-
-    fd, path = tempfile.mkstemp()
-    try:
-        with os.fdopen(fd, "w") as tmp_file:
-            # Write the contents of the file
-
-            file_contents = (
-                "@problemName Test Problem\n@timeStamps "
-                "false\n@univariate true\n@classLabel true cat "
-                "bear dog\n@data\n"
-            )
-            file_contents += "1,2::5,6:cat  \n"
-            file_contents += "11,12:13,14:15,16:  dog\n"
-            file_contents += "21,22:23,24::   bear   \n"
-
-            tmp_file.write(file_contents)
-            tmp_file.flush()
-
-            # Parse the file
-
-            df, y = load_from_tsfile_to_dataframe(path)
-
-            # Test the DataFrame of X values returned accurately reflects
-            # the data in the file
-
-            np.testing.assert_equal(len(df), 3)
-            np.testing.assert_equal(len(df.columns), 3)
-
-            series = df["dim_0"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_0"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 1.0)
-            np.testing.assert_equal(series[1], 2.0)
-
-            series = df["dim_0"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 11.0)
-            np.testing.assert_equal(series[1], 12.0)
-
-            series = df["dim_0"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 21.0)
-            np.testing.assert_equal(series[1], 22.0)
-
-            series = df["dim_1"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_1"][0]
-            np.testing.assert_equal(len(series), 0)
-
-            series = df["dim_1"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 13.0)
-            np.testing.assert_equal(series[1], 14.0)
-
-            series = df["dim_1"][2]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 23.0)
-            np.testing.assert_equal(series[1], 24.0)
-
-            series = df["dim_2"]
-            np.testing.assert_equal(len(series), 3)
-
-            series = df["dim_2"][0]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 5.0)
-            np.testing.assert_equal(series[1], 6.0)
-
-            series = df["dim_2"][1]
-            np.testing.assert_equal(len(series), 2)
-            np.testing.assert_equal(series[0], 15.0)
-            np.testing.assert_equal(series[1], 16.0)
-
-            series = df["dim_2"][2]
-            np.testing.assert_equal(len(series), 0)
-
-            # Test that the class values are as expected
-
-            np.testing.assert_equal(len(y), 3)
-            np.testing.assert_equal(y[0], "cat")
-            np.testing.assert_equal(y[1], "dog")
-            np.testing.assert_equal(y[2], "bear")
-
-    finally:
-        os.remove(path)
+_TS_HEADER_TIMESTAMPS = (
+    "@problemName Test Problem\n"
+    "@timeStamps true\n"
+    "@univariate true\n"
+    "@classLabel false\n"
+    "@data\n"
+)
+_TS_HEADER_NO_TIMESTAMPS = (
+    "@problemName Test Problem\n"
+    "@timeStamps false\n"
+    "@univariate true\n"
+    "@classLabel false\n"
+    "@data\n"
+)
+
+
+def _write_ts_file(tmp_path, contents):
+    """Write contents to a temporary .ts file and return its path as a string."""
+    ts_file = tmp_path / "test.ts"
+    ts_file.write_text(contents, encoding="utf-8")
+    return str(ts_file)
+
+
+def _assert_nested_df_values(df, expected):
+    """Assert nested DataFrame columns and per-cell Series values match expected."""
+    assert len(df.columns) == len(expected)
+    for col, expected_rows in expected.items():
+        assert len(df[col]) == len(expected_rows)
+        for idx, expected_vals in enumerate(expected_rows):
+            np.testing.assert_array_equal(df[col][idx].to_numpy(), expected_vals)
+
+
+@pytest.mark.parametrize(
+    "file_contents",
+    [
+        "",
+        "@problemName Test Problem\n@timeStamps true\n@univariate true\n",
+        (
+            "@problemName Test Problem\n@timeStamps "
+            "true\n@univariate true\n@classLabel false\n@data"
+        ),
+        "@problemName\n@timeStamps\n@univariate true\n@classLabel false\n@data",
+        (
+            _TS_HEADER_TIMESTAMPS
+            + "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6)\n"
+            + "(0, 11), (1, 12):(0, 13), (1,14)    \n"
+        ),
+        _TS_HEADER_TIMESTAMPS + "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5),\n",
+        (
+            _TS_HEADER_TIMESTAMPS
+            + "(01/01/2019 00:00:00, 1),  (01/02/2019 00:00:00, 2)  :   "
+            + ": (01/05/2019 00:00:00, 5), (01/06/2019 00:00:00, 6)\n"
+            + "(00, 11), (1, 12) : (01/03/2020 00:00:00, 13), "
+            + "(01/04/2020 00:00:00, 14) :  \n"
+            + "(01/01/2021 00:00:00, 21), (01/02/2021 00:00:00, 22) : "
+            + "(01/03/2021 00:00:00, 23), (01/04/2021 00:00:00, 24) :  \n"
+        ),
+        (
+            "@problemName Test Problem\n@timeStamps true\n@univariate true\n"
+            "@classLabel true 0 1 2\n@data\n"
+            "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6)\n"
+            "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16)     \n"
+        ),
+        (
+            "@problemName Test Problem\n@timeStamps true\n@univariate true\n"
+            "@classLabel true 0 1 2\n@data\n"
+            "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6) : 0 \n"
+            "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16)   : 3  \n"
+        ),
+    ],
+    ids=[
+        "empty_file",
+        "incomplete_metadata",
+        "metadata_without_data",
+        "invalid_metadata_values",
+        "inconsistent_dimensions",
+        "trailing_comma_missing_tuple",
+        "mixed_timestamp_conventions",
+        "missing_class_labels",
+        "invalid_class_label",
+    ],
+)
+def test_load_from_tsfile_to_dataframe_invalid(tmp_path, file_contents):
+    """Test that invalid .ts files raise OSError."""
+    path = _write_ts_file(tmp_path, file_contents)
+    with pytest.raises(OSError):
+        load_from_tsfile_to_dataframe(path)
+
+
+@pytest.mark.parametrize(
+    "file_contents, expected",
+    [
+        (
+            _TS_HEADER_TIMESTAMPS + "(0, 1), (1, 2)",
+            {"dim_0": [[1.0, 2.0]]},
+        ),
+        (
+            _TS_HEADER_TIMESTAMPS
+            + "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6)\n"
+            + "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16)     \n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0]],
+                "dim_1": [[3.0, 4.0], [13.0, 14.0]],
+                "dim_2": [[5.0, 6.0], [15.0, 16.0]],
+            },
+        ),
+        (
+            _TS_HEADER_TIMESTAMPS
+            + "(0, 1), (1, 2):(0, 3):(0, 5), (1, 6)\n"
+            + "(0, 11), (1, 12):(0, 13), (1,14):(0, 15)\n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0]],
+                "dim_1": [[3.0], [13.0, 14.0]],
+                "dim_2": [[5.0, 6.0], [15.0]],
+            },
+        ),
+        (
+            _TS_HEADER_TIMESTAMPS
+            + "(0, 1), (1, 2):     :(0, 5), (1, 6)\n"
+            + "(0, 11), (1, 12):(0, 13), (1,14)    :       \n"
+            + "(0, 21), (1, 22):(0, 23), (1,24)    :   (0,25), (1, 26)    \n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0], [21.0, 22.0]],
+                "dim_1": [[], [13.0, 14.0], [23.0, 24.0]],
+                "dim_2": [[5.0, 6.0], [], [25.0, 26.0]],
+            },
+        ),
+        (
+            _TS_HEADER_NO_TIMESTAMPS
+            + "1,2:3,4:5,6\n"
+            + "11,12:13,14:15,16\n"
+            + "21,22:23,24:25,26\n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0], [21.0, 22.0]],
+                "dim_1": [[3.0, 4.0], [13.0, 14.0], [23.0, 24.0]],
+                "dim_2": [[5.0, 6.0], [15.0, 16.0], [25.0, 26.0]],
+            },
+        ),
+        (
+            _TS_HEADER_NO_TIMESTAMPS
+            + "1,2::5,6\n"
+            + "11,12:13,14:15,16\n"
+            + "21,22:23,24:\n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0], [21.0, 22.0]],
+                "dim_1": [[], [13.0, 14.0], [23.0, 24.0]],
+                "dim_2": [[5.0, 6.0], [15.0, 16.0], []],
+            },
+        ),
+    ],
+    ids=[
+        "single_case_single_dim",
+        "two_cases_three_dims",
+        "unequal_lengths",
+        "timestamps_empty_dims",
+        "no_timestamps",
+        "no_timestamps_empty_dims",
+    ],
+)
+def test_load_from_tsfile_to_dataframe_valid(tmp_path, file_contents, expected):
+    """Test parsing valid .ts files without class labels."""
+    path = _write_ts_file(tmp_path, file_contents)
+    df = load_from_tsfile_to_dataframe(path)
+    _assert_nested_df_values(df, expected)
+
+
+def test_load_from_tsfile_to_dataframe_datetime_timestamps(tmp_path):
+    """Test parsing a .ts file with datetime timestamps and empty dimensions."""
+    file_contents = (
+        _TS_HEADER_TIMESTAMPS
+        + "(01/01/2019 00:00:00, 1),  (01/02/2019 00:00:00, 2)  :   "
+        + ": (01/05/2019 00:00:00, 5), (01/06/2019 00:00:00, 6)\n"
+        + "(01/01/2020 00:00:00, 11), (01/02/2020 00:00:00, 12) : "
+        + "(01/03/2020 00:00:00, 13), (01/04/2020 00:00:00, 14) :  \n"
+        + "(01/01/2021 00:00:00, 21), (01/02/2021 00:00:00, 22) : "
+        + "(01/03/2021 00:00:00, 23), (01/04/2021 00:00:00, 24) :  \n"
+    )
+    path = _write_ts_file(tmp_path, file_contents)
+    df = load_from_tsfile_to_dataframe(path)
+
+    assert df.shape == (3, 3)
+    assert df["dim_0"][0]["01/01/2019"] == 1.0
+    assert df["dim_0"][0]["01/02/2019"] == 2.0
+    assert df["dim_0"][1]["01/01/2020"] == 11.0
+    assert df["dim_0"][1]["01/02/2020"] == 12.0
+    assert df["dim_0"][2]["01/01/2021"] == 21.0
+    assert df["dim_0"][2]["01/02/2021"] == 22.0
+
+    assert len(df["dim_1"][0]) == 0
+    assert df["dim_1"][1]["01/03/2020"] == 13.0
+    assert df["dim_1"][1]["01/04/2020"] == 14.0
+    assert df["dim_1"][2]["01/03/2021"] == 23.0
+    assert df["dim_1"][2]["01/04/2021"] == 24.0
+
+    assert df["dim_2"][0]["01/05/2019"] == 5.0
+    assert df["dim_2"][0]["01/06/2019"] == 6.0
+    assert len(df["dim_2"][1]) == 0
+    assert len(df["dim_2"][2]) == 0
+
+
+@pytest.mark.parametrize(
+    "file_contents, expected, expected_y",
+    [
+        (
+            "@problemName Test Problem\n@timeStamps true\n@univariate true\n"
+            "@classLabel true 0 1 2\n@data\n"
+            "(0, 1), (1, 2):(0, 3), (1, 4):(0, 5), (1, 6): 0\n"
+            "(0, 11), (1, 12):(0, 13), (1,14):(0, 15), (1, 16): 2     \n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0]],
+                "dim_1": [[3.0, 4.0], [13.0, 14.0]],
+                "dim_2": [[5.0, 6.0], [15.0, 16.0]],
+            },
+            ["0", "2"],
+        ),
+        (
+            "@problemName Test Problem\n@timeStamps false\n@univariate true\n"
+            "@classLabel true cat bear dog\n@data\n"
+            "1,2::5,6:cat  \n"
+            "11,12:13,14:15,16:  dog\n"
+            "21,22:23,24::   bear   \n",
+            {
+                "dim_0": [[1.0, 2.0], [11.0, 12.0], [21.0, 22.0]],
+                "dim_1": [[], [13.0, 14.0], [23.0, 24.0]],
+                "dim_2": [[5.0, 6.0], [15.0, 16.0], []],
+            },
+            ["cat", "dog", "bear"],
+        ),
+    ],
+    ids=["timestamps_with_classes", "no_timestamps_empty_dims_with_classes"],
+)
+def test_load_from_tsfile_to_dataframe_with_classes(
+    tmp_path, file_contents, expected, expected_y
+):
+    """Test parsing valid .ts files with class labels."""
+    path = _write_ts_file(tmp_path, file_contents)
+    df, y = load_from_tsfile_to_dataframe(path)
+    _assert_nested_df_values(df, expected)
+    np.testing.assert_array_equal(y, expected_y)
 
 
 def test_load_from_tsfile():
