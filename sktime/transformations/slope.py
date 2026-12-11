@@ -147,11 +147,14 @@ class SlopeTransformer(BaseTransformer):
         # statistics.mean returns a value of the input type, so the mean of numpy
         # integers would be truncated. Use floats for the fit, and shift integers
         # by their minimum first so that large values keep their differences.
-        # The shift does not change the slope.
+        # The shift is done on Python integers, which do not overflow, so a span
+        # wider than the integer dtype does not wrap. It does not change the slope.
         Y = np.asarray(Y)
         if np.issubdtype(Y.dtype, np.integer):
-            Y = Y - Y.min()
-        Y = Y.astype(float)
+            low = int(Y.min())
+            Y = np.array([int(y) - low for y in Y], dtype=float)
+        else:
+            Y = Y.astype(float)
 
         # Create a list that contains 1,2,3,4,...,len(Y) for the x coordinates.
         X = [(i + 1) for i in range(len(Y))]

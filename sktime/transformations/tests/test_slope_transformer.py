@@ -91,6 +91,29 @@ def test_output_with_integer_series(dtype):
     not run_test_for_class(SlopeTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([-100, 0, 100], dtype=np.int8),
+        np.array([-(2**63), 0, 2**63 - 1], dtype=np.int64),
+        np.array([0, 2**63, 2**64 - 1], dtype=np.uint64),
+    ],
+)
+def test_gradient_of_integer_interval_wider_than_dtype(values):
+    """Test that a span wider than the integer dtype keeps its sign and size."""
+    # max - min does not fit in the dtype, so a shift in the dtype would wrap
+    gradient = SlopeTransformer()._get_gradient(values)
+    expected = SlopeTransformer()._get_gradient(
+        np.array([int(v) for v in values], dtype=float)
+    )
+    assert gradient > 0
+    np.testing.assert_allclose(gradient, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("num_intervals,corr_series_length", [(2, 2), (5, 5), (8, 8)])
 def test_output_dimensions(num_intervals, corr_series_length):
     """Test output dimensions."""
