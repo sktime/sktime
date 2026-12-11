@@ -1,3 +1,4 @@
+# copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implements Chronos-3 forecaster."""
 
 __all__ = ["Chronos3Forecaster"]
@@ -14,17 +15,23 @@ _LOAD_KEYS = frozenset({"device_map", "dtype", "torch_dtype", "revision"})
 class Chronos3Forecaster(BaseForecaster):
     """Interface to the Chronos-3 Zero-Shot Forecaster by Amazon Research.
 
-    Chronos-3 is a family of pretrained time series foundation models developed
-    by Amazon for zero-shot forecasting, available in five sizes from
-    ``amazon/chronos-3-tiny`` to ``amazon/chronos-3-large`` (Apache-2.0 weights).
-    It supports univariate, multivariate, and covariate-informed forecasting,
-    with a context length of up to 32,768 steps and 103 quantile levels from
-    0.001 to 0.999. The official code and announcement are given at [1]_ and [2]_.
+    Chronos-3 is a family of pretrained encoder-only time series foundation
+    models developed by Amazon for zero-shot forecasting (fine-tuning is not
+    supported), available in five ungated sizes from ``amazon/chronos-3-tiny``
+    to ``amazon/chronos-3-large`` under the Apache-2.0 license. It supports
+    univariate, multivariate, and covariate-informed forecasting, with a
+    context length of up to 32,768 steps (longer histories are truncated
+    upstream) and 103 quantile levels from 0.001 to 0.999. The native forecast
+    horizon is 1,024 steps; horizons beyond 1,024 are forecast autoregressively
+    by unrolling quantiles unless ``limit_prediction_length=True`` is set in
+    ``config``. The official code and announcement are given at [1]_ and [2]_.
 
-    Point forecasts returned by ``predict`` are the median (0.5 quantile) of
-    Chronos-3's native quantile grid. Exogenous covariates ``X`` passed in
-    ``fit`` are treated as known-future covariates if also present in the
-    predict-time ``X``, and as past-only covariates otherwise.
+    Chronos-3 outputs quantiles only (no separate mean head), so point
+    forecasts returned by ``predict`` are the median (0.5 quantile) of the
+    native quantile grid. Numeric exogenous covariates ``X`` passed in ``fit``
+    are treated as known-future covariates if also present in the predict-time
+    ``X``, and as past-only covariates otherwise. Calling ``update`` extends
+    the stored context without reloading pretrained weights.
 
     Probabilistic forecasts via ``predict_quantiles``, ``predict_interval``,
     and ``predict_proba`` (returning an ``skpro`` ``HistogramQPD`` with
@@ -38,9 +45,9 @@ class Chronos3Forecaster(BaseForecaster):
     Parameters
     ----------
     model_path : str, default="amazon/chronos-3-base"
-        Path to the Chronos-3 HuggingFace model.
+        Hugging Face repository id or local checkpoint path for Chronos-3.
 
-    config : dict, optional, default=None
+    config : dict or None, default=None
         Configuration overrides forwarded to ``Chronos3Pipeline.from_pretrained``
         (loading keys) or ``Chronos3Pipeline.predict`` (inference keys) [1]_.
         Supported loading keys:
@@ -54,11 +61,12 @@ class Chronos3Forecaster(BaseForecaster):
         - ``"revision"`` : str, optional
             Hugging Face Hub branch, tag, or commit SHA to pin the checkpoint.
 
-        Other keys are forwarded to ``Chronos3Pipeline.predict`` (e.g.
-        ``"batch_size"``, ``"context_length"``, ``"limit_prediction_length"``,
-        ``"symmetric_averaging"``, ``"trend_differencing"``,
-        ``"context_upsampling"``, ``"clip_nonnegative"``, ``"snap_integers"``,
-        ``"nan_context_fallback"``).
+        Other keys are forwarded to ``Chronos3Pipeline.predict`` [1]_:
+        ``"batch_size"`` (int), ``"context_length"`` (int or None),
+        ``"limit_prediction_length"`` (bool), ``"symmetric_averaging"`` (bool),
+        ``"trend_differencing"`` (bool), ``"context_upsampling"`` (bool),
+        ``"clip_nonnegative"`` (bool), ``"snap_integers"`` (bool), and
+        ``"nan_context_fallback"`` (``"zero"`` or None).
 
     Attributes
     ----------
@@ -80,11 +88,14 @@ class Chronos3Forecaster(BaseForecaster):
     >>> forecaster = Chronos3Forecaster("amazon/chronos-3-base")  # doctest: +SKIP
     >>> forecaster.fit(y_train)  # doctest: +SKIP
     >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
+    >>> y_quantiles = forecaster.predict_quantiles(  # doctest: +SKIP
+    ...     fh=3, alpha=[0.1, 0.5, 0.9]
+    ... )
     """
 
     _tags = {
         "category": ["deep_learning", "foundation_model"],
-        "authors": ["hasanfaesal", "abdulfatir", "lostella"],
+        "authors": ["abdulfatir", "shchur", "hasanfaesal"],
         "maintainers": ["hasanfaesal"],
         "python_dependencies": ["chronos-forecasting>=3.0.0,<4.0.0"],
         "capability:exogenous": True,
@@ -102,6 +113,34 @@ class Chronos3Forecaster(BaseForecaster):
         "capability:update": True,
         "tests:vm": True,
         "tests:specific": ["sktime.forecasting.tests.test_chronos3"],
+        # Shorthands for quick use
+        # ------------------------
+        "shorthands": {
+            "chronos_3": (
+                'Chronos3Forecaster(model_path="amazon/chronos-3-base", '
+                'config={"device_map": "auto"})'
+            ),
+            "chronos_3_tiny": (
+                'Chronos3Forecaster(model_path="amazon/chronos-3-tiny", '
+                'config={"device_map": "auto"})'
+            ),
+            "chronos_3_mini": (
+                'Chronos3Forecaster(model_path="amazon/chronos-3-mini", '
+                'config={"device_map": "auto"})'
+            ),
+            "chronos_3_small": (
+                'Chronos3Forecaster(model_path="amazon/chronos-3-small", '
+                'config={"device_map": "auto"})'
+            ),
+            "chronos_3_base": (
+                'Chronos3Forecaster(model_path="amazon/chronos-3-base", '
+                'config={"device_map": "auto"})'
+            ),
+            "chronos_3_large": (
+                'Chronos3Forecaster(model_path="amazon/chronos-3-large", '
+                'config={"device_map": "auto"})'
+            ),
+        },
     }
 
     def __init__(
