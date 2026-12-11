@@ -20,6 +20,36 @@ from sktime.datatypes._panel._convert import from_3d_numpy_to_nested
 from sktime.transformations.base import BaseTransformer
 
 
+def _multiindex_to_numpy3d_by_instance(X):
+    """Convert equal-length pd-multiindex panel to numpy3D by instance groups.
+
+    Groups rows by instance (not by global row order / shared time labels), so
+    interleaved panels and per-instance time indexes convert correctly.
+    """
+    instances = X.index.get_level_values(0).unique()
+    blocks = []
+    for inst in instances:
+        # positional values within the instance; ignore absolute time labels
+        block = X.xs(inst, level=0).to_numpy()
+        blocks.append(block.T)  # (n_vars, n_timepoints)
+    return np.stack(blocks, axis=0)  # (n_instances, n_vars, n_timepoints)
+
+
+def _reset_panel_time_index(X):
+    """Reset each instance's time level to ``0..T-1`` while preserving order."""
+    names = X.index.names
+    pieces = []
+    for inst in X.index.get_level_values(0).unique():
+        block = X.xs(inst, level=0)
+        new_index = pd.MultiIndex.from_product(
+            [[inst], range(len(block))], names=names
+        )
+        block = block.copy()
+        block.index = new_index
+        pieces.append(block)
+    return pd.concat(pieces)
+
+
 def _eu_dist(x, y):
     """Calculate the euclidean distance."""
     from scipy.spatial.distance import euclidean
@@ -244,17 +274,29 @@ class ElbowClassSum(BaseTransformer):
         -------
         self : reference to self.
         """
+        from sktime.dists_kernels import BasePairwiseTransformerPanel
+
         t = self.distance_
 
         start = int(round(time.time() * 1000))
         centroid_obj = _shrunk_centroid(1e-5)
 
-        X_np = convert(X, "pd-multiindex", "numpy3D")
+        # group by instance before numpy3D (handles interleaving / local time labels)
+        X_np = _multiindex_to_numpy3d_by_instance(X)
         centroids = centroid_obj.create_centroid(X_np, y)
         centroids_no_y = centroids.drop("class_vals", axis=1)
         centroids_no_y.columns = X.columns
 
-        dists = [t(X[[c]]).sum() for c in X.columns]
+        X_norm = _reset_panel_time_index(X)
+        dists = []
+        for c in X.columns:
+            Xc = X_norm[[c]]
+            # plain callables are documented to expect nested_univ Series cells
+            if callable(t) and not isinstance(t, BasePairwiseTransformerPanel):
+                Xc = convert(Xc, "pd-multiindex", "nested_univ")
+                dists.append(np.asarray(t(Xc)).sum())
+            else:
+                dists.append(t(Xc).sum())
         dists = pd.Series(dists)
         self.distance_frame_ = dists
 

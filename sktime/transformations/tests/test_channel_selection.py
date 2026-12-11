@@ -1,10 +1,14 @@
 """Channel selection test code."""
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_basic_motions
+from sktime.datatypes import convert_to
 from sktime.tests.test_switch import run_test_for_class
-from sktime.transformations.channel_selection import ElbowClassPairwise
+from sktime.transformations.channel_selection import ElbowClassPairwise, ElbowClassSum
+from sktime.utils._testing.panel import make_classification_problem
 
 
 @pytest.mark.skipif(
@@ -31,3 +35,59 @@ def test_cs_basic_motions():
     X_test, y_test = load_basic_motions(split="test", return_X_y=True)
 
     assert ecp.transform(X_test).shape == (X_test.shape[0], len(ecp.channels_selected_))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ElbowClassSum),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_elbow_class_sum_per_instance_time_labels():
+    """Equal-length panels with per-instance time labels must fit."""
+    X, y = make_classification_problem(
+        n_columns=3, n_classes=2, n_instances=10, random_state=0
+    )
+    Xm = convert_to(X, to_type="pd-multiindex")
+    pieces = []
+    for i, inst in enumerate(Xm.index.get_level_values(0).unique()):
+        block = Xm.xs(inst, level=0).copy()
+        block.index = pd.MultiIndex.from_product(
+            [[inst], range(100 + i, 100 + i + len(block))]
+        )
+        pieces.append(block)
+    X_lab = pd.concat(pieces)
+
+    cs = ElbowClassSum()
+    cs.fit(X_lab, y)
+    Xt = cs.transform(X_lab)
+    assert Xt.shape[0] == X_lab.shape[0]
+    assert len(cs.channels_selected_idx_) >= 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ElbowClassSum),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_elbow_class_sum_interleaved_and_callable():
+    """Interleaved row order and nested callables must work."""
+    # interleaved by time, then instance
+    rows = []
+    for t in range(2):
+        for inst in range(4):
+            rows.append(((inst, t), [float(inst + t), float(10 * inst + t)]))
+    idx = pd.MultiIndex.from_tuples([r[0] for r in rows])
+    X_int = pd.DataFrame([r[1] for r in rows], index=idx, columns=["a", "b"])
+    y_int = np.array([0, 0, 1, 1])
+    ElbowClassSum().fit(X_int, y_int)
+
+    X, y = make_classification_problem(
+        n_columns=2, n_classes=2, n_instances=8, random_state=1
+    )
+    Xm = convert_to(X, to_type="pd-multiindex")
+
+    def nest_ones(X_panel, X2=None):
+        assert isinstance(X_panel.iloc[0, 0], pd.Series)
+        n = len(X_panel)
+        m = n if X2 is None else len(X2)
+        return np.ones((n, m))
+
+    ElbowClassSum(distance=nest_ones).fit(Xm, y)
