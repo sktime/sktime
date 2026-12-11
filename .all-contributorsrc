@@ -4471,11 +4471,16 @@
         "code"
       ]
     },
-    {
+        {
       "login": "hasnaaain",
       "name": "hasnaaain",
       "avatar_url": "https://avatars.githubusercontent.com/u/199741630?v=4",
       "profile": "https://github.com/hasnaaain",
+      "contributions": [
+        "doc"
+      ]
+    },
+    {
       "login": "7524yash7524",
       "name": "Yash Chitransh",
       "avatar_url": "https://avatars.githubusercontent.com/u/132102406?v=4",
