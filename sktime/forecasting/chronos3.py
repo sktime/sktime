@@ -5,7 +5,7 @@ __all__ = ["Chronos3Forecaster"]
 import numpy as np
 import pandas as pd
 
-from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
 _LOAD_KEYS = frozenset({"device_map", "dtype", "torch_dtype"})
@@ -22,7 +22,9 @@ class Chronos3Forecaster(BaseForecaster):
     0.001 to 0.999. The official code and announcement are given at [1]_ and [2]_.
 
     Point forecasts returned by ``predict`` are the median (0.5 quantile) of
-    Chronos-3's native quantile grid. Exogenous covariates, ``predict_proba``,
+    Chronos-3's native quantile grid. Exogenous covariates ``X`` passed in
+    ``fit`` are treated as known-future covariates if also present in the
+    predict-time ``X``, and as past-only covariates otherwise. ``predict_proba``
     and ``update`` are not yet wired up; text steering and aggregate (sum, max,
     min) forecasts of Chronos-3 are out of scope for the first version.
 
@@ -77,8 +79,9 @@ class Chronos3Forecaster(BaseForecaster):
         "maintainers": ["hasanfaesal"],
         "python_dependencies": ["chronos-forecasting>=3.0.0,<4.0.0"],
         "capability:exogenous": True,
+        "capability:categorical_in_X": False,
         "requires-fh-in-fit": False,
-        "X-y-must-have-same-index": False,
+        "X-y-must-have-same-index": True,
         "capability:missing_values": False,
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
@@ -184,16 +187,55 @@ class Chronos3Forecaster(BaseForecaster):
         step_indices = fh_rel.to_numpy() - 1
         prediction_length = int(fh_rel.to_numpy().max())
 
+        pred_index = fh.to_absolute_index(self.cutoff)
+        pred_index.names = self._y_index_names
+
         input_dict = {"target": self._cur_y.to_numpy(dtype=np.float32).T}
+
+        if self._cur_X is not None:
+            past_X = self._cur_X.loc[self._cur_y.index]
+            input_dict["past_covariates"] = {
+                col: past_X[col].to_numpy(dtype=np.float32) for col in past_X.columns
+            }
+
+        if X is not None:
+            if self._cur_X is None:
+                raise ValueError(
+                    "X was provided in predict but not in fit. "
+                    "Provide past covariate values in fit to use future covariates."
+                )
+            unknown = sorted(set(X.columns) - set(self._cur_X.columns))
+            if unknown:
+                raise ValueError(
+                    "Prediction-time X contains columns not seen in fit-time X: "
+                    f"{unknown}."
+                )
+            if pred_index.isin(X.index).all():
+                full_fh_index = ForecastingHorizon(
+                    range(1, prediction_length + 1), is_relative=True
+                ).to_absolute_index(self.cutoff)
+                future_X = X.reindex(full_fh_index)
+            elif (
+                isinstance(X.index, pd.RangeIndex)
+                and X.index.start == 0
+                and X.index.step == 1
+                and len(X) == prediction_length
+            ):
+                future_X = X
+            else:
+                raise ValueError(
+                    "Prediction-time X is missing index values required by fh."
+                )
+            input_dict["future_covariates"] = {
+                col: future_X[col].to_numpy(dtype=np.float32)
+                for col in future_X.columns
+            }
 
         pred_tensor = self.model_pipeline.predict(
             [input_dict],
             prediction_length=prediction_length,
             **self._get_predict_kwargs(),
         )[0]
-
-        pred_index = fh.to_absolute_index(self.cutoff)
-        pred_index.names = self._y_index_names
 
         return pred_tensor[:, :, step_indices], self.model_pipeline.quantiles, pred_index
 
