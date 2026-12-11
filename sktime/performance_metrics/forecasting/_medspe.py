@@ -40,7 +40,7 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
     (the time indices are not used)
 
     If ``relative_to='y_pred'``, the denominator is :math:`|\widehat{y}_i|`
-    instead of :math:`|y_i|`, and the same ``eps`` clamp is applied.
+    instead of :math:`|y_i|`, and the same clamp is applied.
 
     If ``symmetric`` is True then calculates the symmetric Median Squared
     Percentage Error (sMdSPE),
@@ -61,8 +61,7 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
     :math:`\mathrm{sRMdSPE} = \sqrt{\mathrm{sMdSPE}}`.
 
     To avoid division by zero, the denominator of each term is replaced by
-    ``eps`` if it is smaller than ``eps``; the value of ``eps`` defaults to
-    ``np.finfo(np.float64).eps`` if not specified.
+    ``np.finfo(np.float64).eps`` if it is smaller than that value.
 
     MdSPE is measured in squared percentage error relative to the test data.
     RMdSPE is measured in percentage error relative to the test data.
@@ -109,9 +108,9 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
         Whether to take the square root of the metric
 
     eps : float, default=None
-        Numerical epsilon used in denominator to avoid division by zero.
-        Absolute values smaller than eps are replaced by eps.
-        If None, defaults to np.finfo(np.float64).eps
+        Numerical epsilon intended for the denominator clamp.
+        Currently this value is not forwarded to the underlying function, which
+        always clamps the denominator to ``np.finfo(np.float64).eps``.
 
     multioutput : 'uniform_average' (default), 1D array-like, or 'raw_values'
         Whether and how to aggregate metric for multivariate (multioutput) data.
