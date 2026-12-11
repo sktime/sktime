@@ -36,6 +36,8 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
     transformer_weights : dict, optional
         Multiplicative weights for features per transformer.
         Keys are transformer names, values the weights.
+        A weight for a repeated name applies to all transformers with that
+        name. An individual transformer can override it with its unique name.
     flatten_transform_index : bool, optional (default=True)
         if True, columns of return DataFrame are flat, by "transformer__variablename"
         if False, columns are MultiIndex (transformer, variablename)
@@ -237,10 +239,15 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
             Xt_list = [trafo.fit_transform(X, y) for trafo in transformers]
 
         transformer_names = self._get_estimator_names(self.transformer_list_)
-        if self.transformer_weights is not None:
-            for i, name in enumerate(transformer_names):
-                if name in self.transformer_weights:
-                    Xt_list[i] = Xt_list[i] * self.transformer_weights[name]
+        weights = self.transformer_weights
+        if weights is not None:
+            original_names = self._get_estimator_names(self.transformer_list)
+            for i, (name, original_name) in enumerate(
+                zip(transformer_names, original_names, strict=True)
+            ):
+                weight_name = name if name in weights else original_name
+                if weight_name in weights:
+                    Xt_list[i] = Xt_list[i] * weights[weight_name]
 
         Xt = pd.concat(
             Xt_list, axis=1, keys=transformer_names, names=["transformer", "variable"]
