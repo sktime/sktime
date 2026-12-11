@@ -307,6 +307,7 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
                     % (len(multioutput), n_outputs)
                 )
 
+            multioutput = np.asarray(multioutput, dtype=float)
             max_weight = np.max(np.abs(multioutput))
             if max_weight == 0:
                 raise ZeroDivisionError(

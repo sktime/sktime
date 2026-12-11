@@ -360,6 +360,17 @@ def test_pinball_loss_scales_large_multioutput_weights_without_overflow():
     np.testing.assert_allclose(loss.evaluate_by_index(y_true, y_pred), [2.0])
 
 
+def test_pinball_loss_handles_min_int8_multioutput_weights():
+    """Minimum signed int8 weights convert to float before abs to avoid overflow."""
+    y_true = pd.DataFrame({"a": [2.0], "b": [6.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    loss = PinballLoss(multioutput=np.array([-128, 0], dtype=np.int8))
+    np.testing.assert_allclose(loss.evaluate(y_true, y_pred), 1.0)
+    np.testing.assert_allclose(loss.evaluate_by_index(y_true, y_pred), [1.0])
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
