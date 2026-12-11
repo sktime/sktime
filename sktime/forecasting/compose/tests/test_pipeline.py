@@ -216,7 +216,7 @@ def test_pipeline_with_dimension_changing_transformer():
     N_cv_fold = 1
     step_cv = 1
     cv = ExpandingWindowSplitter(
-        initial_window=len(train_model) - (N_cv_fold - 1) * step_cv - len(fh),
+        initial_window=len(train_model) - (N_cv_fold - 1) * step_cv - fh,
         step_length=step_cv,
         fh=fh,
     )
@@ -792,7 +792,7 @@ def test_transformed_target_forecaster_predict_proba_delegates():
     # check that quantiles from the distribution are valid numbers
     quantiles = dist_proba.quantile([0.1, 0.5, 0.9])
     assert not quantiles.isnull().any().any()
-    assert quantiles.shape[0] == len(fh)
+    assert quantiles.shape[0] == fh
 
     # --- Scenario 2: inner forecaster without native _predict_proba ---
     # MockForecaster only implements _predict_quantiles, not _predict_proba
@@ -816,7 +816,7 @@ def test_transformed_target_forecaster_predict_proba_delegates():
     # check that quantiles from the fallback distribution are valid numbers
     quantiles_fb = dist_fallback.quantile([0.1, 0.5, 0.9])
     assert not quantiles_fb.isnull().any().any()
-    assert quantiles_fb.shape[0] == len(fh)
+    assert quantiles_fb.shape[0] == fh
 
 
 @pytest.mark.skipif(
@@ -851,4 +851,4 @@ def test_transformed_target_forecaster_predict_proba_dunder():
     # verify quantiles are valid
     quantiles = dist.quantile([0.1, 0.5, 0.9])
     assert not quantiles.isnull().any().any()
-    assert quantiles.shape[0] == len(fh)
+    assert quantiles.shape[0] == fh
