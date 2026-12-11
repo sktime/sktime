@@ -123,6 +123,31 @@ def test_inverse_transform_non_contiguous_index(model):
     not run_test_for_class(Deseasonalizer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_seasonal_alignment_counts_steps_of_fitted_index():
+    """Seasonal positions count steps of the fitted index, not raw differences."""
+    import pandas as pd
+
+    # integer index with stride 2
+    pattern = np.array([1.0, 5.0, 3.0, 9.0])
+    y = pd.Series(100 + np.tile(pattern, 10), index=pd.RangeIndex(0, 80, 2))
+    transformer = Deseasonalizer(sp=4).fit(y)
+    np.testing.assert_array_almost_equal(transformer.transform(y), np.full(40, 104.5))
+    future = pd.Series(np.zeros(3), index=pd.Index([82, 88, 92]))
+    np.testing.assert_array_almost_equal(
+        transformer.inverse_transform(future), [0.5, -3.5, -1.5]
+    )
+
+    # daily index across a daylight saving time change
+    index = pd.date_range("2026-03-01", periods=42, freq="D", tz="Europe/Berlin")
+    y = pd.Series(100 + np.tile(np.arange(7.0), 6), index=index)
+    transformer = Deseasonalizer(sp=7).fit(y)
+    np.testing.assert_array_almost_equal(transformer.transform(y), np.full(42, 103.0))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Deseasonalizer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_deseasonalizer_in_pipeline():
     """Test deseasonalizer in pipeline, see issue #3267."""
     from sktime.datasets import load_airline
