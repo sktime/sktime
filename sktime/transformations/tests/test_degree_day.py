@@ -193,3 +193,34 @@ def test_keep_original_columns_appends_features():
     assert "tmean" in out.columns
     assert "hdd" in out.columns
     assert "cdd" in out.columns
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DegreeDayFeatures),
+    reason="run_test_for_class marks if the test should be run for this class",
+)
+def test_keep_original_columns_with_overlapping_column_names():
+    """keep_original_columns=True handles columns named like generated features."""
+    idx = pd.to_datetime(["2025-01-01", "2025-01-02"])
+
+    # Case 1: Single-column DataFrame named 'tmean'
+    X_mean = pd.DataFrame({"tmean": [50.0, 80.0]}, index=idx)
+    out_mean = DegreeDayFeatures(keep_original_columns=True).fit_transform(X_mean)
+    assert list(out_mean.columns) == ["tmean", "hdd", "cdd"]
+    assert out_mean["hdd"].tolist() == [15.0, 0.0]
+    assert out_mean["cdd"].tolist() == [0.0, 15.0]
+
+    # Case 2: DataFrame with explicit tmax/tmin and an existing 'tmean' column
+    X_mixed = pd.DataFrame(
+        {"tmax": [70.0, 80.0], "tmin": [50.0, 60.0], "tmean": [60.0, 70.0]},
+        index=idx,
+    )
+    out_mixed = DegreeDayFeatures(
+        tmax_col="tmax", tmin_col="tmin", keep_original_columns=True
+    ).fit_transform(X_mixed)
+    assert list(out_mixed.columns) == ["tmax", "tmin", "tmean", "hdd", "cdd"]
+
+    # Case 3: pd.Series named 'tmean'
+    s_mean = pd.Series([50.0, 80.0], index=idx, name="tmean")
+    out_series = DegreeDayFeatures(keep_original_columns=True).fit_transform(s_mean)
+    assert list(out_series.columns) == ["tmean", "hdd", "cdd"]
