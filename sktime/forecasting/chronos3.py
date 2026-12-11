@@ -32,8 +32,8 @@ class Chronos3Forecaster(BaseForecaster):
     ``model_pipeline.quantiles``. Like ``Chronos3Pipeline.predict_quantiles``,
     levels between adjacent native quantiles are linearly interpolated and
     levels outside the native grid are clamped to the nearest native quantile.
-    ``update`` is not yet wired up; text steering and aggregate (sum, max,
-    min) forecasts of Chronos-3 are out of scope for the first version.
+    Text steering and aggregate (sum, max, min) forecasts of Chronos-3 are out
+    of scope for the first version.
 
     Parameters
     ----------
@@ -97,6 +97,7 @@ class Chronos3Forecaster(BaseForecaster):
         "capability:multivariate": True,
         "capability:insample": False,
         "capability:non_contiguous_X": False,
+        "capability:update": True,
         "tests:vm": True,
         "tests:specific": ["sktime.forecasting.tests.test_chronos3"],
     }
@@ -167,6 +168,48 @@ class Chronos3Forecaster(BaseForecaster):
         self._cur_y = y
         self._cur_X = X
         self._y_index_names = y.index.names
+        return self
+
+    def _update(self, y, X=None, update_params=True):
+        """Update forecaster with new observations by extending stored context.
+
+        Appends new observations to the stored target and exogenous history
+        without reloading the pretrained pipeline. Because Chronos-3 is
+        zero-shot and has no trainable parameters, ``update_params`` has no
+        effect: the stored context is always extended so it stays aligned with
+        ``self.cutoff``.
+
+        Parameters
+        ----------
+        y : pd.DataFrame
+            New target observations to append to the context.
+        X : pd.DataFrame, optional
+            New exogenous observations. Must be provided if and only if ``X``
+            was provided in ``fit``, with matching columns.
+        update_params : bool, optional (default=True)
+            Ignored; included for interface compatibility.
+
+        Returns
+        -------
+        self
+        """
+        from sktime.datatypes import update_data
+
+        if (self._cur_X is None) != (X is None):
+            raise ValueError(
+                "Exogenous X must either be provided in both fit and update, "
+                "or omitted in both."
+            )
+        if X is not None and set(X.columns) != set(self._cur_X.columns):
+            raise ValueError(
+                "Update-time X columns must match fit-time X columns. "
+                f"Expected {sorted(self._cur_X.columns)}, got {sorted(X.columns)}."
+            )
+
+        self._cur_y = update_data(self._cur_y, y)
+        if X is not None:
+            self._cur_X = update_data(self._cur_X, X)
+
         return self
 
     def _run_forecast(self, fh, X=None):
