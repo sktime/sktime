@@ -3,6 +3,7 @@
 __author__ = ["shubham5080"]
 
 import numpy as np
+import pandas as pd
 
 from sktime.datatypes import convert_to
 from sktime.dists_kernels.algebra import CombinedDistance
@@ -16,6 +17,7 @@ def test_combined_distance_drops_nested_univ():
     inner = dist.get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
     assert set(inner) == {"pd-multiindex", "df-list", "numpy3D"}
+    assert inner[0] == "numpy3D"
 
     X = _make_panel_X(
         n_instances=4, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
@@ -29,3 +31,20 @@ def test_combined_distance_drops_nested_univ():
     mat = dist.fit(X).transform(X, X2)
     assert isinstance(mat, np.ndarray)
     assert mat.shape == (4, 3)
+
+
+def test_combined_distance_nested_distinct_time_index():
+    """Nested equal-length panels with distinct time indexes still transform."""
+    X = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
+                pd.Series([4.0, 5.0, 6.0], index=[3, 4, 5]),
+            ]
+        }
+    )
+    dist = CombinedDistance([DtwDist()], "+")
+    mat = dist.fit(X).transform(X)
+    assert isinstance(mat, np.ndarray)
+    assert mat.shape == (2, 2)
+    assert np.isfinite(mat).all()
