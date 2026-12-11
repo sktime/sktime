@@ -8,7 +8,7 @@ import pandas as pd
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
-_LOAD_KEYS = frozenset({"device_map", "dtype", "torch_dtype"})
+_LOAD_KEYS = frozenset({"device_map", "dtype", "torch_dtype", "revision"})
 
 
 class Chronos3Forecaster(BaseForecaster):
@@ -51,6 +51,8 @@ class Chronos3Forecaster(BaseForecaster):
         - ``"dtype"`` / ``"torch_dtype"`` : torch.dtype, optional
             Weight dtype. When omitted, upstream uses ``float32`` on CPU and
             the checkpoint's dtype (``float16``) on CUDA.
+        - ``"revision"`` : str, optional
+            Hugging Face Hub branch, tag, or commit SHA to pin the checkpoint.
 
         Other keys are forwarded to ``Chronos3Pipeline.predict`` (e.g.
         ``"batch_size"``, ``"context_length"``, ``"limit_prediction_length"``,
@@ -128,7 +130,7 @@ class Chronos3Forecaster(BaseForecaster):
 
             device_map = "cuda" if torch.cuda.is_available() else "cpu"
         kwargs["device_map"] = device_map
-        for key in ("dtype", "torch_dtype"):
+        for key in ("dtype", "torch_dtype", "revision"):
             if key in cfg and cfg[key] is not None:
                 kwargs[key] = cfg[key]
         return kwargs
