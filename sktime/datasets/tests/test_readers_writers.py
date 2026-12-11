@@ -55,12 +55,19 @@ def _write_ts_file(tmp_path, contents):
 
 
 def _assert_nested_df_values(df, expected):
-    """Assert nested DataFrame columns and per-cell Series values match expected."""
+    """Assert nested DataFrame columns, Series indices, and values match expected."""
     assert len(df.columns) == len(expected)
     for col, expected_rows in expected.items():
         assert len(df[col]) == len(expected_rows)
-        for idx, expected_vals in enumerate(expected_rows):
-            np.testing.assert_array_equal(df[col][idx].to_numpy(), expected_vals)
+        for idx, expected_item in enumerate(expected_rows):
+            series = df[col][idx]
+            if isinstance(expected_item, tuple):
+                expected_index, expected_vals = expected_item
+            else:
+                expected_index = list(range(len(expected_item)))
+                expected_vals = expected_item
+            assert list(series.index) == expected_index
+            np.testing.assert_array_equal(series.to_numpy(), expected_vals)
 
 
 @pytest.mark.parametrize(
@@ -197,6 +204,13 @@ def test_load_from_tsfile_to_dataframe_valid(tmp_path, file_contents, expected):
     _assert_nested_df_values(df, expected)
 
 
+def test_load_from_tsfile_to_dataframe_nonconsecutive_int_timestamps(tmp_path):
+    """Test that nonconsecutive integer timestamps are preserved in the index."""
+    path = _write_ts_file(tmp_path, _TS_HEADER_TIMESTAMPS + "(2, 1), (5, 2)")
+    df = load_from_tsfile_to_dataframe(path)
+    _assert_nested_df_values(df, {"dim_0": [([2, 5], [1.0, 2.0])]})
+
+
 def test_load_from_tsfile_to_dataframe_datetime_timestamps(tmp_path):
     """Test parsing a .ts file with datetime timestamps and empty dimensions."""
     file_contents = (
@@ -211,24 +225,49 @@ def test_load_from_tsfile_to_dataframe_datetime_timestamps(tmp_path):
     path = _write_ts_file(tmp_path, file_contents)
     df = load_from_tsfile_to_dataframe(path)
 
+    expected = {
+        "dim_0": [
+            pd.Series(
+                [1.0, 2.0],
+                index=pd.DatetimeIndex(["01/01/2019 00:00:00", "01/02/2019 00:00:00"]),
+            ),
+            pd.Series(
+                [11.0, 12.0],
+                index=pd.DatetimeIndex(["01/01/2020 00:00:00", "01/02/2020 00:00:00"]),
+            ),
+            pd.Series(
+                [21.0, 22.0],
+                index=pd.DatetimeIndex(["01/01/2021 00:00:00", "01/02/2021 00:00:00"]),
+            ),
+        ],
+        "dim_1": [
+            pd.Series(dtype="object"),
+            pd.Series(
+                [13.0, 14.0],
+                index=pd.DatetimeIndex(["01/03/2020 00:00:00", "01/04/2020 00:00:00"]),
+            ),
+            pd.Series(
+                [23.0, 24.0],
+                index=pd.DatetimeIndex(["01/03/2021 00:00:00", "01/04/2021 00:00:00"]),
+            ),
+        ],
+        "dim_2": [
+            pd.Series(
+                [5.0, 6.0],
+                index=pd.DatetimeIndex(["01/05/2019 00:00:00", "01/06/2019 00:00:00"]),
+            ),
+            pd.Series(dtype="object"),
+            pd.Series(dtype="object"),
+        ],
+    }
+
     assert df.shape == (3, 3)
-    assert df["dim_0"][0]["01/01/2019"] == 1.0
-    assert df["dim_0"][0]["01/02/2019"] == 2.0
-    assert df["dim_0"][1]["01/01/2020"] == 11.0
-    assert df["dim_0"][1]["01/02/2020"] == 12.0
-    assert df["dim_0"][2]["01/01/2021"] == 21.0
-    assert df["dim_0"][2]["01/02/2021"] == 22.0
-
-    assert len(df["dim_1"][0]) == 0
-    assert df["dim_1"][1]["01/03/2020"] == 13.0
-    assert df["dim_1"][1]["01/04/2020"] == 14.0
-    assert df["dim_1"][2]["01/03/2021"] == 23.0
-    assert df["dim_1"][2]["01/04/2021"] == 24.0
-
-    assert df["dim_2"][0]["01/05/2019"] == 5.0
-    assert df["dim_2"][0]["01/06/2019"] == 6.0
-    assert len(df["dim_2"][1]) == 0
-    assert len(df["dim_2"][2]) == 0
+    for col, expected_series_list in expected.items():
+        assert len(df[col]) == len(expected_series_list)
+        for idx, expected_series in enumerate(expected_series_list):
+            pd.testing.assert_series_equal(
+                df[col][idx], expected_series, check_dtype=False
+            )
 
 
 @pytest.mark.parametrize(
