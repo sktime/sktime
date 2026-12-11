@@ -97,6 +97,32 @@ def test_transform_inverse_transform_equivalence(sp, model):
     not run_test_for_class(Deseasonalizer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("model", MODELS)
+def test_inverse_transform_non_contiguous_index(model):
+    """Seasonal components must follow the time index when it has gaps."""
+    from sktime.split import temporal_train_test_split
+
+    y = make_forecasting_problem()
+    y_train, y_test = temporal_train_test_split(y, train_size=0.75)
+
+    transformer = Deseasonalizer(sp=12, model=model)
+    transformer.fit(y_train)
+    y_test = y_test.iloc[:12]
+    subset = y_test.iloc[[0, 3, 5, 11]]
+
+    expected = transformer.inverse_transform(y_test).iloc[[0, 3, 5, 11]]
+    actual = transformer.inverse_transform(subset)
+    np.testing.assert_array_almost_equal(actual, expected)
+
+    expected = transformer.transform(y_test).iloc[[0, 3, 5, 11]]
+    actual = transformer.transform(subset)
+    np.testing.assert_array_almost_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Deseasonalizer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_deseasonalizer_in_pipeline():
     """Test deseasonalizer in pipeline, see issue #3267."""
     from sktime.datasets import load_airline

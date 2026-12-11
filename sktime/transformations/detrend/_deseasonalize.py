@@ -102,16 +102,20 @@ class Deseasonalizer(BaseTransformer):
 
     def _align_seasonal(self, X):
         """Align seasonal components with X's time index."""
-        shift = (
-            -_get_duration(
-                X.index[0],
-                self._X.index[0],
-                coerce_to_int=True,
-                unit=_get_freq(self._X.index),
-            )
-            % self.sp
-        )
-        return np.resize(np.roll(self.seasonal_, shift=shift), X.shape[0])
+        unit = _get_freq(self._X.index)
+
+        def _steps(t):
+            return _get_duration(t, self._X.index[0], coerce_to_int=True, unit=unit)
+
+        start = _steps(X.index[0])
+        if _steps(X.index[-1]) - start == X.shape[0] - 1:
+            # contiguous index: roll the seasonal pattern to the start of X
+            shift = -start % self.sp
+            return np.resize(np.roll(self.seasonal_, shift=shift), X.shape[0])
+
+        # index with gaps, e.g., a non-contiguous forecasting horizon
+        steps = np.array([_steps(t) for t in X.index], dtype=int)
+        return np.asarray(self.seasonal_)[steps % self.sp]
 
     def _fit(self, X, y=None):
         """Fit transformer to X and y.
