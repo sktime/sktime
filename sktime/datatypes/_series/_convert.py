@@ -525,10 +525,11 @@ if _check_soft_dependencies("xarray", severity="none"):
         columns = obj.indexes[obj.dims[1]] if len(obj.dims) == 2 else None
         df = pd.DataFrame(obj.values, index=index, columns=columns)
         # dim_0, dim_1 are names xarray assigns to unnamed dimensions
+        # rename copies, since df shares the index objects with obj
         if df.index.name == "dim_0":
-            df.index.name = None
+            df.index = df.index.rename(None)
         if df.columns.name == "dim_1":
-            df.columns.name = None
+            df.columns = df.columns.rename(None)
         # int64 coercions are needed due to inconsistencies specifically on windows
         df = df.astype(
             dict.fromkeys(df.select_dtypes(include="int32").columns, "int64")

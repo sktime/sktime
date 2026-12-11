@@ -122,3 +122,25 @@ def test_extend_conversions():
         assert converter._get_key() == key
     for converter in converters:
         assert convert_dict[converter._get_key()] is converter
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.datatypes")
+    or not _check_soft_dependencies("xarray", severity="none"),
+    reason="Test only if sktime.datatypes changed, and if xarray is present",
+)
+def test_xarray_to_pandas_does_not_mutate_input():
+    """Test xr.DataArray to pd.DataFrame removes default names, not in the input."""
+    import numpy as np
+    import xarray as xr
+
+    from sktime.datatypes import convert
+
+    coords = {"dim_0": [0, 1, 2], "dim_1": ["a", "b"]}
+    X = xr.DataArray(np.arange(6.0).reshape(3, 2), coords=coords)
+
+    Xt = convert(X, "xr.DataArray", "pd.DataFrame", "Series")
+
+    assert Xt.index.name is None and Xt.columns.name is None
+    assert X.indexes["dim_0"].name == "dim_0"
+    assert X.indexes["dim_1"].name == "dim_1"
