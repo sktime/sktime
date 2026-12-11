@@ -330,3 +330,57 @@ def test_t0_forecaster_predict_var_and_quantiles_without_skpro(monkeypatch):
 
     with pytest.raises(ImportError, match="skpro"):
         forecaster.predict_proba(fh=[1, 3])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(T0Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies(
+        "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
+    ),
+    reason="skip test if tfc-t0 dependencies are not installed",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies("skpro>=2.14", severity="none"),
+    reason="skip test if skpro>=2.14 is not installed",
+)
+def test_t0_forecaster_predict_proba_with_exogenous_and_update():
+    """Exogenous predict_proba and update work under default remember_data=False."""
+    index = pd.date_range("2020-01-01", periods=25, freq="D")
+    y = pd.Series(np.arange(25, dtype=float), index=index, name="val")
+    X = pd.DataFrame(
+        {"cov1": np.arange(25, dtype=float), "cov2": np.ones(25)},
+        index=index,
+    )
+
+    forecaster = T0Forecaster(model_path=None, license_accepted=True, context_length=12)
+    forecaster.fit(y.iloc[:15], X=X.iloc[:15])
+    assert forecaster.context_X_.shape == (12, 2)
+
+    dist = forecaster.predict_proba(fh=[1, 2], X=X.iloc[15:17])
+    q_direct = forecaster.predict_quantiles(
+        fh=[1, 2], X=X.iloc[15:17], alpha=[0.1, 0.9]
+    )
+    np.testing.assert_allclose(
+        dist.quantile(alpha=[0.1, 0.9]).to_numpy(),
+        q_direct.to_numpy(),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+
+    forecaster.update(y.iloc[15:20], X=X.iloc[15:20])
+    assert forecaster.context_X_.shape == (12, 2)
+    dist_upd = forecaster.predict_proba(fh=[1, 2, 3], X=X.iloc[20:23])
+    var_upd = forecaster.predict_var(fh=[1, 2, 3], X=X.iloc[20:23])
+    np.testing.assert_allclose(
+        var_upd.to_numpy(), dist_upd.var().to_numpy(), rtol=1e-6, atol=1e-6
+    )
+
+    # Missing X in fit raises clear error when X is passed in predict
+    forecaster_no_x = T0Forecaster(model_path=None, license_accepted=True).fit(
+        y.iloc[:15]
+    )
+    with pytest.raises(ValueError, match="X was not provided in fit"):
+        forecaster_no_x.predict_proba(fh=[1, 2], X=X.iloc[15:17])

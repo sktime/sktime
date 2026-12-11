@@ -342,6 +342,15 @@ class T0Forecaster(BaseForecaster):
 
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
+        # Store past covariates alongside context_ because BaseForecaster defaults to
+        # remember_data=False and does not populate self._X.
+        self.context_X_ = None
+        if X is not None:
+            self.context_X_ = (
+                X.loc[context.index].values
+                if context.index.isin(X.index).all()
+                else X.iloc[-context.shape[0] :].values
+            )
         self._y_index_names = y.index.names
         return self
 
@@ -505,7 +514,7 @@ class T0Forecaster(BaseForecaster):
 
         return pd.DataFrame(variances.T, index=sel_index, columns=self._get_varnames())
 
-    def _predict_proba(self, fh, X, marginal=True):
+    def _predict_proba(self, fh, X=None, marginal=True):
         """Compute/return fully probabilistic forecasts.
 
         private _predict_proba containing the core logic, called from predict_proba
@@ -652,11 +661,24 @@ class T0Forecaster(BaseForecaster):
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
 
+        if self.context_X_ is not None:
+            if X is None:
+                self.context_X_ = None
+            else:
+                new_X = (
+                    X.loc[y.index].values
+                    if y.index.isin(X.index).all()
+                    else X.iloc[-y.shape[0] :].values
+                )
+                self.context_X_ = np.concatenate([self.context_X_, new_X], axis=0)
+
         if (
             self.context_length is not None
             and self.context_.shape[1] > self.context_length
         ):
             self.context_ = self.context_[:, -self.context_length :]
+            if self.context_X_ is not None:
+                self.context_X_ = self.context_X_[-self.context_length :]
 
         return self
 
@@ -665,8 +687,9 @@ class T0Forecaster(BaseForecaster):
 
         T0 requires covariates spanning the context window and the horizon, i.e.
         shape ``(n_series, n_covariates, context_len + horizon)``. The context part
-        is taken from the exogenous data seen in ``fit`` (``self._X``), the horizon
-        part from the exogenous data ``X`` passed to ``predict``.
+        is taken from the exogenous data seen in ``fit`` and ``update``
+        (``self.context_X_``), the horizon part from the exogenous data ``X``
+        passed to ``predict``.
 
         Returns ``None`` if no exogenous data is available.
         """
@@ -675,14 +698,14 @@ class T0Forecaster(BaseForecaster):
 
         import torch
 
-        if self._X is None:
+        if self.context_X_ is None:
             raise ValueError(
-                "X was not provided in fit but is provided in predict. "
-                "To use future covariates, provide past covariate values "
-                "in fit as well."
+                "X was not provided in fit (or in the latest update) but is "
+                "provided in predict. To use future covariates, provide past "
+                "covariate values in fit and in every update as well."
             )
 
-        past = self._X.values[-context_len:]  # (context_len, n_covariates)
+        past = self.context_X_[-context_len:]  # (context_len, n_covariates)
         future = X.values[:horizon]  # (horizon, n_covariates)
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
