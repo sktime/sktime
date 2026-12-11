@@ -23,6 +23,7 @@ class HurstExponentTransformer(BaseTransformer):
     method : str, default='rs'
         The method to use for Hurst exponent calculation. Either 'rs' (rescaled range)
         or 'dfa' (detrended fluctuation analysis).
+        Rescaled range requires valid measurements at two or more distinct lags.
     min_lag : int, default=2
         The minimum lag to use if lags is None.
     max_lag : int, default=100
@@ -170,8 +171,10 @@ class HurstExponentTransformer(BaseTransformer):
             if np.isfinite(value):
                 valid_lags.append(lag)
                 tau.append(value)
-        if not tau:
-            raise ValueError("Unable to calculate valid R/S values")
+        if len(set(valid_lags)) < 2:
+            raise ValueError(
+                "Need at least two distinct valid R/S lags to fit the Hurst exponent"
+            )
         return self._fit_hurst(valid_lags, tau)
 
     def _dfa_method(self, ts: pd.Series) -> float:

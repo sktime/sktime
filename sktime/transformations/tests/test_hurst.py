@@ -50,3 +50,14 @@ def test_rs_preserves_lags_when_a_scale_has_no_valid_windows():
     expected = np.log(rs_5 / rs_3) / np.log(5 / 3)
 
     assert model.fit(X).hurst_estimate_ == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("lags", [[2, 3], [2, 2]])
+def test_rs_requires_two_distinct_valid_lags(lags):
+    """Reject degenerate regressions after dropping invalid scales."""
+    # Lag 3 discards the final observation, so only lag 2 has usable data.
+    X = pd.Series([0.0] * 9 + [1.0])
+    model = HurstExponentTransformer(method="rs", lags=lags)
+
+    with pytest.raises(ValueError, match="at least two distinct valid R/S lags"):
+        model.fit(X)
