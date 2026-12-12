@@ -16,6 +16,7 @@ from sktime.utils._testing.hierarchical import _bottom_hier_datagen
 from sktime.utils.datetime import (
     _coerce_duration_to_int,
     _get_freq,
+    _shift,
     infer_freq,
     set_hier_freq,
 )
@@ -154,3 +155,33 @@ def test_set_freq_hier():
     y_train_grp = set_hier_freq(y_train_grp)
 
     assert get_time_index(y_train_grp).freq is not None
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.utils", "sktime.datatypes"]),
+    reason="Run if utils or datatypes module has changed.",
+)
+@pytest.mark.parametrize("by", [-3, 0, 1])
+@pytest.mark.parametrize("return_index", [False, True])
+def test_shift_no_freq_raises_value_error(by, return_index):
+    """Test that _shift raises a clear ValueError when DatetimeIndex has freq=None."""
+    idx = pd.DatetimeIndex(["2020-01-01"])
+    assert idx.freq is None
+
+    with pytest.raises(ValueError, match="freq=None"):
+        _shift(idx, by=by, return_index=return_index)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.utils", "sktime.datatypes"]),
+    reason="Run if utils or datatypes module has changed.",
+)
+def test_shift_object_timestamp_index_raises_value_error():
+    """Test _shift raises ValueError for object index of Timestamps without freq."""
+    idx = pd.Index([pd.Timestamp("2020-01-01")], dtype=object)
+
+    with pytest.raises(ValueError, match="freq=None"):
+        _shift(idx, by=-1, return_index=False)
+
+    with pytest.raises(TypeError, match="pd.Timestamp"):
+        _shift(pd.Timestamp("2020-01-01"), by=-1)
