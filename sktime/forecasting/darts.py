@@ -101,6 +101,33 @@ class DartsRegressionModel(_DartsRegressionAdapter):
     Notes
     -----
     If unspecified, all columns will be assumed to be known during prediction duration.
+
+    Examples
+    --------
+    Forecast the next three months of the airline dataset from the last twelve
+    observations. By default, a linear regression is fitted on the lagged values.
+
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.darts import DartsRegressionModel
+    >>> y = load_airline()
+    >>> forecaster = DartsRegressionModel(  # doctest: +SKIP
+    ...     lags=12, output_chunk_length=3
+    ... )
+    >>> forecaster.fit(y)  # doctest: +SKIP
+    DartsRegressionModel(...)
+    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+
+    Any scikit-learn regressor can be used instead, through the ``model`` parameter.
+
+    >>> from sklearn.ensemble import RandomForestRegressor
+    >>> forecaster = DartsRegressionModel(  # doctest: +SKIP
+    ...     lags=12,
+    ...     output_chunk_length=3,
+    ...     model=RandomForestRegressor(n_estimators=50, random_state=42),
+    ... )
+    >>> forecaster.fit(y)  # doctest: +SKIP
+    DartsRegressionModel(...)
+    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
     """
 
     _tags = {
@@ -118,7 +145,6 @@ class DartsRegressionModel(_DartsRegressionAdapter):
         # ---------------------
         "tests:vm": True,
         "tests:specific": ["sktime.forecasting.tests.test_darts"],
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
