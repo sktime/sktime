@@ -4235,8 +4235,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/120083366?v=4",
       "profile": "https://github.com/hasanfaesal",
       "contributions": [
+        "bug",
         "code",
-        "doc"
+        "doc",
+        "test"
       ]
     },
     {
@@ -4267,6 +4269,15 @@
         "bug",
         "code",
         "test"
+      ]
+    },
+    {
+      "login": "Mohamedajab",
+      "name": "Mohamed A. Ali",
+      "avatar_url": "https://avatars.githubusercontent.com/u/133538288?v=4",
+      "profile": "https://github.com/Mohamedajab",
+      "contributions": [
+        "doc"
       ]
     },
     {
@@ -4434,6 +4445,104 @@
       "name": "Mark Santos",
       "avatar_url": "https://avatars.githubusercontent.com/u/24554186?v=4",
       "profile": "https://www.markstudios.com",
+      "contributions": [
+        "doc"
+      ]
+    },
+    {
+      "login": "AdrianJBHughes",
+      "name": "Adrian Hughes",
+      "avatar_url": "https://avatars.githubusercontent.com/u/6243296?v=4",
+      "profile": "https://github.com/AdrianJBHughes",
+      "contributions": [
+        "bug",
+        "code",
+        "test"
+      ]
+    },
+    {
+      "login": "YuvrajVerma09arch",
+      "name": "Yuvraj Verma",
+      "avatar_url": "https://avatars.githubusercontent.com/u/222043891?v=4",
+      "profile": "https://github.com/YuvrajVerma09arch",
+      "contributions": [
+        "doc",
+        "code"
+      ]
+    },
+    {
+      "login": "bibekbrg",
+      "name": "BIBEK",
+      "avatar_url": "https://avatars.githubusercontent.com/u/198693818?v=4",
+      "profile": "https://github.com/bibekbrg",
+      "contributions": [
+        "bug",
+        "code"
+      ]
+    },
+    {
+      "login": "7524yash7524",
+      "name": "Yash Chitransh",
+      "avatar_url": "https://avatars.githubusercontent.com/u/132102406?v=4",
+      "profile": "https://github.com/7524yash7524",
+      "contributions": [
+        "bug",
+        "code"
+      ]
+    },
+    {
+      "login": "spearb0lt",
+      "name": "Shubhro Dev",
+      "avatar_url": "https://avatars.githubusercontent.com/u/84016735?v=4",
+      "profile": "https://github.com/spearb0lt",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "shubham-forum",
+      "name": "Shubham Agrawal",
+      "avatar_url": "https://avatars.githubusercontent.com/u/290229478?v=4",
+      "profile": "https://github.com/shubham-forum",
+      "contributions": [
+        "code",
+        "doc"
+      ]
+    },
+    {
+      "login": "saptadeep12",
+      "name": "Saptadeep Debnath",
+      "avatar_url": "https://avatars.githubusercontent.com/u/264593892?v=4",
+      "profile": "https://github.com/saptadeep12",
+      "contributions": [
+        "code",
+        "bug"
+      ]
+    },
+    {
+      "login": "kr1xh",
+      "name": "KRISH",
+      "avatar_url": "https://avatars.githubusercontent.com/u/259591991?v=4",
+      "profile": "https://github.com/kr1xh",
+      "contributions": [
+        "maintenance"
+      ]
+    },
+    {
+      "login": "DRJ-YDV",
+      "name": "Dheeraj Yadav",
+      "avatar_url": "https://avatars.githubusercontent.com/u/224132988?v=4",
+      "profile": "https://github.com/DRJ-YDV",
+      "contributions": [
+        "bug",
+        "code"
+      ]
+    },
+    {
+      "login": "maitry-gami",
+      "name": "Maitry Gami",
+      "avatar_url": "https://avatars.githubusercontent.com/u/247843352?v=4",
+      "profile": "https://github.com/maitry-gami",
       "contributions": [
         "doc"
       ]
