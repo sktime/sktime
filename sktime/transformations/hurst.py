@@ -273,8 +273,13 @@ class HurstExponentTransformer(BaseTransformer):
             tau = [self._calculate_dfa(ts, lag) for lag in lags]
             y_label = "log(F)"
 
-        log_lags = np.log(lags)
-        log_tau = np.log(tau)
+        tau = np.asarray(tau)
+        valid = np.isfinite(tau) & (tau > 0)
+        if not valid.any():
+            raise ValueError("Need positive finite values to plot the Hurst exponent")
+
+        log_lags = np.log(np.asarray(lags)[valid])
+        log_tau = np.log(tau[valid])
 
         plt.figure(figsize=(10, 6))
         plt.scatter(log_lags, log_tau, alpha=0.5)

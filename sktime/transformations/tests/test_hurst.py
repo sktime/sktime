@@ -61,3 +61,38 @@ def test_rs_requires_two_distinct_valid_lags(lags):
 
     with pytest.raises(ValueError, match="at least two distinct valid R/S lags"):
         model.fit(X)
+
+
+def test_plot_log_log_drops_lag_with_no_valid_rs_windows(monkeypatch):
+    """Keep valid scatter points and the fitted line at matching lags."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    monkeypatch.setattr(plt, "show", lambda: None)
+    X = pd.Series([0.0] * 14 + [1.0])
+    model = HurstExponentTransformer(method="rs", lags=[2, 3, 5]).fit(X)
+
+    model.plot_log_log(X)
+    figure = plt.gcf()
+    try:
+        ax = figure.axes[0]
+        expected_lags = np.log([3, 5])
+        expected_rs = np.log([2 / np.sqrt(3), 4 / np.sqrt(5)])
+        (line,) = ax.get_lines()
+        np.testing.assert_allclose(line.get_xdata(), expected_lags)
+        np.testing.assert_allclose(line.get_ydata(), expected_rs)
+        np.testing.assert_allclose(
+            ax.collections[0].get_offsets(),
+            np.column_stack([expected_lags, expected_rs]),
+        )
+    finally:
+        plt.close(figure)
+
+
+def test_plot_log_log_requires_valid_measurements():
+    """Report that no logarithm can be plotted for a constant series."""
+    pytest.importorskip("matplotlib.pyplot")
+    model = HurstExponentTransformer(method="rs", lags=[2, 3]).fit(
+        pd.Series(np.arange(12, dtype=float))
+    )
+
+    with pytest.raises(ValueError, match="Need positive finite values"):
+        model.plot_log_log(pd.Series(np.ones(12)))
