@@ -823,23 +823,28 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
     # this contains the right values, but does not have the right index
     #   need convert_dtypes or dtypes will always be object
     # explode by column to ensure we deal with unequal length series properly
-    X_mi = pd.DataFrame()
-
+    # concat with outer join so longer columns are not truncated to the first
+    # column's time index (union of instance/time labels).
     X_cols = X.columns
     nested_cols = [c for c in X_cols if isinstance(X[[c]].iloc[0, 0], pd.Series)]
     non_nested_cols = list(set(X_cols).difference(nested_cols))
 
+    frames = []
     for c in nested_cols:
         X_col = X[[c]].explode(c)
         X_col = X_col.infer_objects()
 
-        # create the right MultiIndex and assign to X_mi
+        # create the right MultiIndex and assign to X_col
         idx_df = df_map(X[[c]])(lambda x: x.index).explode(c)
         index = pd.MultiIndex.from_arrays([idx_df.index, idx_df[c].values])
         index = index.set_names([instance_index, time_index])
         X_col.index = index
+        frames.append(X_col)
 
-        X_mi[[c]] = X_col
+    if frames:
+        X_mi = pd.concat(frames, axis=1, join="outer").sort_index()
+    else:
+        X_mi = pd.DataFrame()
 
     for c in non_nested_cols:
         for ix in X.index:
