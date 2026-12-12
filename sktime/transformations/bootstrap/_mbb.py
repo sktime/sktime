@@ -697,11 +697,12 @@ def _moving_block_bootstrap(
     else:
         ts_int_indexes = np.arange(len(ts_index))
         total_num_blocks = int(ts_length / block_length) + 2
-        block_origns = rng.choice(
-            ts_length - block_length + 1, size=total_num_blocks, replace=replacement
-        )
+        n_origins = ts_length - block_length + 1
+        if not replacement:
+            total_num_blocks = min(total_num_blocks, n_origins)
+        block_origins = rng.choice(n_origins, size=total_num_blocks, replace=replacement)
         mbb_indices = [
-            val for i in block_origns for val in ts_int_indexes[i : i + block_length]
+            val for i in block_origins for val in ts_int_indexes[i : i + block_length]
         ]
         # remove the first few observations and ensure new series has the
         # same length as the original
