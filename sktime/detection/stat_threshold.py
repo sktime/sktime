@@ -94,14 +94,18 @@ class StatThresholdAnomaliser(BaseDetector):
         """
         detector = self.change_detector.clone()
         detector.fit(X)
-        segments = detector.transform(X)["labels"]
-        df = pd.concat([X, segments], axis=1)
+        segments = detector.predict_segments(X)["ilocs"]
+
+        if len(segments) == 0 and len(X) > 0:
+            segments = [pd.Interval(0, len(X), closed="left")]
 
         anomalies = []
-        for _, segment in df.reset_index(drop=True).groupby("labels"):
-            segment_stat = self.stat(segment.iloc[:, 0].values)
+        for segment in segments:
+            start = int(segment.left)
+            end = int(segment.right)
+            segment_stat = self.stat(X.iloc[start:end, 0].to_numpy())
             if segment_stat < self.stat_lower or segment_stat > self.stat_upper:
-                anomalies.append((int(segment.index[0]), int(segment.index[-1] + 1)))
+                anomalies.append((start, end))
 
         if not anomalies:
             return format_segments(np.array([]), np.array([]))
