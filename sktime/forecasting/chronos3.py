@@ -318,7 +318,8 @@ class Chronos3Forecaster(BaseForecaster):
                 f"Expected {sorted(self._cur_X.columns)}, got {sorted(X.columns)}."
             )
 
-        self._cur_y = update_data(self._cur_y, y)
+        # combine_first sorts columns on pandas < 3 when orders differ
+        self._cur_y = update_data(self._cur_y, y).reindex(columns=self._get_varnames())
         if X is not None:
             self._cur_X = update_data(self._cur_X, _cast_non_numeric_to_object(X))
 

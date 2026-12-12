@@ -477,3 +477,36 @@ def test_chronos3_categorical_covariates_match_upstream_and_survive_update():
         rtol=1e-5,
         atol=1e-4,
     )
+
+
+@pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
+def test_chronos3_update_reordered_columns_preserves_labels():
+    """Updating with reordered target columns keeps forecast column labels aligned."""
+    rng = np.random.default_rng(11)
+    n_fit, n_upd = 32, 8
+    n_total = n_fit + n_upd
+    y_all = pd.DataFrame(
+        {
+            "c": rng.standard_normal(n_total).astype(np.float32),
+            "a": (100.0 + rng.standard_normal(n_total)).astype(np.float32),
+            "b": (1000.0 + rng.standard_normal(n_total)).astype(np.float32),
+        }
+    )
+    y_fit = y_all.iloc[:n_fit][["c", "a", "b"]]
+    y_upd = y_all.iloc[n_fit:][["b", "a", "c"]]
+    fh = [1, 2, 3]
+
+    kwargs = dict(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        symmetric_averaging=False,
+        context_upsampling=False,
+        model_kwargs=_base_model_kwargs(),
+    )
+    forecaster = Chronos3Forecaster(**kwargs)
+    forecaster.fit(y_fit).update(y_upd)
+
+    assert list(forecaster._cur_y.columns) == ["b", "a", "c"]
+    y_pred = forecaster.predict(fh=fh)
+    y_refit = Chronos3Forecaster(**kwargs).fit(y_all[["b", "a", "c"]]).predict(fh=fh)
+    pd.testing.assert_frame_equal(y_pred, y_refit, rtol=1e-5, atol=1e-4)
