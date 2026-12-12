@@ -42,21 +42,24 @@ class InstanceSplitter(BaseSplitter):
 
     Examples
     --------
+    The rows below interleave instances. The first test fold holds out every
+    row of instance ``c``, the first key encountered in the index.
+
     >>> import pandas as pd
     >>> from sklearn.model_selection import KFold
     >>> from sktime.split import InstanceSplitter
     >>>
     >>> index = pd.MultiIndex.from_tuples(
-    ...     [("a", 1), ("a", 4), ("b", 2), ("c", 1), ("c", 3), ("c", 8)],
+    ...     [("c", 1), ("a", 2), ("c", 4), ("b", 3), ("a", 7), ("c", 9)],
     ...     names=["instance", "time"],
     ... )
     >>> splitter = InstanceSplitter(KFold(n_splits=3))
     >>> splitter.get_n_splits(index)
     3
     >>> [(train.tolist(), test.tolist()) for train, test in splitter.split(index)]
-    [([2, 3, 4, 5], [0, 1]), ([0, 1, 3, 4, 5], [2]), ([0, 1, 2], [3, 4, 5])]
+    [([1, 4, 3], [0, 2, 5]), ([0, 2, 5, 3], [1, 4]), ([0, 2, 5, 1, 4], [3])]
     >>> next(splitter.split_loc(index))[1].tolist()
-    [('a', 1), ('a', 4)]
+    [('c', 1), ('c', 4), ('c', 9)]
     """
 
     _tags = {
