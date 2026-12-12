@@ -128,7 +128,7 @@ def _validate_estimate_matrices(input_ems, all_ems):
 
 
 class KalmanFilterTransformerPK(BaseKalmanFilter, BaseTransformer):
-    """Kalman Filter, from pykalman (sktime native maintenance fork).
+    """Kalman Filter, from pykalman.
 
     The Kalman Filter is an unsupervised algorithm, consisting of
     several mathematical equations which are used to create
@@ -144,11 +144,19 @@ class KalmanFilterTransformerPK(BaseKalmanFilter, BaseTransformer):
     optimization via Expectation-Maximization (EM) algorithm [2]_,
     implemented by ``pykalman``.
 
-    As the ``pykalman`` package is no longer maintained, ``sktime`` now contains
-    an up-to-date maintenance fork of the ``pykalman`` package.
+    Dependency compatibility
+    ------------------------
+    ``pykalman`` releases 0.10.1 to 0.11.2 require ``scikit-base<0.14.0``,
+    while ``sktime>=1.0.0`` requires ``scikit-base>=1.0.0``, so the two cannot
+    be installed in the same environment. Package resolution fails before any
+    estimator-level error can be raised.
 
-    The maintenance fork can also be directly accessed in
-    ``sktime.libs.pykalman``.
+    Until a ``pykalman`` release relaxes that pin, use one of the following
+    combinations, both of which have been verified to work with this class:
+
+    * ``sktime<1.0`` together with ``pykalman>=0.10.1``
+    * ``sktime>=1.0`` together with ``pykalman==0.9.7``, which does not depend
+      on ``scikit-base``
 
     Parameters
     ----------
