@@ -19,6 +19,46 @@ from sktime.performance_metrics.forecasting._functions import (
 from sktime.utils.sklearn import _check_reg_targets
 
 
+def _leave_one_out_sum(values):
+    """Sum of ``values`` with each row left out, in O(n).
+
+    ``values`` is a 2D array with one row per time point. The returned array has
+    the same shape and its ``t``-th row is the sum over all rows except ``t``.
+
+    The remaining sum is accumulated from prefix and suffix sums instead of as
+    ``total - values[t]``. The two are equal in exact arithmetic, but the
+    subtraction loses the remaining rows entirely whenever ``values[t]`` is much
+    larger than their total, which silently produces zero totals.
+
+    Parameters
+    ----------
+    values : np.ndarray of shape (n, k)
+        Values to sum over the first axis, ``k`` may be 1.
+
+    Returns
+    -------
+    np.ndarray of shape (n, k)
+        Leave-one-out sums.
+    """
+    values = np.asarray(values, dtype="float64")
+    n = values.shape[0]
+    if n < 2:
+        # with a single row there is no remaining sum to form
+        return values
+
+    prefix = np.cumsum(values, axis=0)
+    suffix = np.cumsum(values[::-1], axis=0)[::-1]
+    # sum before row t is prefix[t - 1] for t > 0 and zero for t = 0,
+    # sum after row t is suffix[t + 1] for t < n - 1 and zero for t = n - 1
+    prefix_shifted = np.concatenate(
+        [np.zeros((1, values.shape[1])), prefix[:-1]], axis=0
+    )
+    suffix_shifted = np.concatenate(
+        [suffix[1:], np.zeros((1, values.shape[1]))], axis=0
+    )
+    return prefix_shifted + suffix_shifted
+
+
 class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
     """Geometric mean relative squared error (GMRSE).
 
@@ -204,7 +244,8 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
         if horizon_weight is None:
             weighted_log = log_squared
             weight_sum = n
-            weight_loo = n - 1
+            # uniform weights, one per time point and variable
+            weight_loo = np.full((n, 1), n - 1, dtype="float64")
         else:
             weight = np.asarray(horizon_weight, dtype="float64").reshape(-1, 1)
             if weight.shape[0] != n:
@@ -215,16 +256,43 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
                 raise ValueError(msg)
             weighted_log = weight * log_squared
             weight_sum = weight.sum()
-            weight_loo = weight_sum - weight
+            if not np.isfinite(weight_sum) or weight_sum <= 0.0:
+                msg = (
+                    "horizon_weight must sum to a positive finite value, "
+                    f"found a total of {weight_sum}."
+                )
+                raise ValueError(msg)
+            if n > 1:
+                # leave-one-out totals are formed from prefix and suffix sums
+                # rather than as weight_sum - weight, which cancels exactly when
+                # the remaining weights are much smaller than the omitted one
+                weight_loo = _leave_one_out_sum(weight)
 
         if n == 1:
             # jackknife is not defined for a single time point,
             # the metric value itself is returned
-            raw_values = np.exp(expon * weighted_log.sum(axis=0) / weight_sum)
+            metric_value = np.exp(expon * weighted_log.sum(axis=0) / weight_sum)
+            # keep the row dimension as the DataFrame constructor below
+            # requires (1, n_variables) rather than (n_variables,)
+            raw_values = np.reshape(metric_value, (1, -1))
         else:
             log_sum = weighted_log.sum(axis=0)
             value_all = np.exp(expon * log_sum / weight_sum)
-            value_loo = np.exp(expon * (log_sum - weighted_log) / weight_loo)
+            # leave-one-out sums of the weighted logs, again as prefix and
+            # suffix sums so that small remaining weights are not lost
+            log_loo = _leave_one_out_sum(weighted_log)
+            if np.any(weight_loo <= 0.0):
+                # a time point is the only one carrying weight, so the metric
+                # without it is undefined; the jackknife cannot be formed
+                msg = (
+                    "leave-one-out evaluation is undefined because a single time "
+                    "point carries all of the horizon_weight; pass weights that "
+                    "are positive at no fewer than two time points."
+                )
+                raise ValueError(msg)
+            # weight_loo has one column, so broadcast it explicitly over the
+            # variables of value_all which has one row
+            value_loo = np.exp(expon * log_loo / weight_loo.reshape(-1, 1))
             raw_values = n * value_all - (n - 1) * value_loo
 
         if isinstance(y_true, pd.DataFrame):
