@@ -192,6 +192,20 @@ class ADICVTransformer(BaseTransformer):
         n_non_zero_observations = len(X_non_zero_indices)
         n_observations = len(X)
 
+        # ADI is undefined without demand, and "trim" and "ignore" divide by
+        # (N - 1), so these need at least two non-zero observations
+        if n_non_zero_observations == 0:
+            raise ValueError(
+                "Error in ADICVTransformer: the series has no non-zero values, "
+                "so the average demand interval (ADI) is undefined."
+            )
+        if self.adi_trim_handling in ("trim", "ignore") and n_non_zero_observations < 2:
+            raise ValueError(
+                "Error in ADICVTransformer: adi_trim_handling="
+                f"'{self.adi_trim_handling}' requires at least two non-zero values "
+                "in the series, but only one was found."
+            )
+
         if self.adi_trim_handling == "trim":
             first_non_zero = X_non_zero_indices[0]
             last_non_zero = X_non_zero_indices[-1]
