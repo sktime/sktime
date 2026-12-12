@@ -100,18 +100,35 @@ class Deseasonalizer(BaseTransformer):
         self.seasonal_ = None
         super().__init__()
 
+    def _index_steps(self, index):
+        """Count the steps of the fitted index from its start to each element."""
+        ref = self._X.index
+        if pd.api.types.is_integer_dtype(ref) and pd.api.types.is_integer_dtype(index):
+            strides = np.unique(np.diff(np.asarray(ref)))
+            stride = int(strides[0]) if len(strides) == 1 and strides[0] > 0 else 1
+            offsets = np.asarray(index, dtype=np.int64) - int(ref[0])
+            if np.all(offsets % stride == 0):
+                return offsets // stride
+        if isinstance(ref, pd.DatetimeIndex) and isinstance(index, pd.DatetimeIndex):
+            freq = ref.freq or (pd.infer_freq(ref) if len(ref) > 2 else None)
+            if freq is not None:
+                # count calendar steps, e.g., across daylight saving time changes
+                full = pd.date_range(
+                    min(ref[0], index.min()), max(ref[-1], index.max()), freq=freq
+                )
+                positions = full.get_indexer(index)
+                if np.all(positions >= 0):
+                    return positions - full.get_loc(ref[0])
+        unit = _get_freq(ref)
+        return np.array(
+            [_get_duration(t, ref[0], coerce_to_int=True, unit=unit) for t in index],
+            dtype=int,
+        )
+
     def _align_seasonal(self, X):
         """Align seasonal components with X's time index."""
-        shift = (
-            -_get_duration(
-                X.index[0],
-                self._X.index[0],
-                coerce_to_int=True,
-                unit=_get_freq(self._X.index),
-            )
-            % self.sp
-        )
-        return np.resize(np.roll(self.seasonal_, shift=shift), X.shape[0])
+        steps = self._index_steps(X.index)
+        return np.asarray(self.seasonal_)[steps % self.sp]
 
     def _fit(self, X, y=None):
         """Fit transformer to X and y.
