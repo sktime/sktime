@@ -87,6 +87,25 @@ def test_instance_ids_preserved():
     assert list(unlabelled.index) == [0, 1, 2]
 
 
+def test_ordered_categorical_instances_keep_input_order():
+    """Rows follow input order even when categories are ordered differently."""
+    rng = np.random.default_rng(1)
+    frames = {k: pd.DataFrame(rng.normal(size=(50, 2))) for k in ["b", "a"]}
+    X = pd.concat(frames)
+    X.index = X.index.set_levels(
+        pd.CategoricalIndex(X.index.levels[0], categories=["a", "b"], ordered=True),
+        level=0,
+    )
+    encoder = SaturnTransformer("saturn-1m", license_accepted=True)
+    out = encoder.fit_transform(X)
+    assert list(out.index) == ["b", "a"]
+
+    alone = encoder.fit_transform(pd.concat({"b": frames["b"]}))
+    np.testing.assert_allclose(
+        out.iloc[0].to_numpy(), alone.iloc[0].to_numpy(), rtol=1e-4, atol=1e-5
+    )
+
+
 def test_classifier_pipeline_on_unequal_series():
     """Encode a ragged panel in batches before fitting a classifier."""
     from sklearn.linear_model import LogisticRegression

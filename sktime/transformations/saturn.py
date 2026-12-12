@@ -119,10 +119,11 @@ class SaturnTransformer(BaseTransformer):
         from sktime.libs.saturn import embed
 
         model = _load_model(self.model_name, self.device)
-        instances, frames = [], []
-        for instance, frame in X.groupby(level=0, sort=False):
-            instances.append(instance)
-            frames.append(frame)
+        # follow the order instances first appear in, which groupby(sort=False)
+        # does not guarantee for ordered categorical levels on pandas 1.5
+        level = X.index.get_level_values(0)
+        instances = list(level.unique())
+        frames = [X[level == instance] for instance in instances]
         result = []
         for start in range(0, len(frames), self.batch_size):
             batch = frames[start : start + self.batch_size]
