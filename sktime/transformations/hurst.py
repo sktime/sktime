@@ -23,6 +23,7 @@ class HurstExponentTransformer(BaseTransformer):
     method : str, default='rs'
         The method to use for Hurst exponent calculation. Either 'rs' (rescaled range)
         or 'dfa' (detrended fluctuation analysis).
+        Rescaled range requires valid measurements at two or more distinct lags.
     min_lag : int, default=2
         The minimum lag to use if lags is None.
     max_lag : int, default=100
@@ -164,11 +165,17 @@ class HurstExponentTransformer(BaseTransformer):
 
     def _rs_method(self, ts: pd.Series) -> float:
         """Rescaled range (R/S) method for Hurst exponent calculation."""
-        tau = [self._calculate_rs(ts, lag) for lag in self._effective_lags]
-        tau = [t for t in tau if np.isfinite(t)]  # Remove any NaN or infinite values
-        if not tau:
-            raise ValueError("Unable to calculate valid R/S values")
-        return self._fit_hurst(self._effective_lags[: len(tau)], tau)
+        valid_lags, tau = [], []
+        for lag in self._effective_lags:
+            value = self._calculate_rs(ts, lag)
+            if np.isfinite(value):
+                valid_lags.append(lag)
+                tau.append(value)
+        if len(set(valid_lags)) < 2:
+            raise ValueError(
+                "Need at least two distinct valid R/S lags to fit the Hurst exponent"
+            )
+        return self._fit_hurst(valid_lags, tau)
 
     def _dfa_method(self, ts: pd.Series) -> float:
         """Detrended Fluctuation Analysis method for Hurst exponent calculation."""
@@ -179,16 +186,37 @@ class HurstExponentTransformer(BaseTransformer):
         return self._fit_hurst(self._effective_lags[: len(tau)], tau)
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
-        """Calculate rescaled range for a given lag."""
-        rolling_mean = ts.rolling(window=lag).mean()
-        dev_from_mean = ts - rolling_mean
-        range_ts = (
-            dev_from_mean.rolling(window=lag).max()
-            - dev_from_mean.rolling(window=lag).min()
-        )
-        std_ts = ts.rolling(window=lag).std()
-        rs = range_ts / std_ts
-        return np.nanmean(rs)
+        """Calculate rescaled range for a given lag (classical R/S).
+
+        For each non-overlapping window of length ``lag``:
+        - centre observations by the window mean,
+        - form the cumulative sum of deviations,
+        - take the range of the cumulative path (including the origin),
+        - divide by the sample standard deviation of the window.
+
+        Returns the mean R/S over all complete windows, or NaN if none
+        are valid.
+        """
+        values = ts.to_numpy(dtype=float)
+        n = len(values)
+        n_windows = n // lag
+        if n_windows == 0:
+            return np.nan
+        rs_values = []
+        for i in range(n_windows):
+            window = values[i * lag : (i + 1) * lag]
+            mean = window.mean()
+            centered = window - mean
+            cumulative = np.cumsum(centered)
+            # include origin so the path starts at 0 (classical definition)
+            path = np.concatenate(([0.0], cumulative))
+            R = np.ptp(path)
+            S = window.std(ddof=1)
+            if S > 0:
+                rs_values.append(R / S)
+        if not rs_values:
+            return np.nan
+        return float(np.mean(rs_values))
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
@@ -245,8 +273,13 @@ class HurstExponentTransformer(BaseTransformer):
             tau = [self._calculate_dfa(ts, lag) for lag in lags]
             y_label = "log(F)"
 
-        log_lags = np.log(lags)
-        log_tau = np.log(tau)
+        tau = np.asarray(tau)
+        valid = np.isfinite(tau) & (tau > 0)
+        if not valid.any():
+            raise ValueError("Need positive finite values to plot the Hurst exponent")
+
+        log_lags = np.log(np.asarray(lags)[valid])
+        log_tau = np.log(tau[valid])
 
         plt.figure(figsize=(10, 6))
         plt.scatter(log_lags, log_tau, alpha=0.5)
