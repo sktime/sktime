@@ -1037,9 +1037,9 @@ def test_gmrelse_evaluate_by_index_small_remaining_horizon_weight():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
-@pytest.mark.parametrize("weights", [[0, 0], [1.0, -1.0]])
+@pytest.mark.parametrize("weights", [[0, 0], [-1.0, 1.0]])
 def test_gmrelse_zero_output_weight_total(weights):
-    """GMRSE rejects multioutput weights with a non-positive total."""
+    """GMRSE rejects multioutput weights that sum to exactly zero."""
     from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
 
     y_true = pd.DataFrame({"a": [0.5, -1.0, 7.0], "b": [1.0, 1.0, -6.0]})
@@ -1052,6 +1052,32 @@ def test_gmrelse_zero_output_weight_total(weights):
     for call in (metric.evaluate, metric.evaluate_by_index):
         with pytest.raises(ZeroDivisionError, match="Weights sum to zero"):
             call(y_true, y_pred, y_pred_benchmark=y_bench)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_negative_output_weight_total():
+    """GMRSE normalizes negative output-weight totals, as np.average does."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.5, -1.0, 7.0], "b": [1.0, 1.0, -6.0]})
+    y_pred = pd.DataFrame({"a": [0.0, -1.0, 8.0], "b": [2.0, 2.0, -5.0]})
+    y_bench = y_pred * 1.1
+    weights = [-1.0, -1.0]
+
+    raw = GeometricMeanRelativeSquaredError(multioutput="raw_values")
+    raw_values = raw.evaluate(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    metric = GeometricMeanRelativeSquaredError(multioutput=weights)
+    expected = np.dot(raw_values, weights) / np.sum(weights)
+    np.testing.assert_allclose(
+        metric.evaluate(y_true, y_pred, y_pred_benchmark=y_bench), expected
+    )
+    # the by-index path multiplies the averaging in, so it stays NaN-free too
+    by_index = metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+    assert not np.isnan(np.asarray(by_index, dtype="float64")).any()
 
 
 @pytest.mark.skipif(

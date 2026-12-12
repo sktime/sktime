@@ -256,9 +256,9 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
                 raise ValueError(msg)
             weighted_log = weight * log_squared
             weight_sum = weight.sum()
-            if not np.isfinite(weight_sum) or weight_sum <= 0.0:
+            if not np.isfinite(weight_sum) or weight_sum == 0.0:
                 msg = (
-                    "horizon_weight must sum to a positive finite value, "
+                    "horizon_weight must sum to a non-zero finite value, "
                     f"found a total of {weight_sum}."
                 )
                 raise ValueError(msg)
@@ -281,13 +281,13 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
             # leave-one-out sums of the weighted logs, again as prefix and
             # suffix sums so that small remaining weights are not lost
             log_loo = _leave_one_out_sum(weighted_log)
-            if np.any(weight_loo <= 0.0):
+            if np.any(weight_loo == 0.0):
                 # a time point is the only one carrying weight, so the metric
                 # without it is undefined; the jackknife cannot be formed
                 msg = (
                     "leave-one-out evaluation is undefined because a single time "
                     "point carries all of the horizon_weight; pass weights that "
-                    "are positive at no fewer than two time points."
+                    "are non-zero at no fewer than two time points."
                 )
                 raise ValueError(msg)
             # weight_loo has one column, so broadcast it explicitly over the

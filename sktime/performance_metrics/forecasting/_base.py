@@ -875,9 +875,10 @@ class BaseForecastingErrorMetric(BaseMetric):
         if not np.isfinite(weight_sum):
             msg = "Weights sum to non-finite number"
             raise ValueError(msg)
-        if weight_sum <= 0.0:
+        if weight_sum == 0.0:
             # np.average rejects zero weights, raise the same error rather
-            # than dividing to NaN
+            # than dividing to NaN. Negative totals normalize without error,
+            # as they do for np.average, so they are left alone
             msg = "Weights sum to zero, can't be normalized"
             raise ZeroDivisionError(msg)
         return df.dot(weights) / weight_sum
