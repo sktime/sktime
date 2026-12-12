@@ -1,13 +1,15 @@
 """Pipelines for pairwise panel transformers."""
 
-__author__ = ["fkiraly"]
+__author__ = ["fkiraly", "shubham5080"]
 
 from sktime.base import _HeterogenousMetaEstimator
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 from sktime.transformations.base import BaseTransformer
 from sktime.transformations.compose import TransformerPipeline
 
-SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ", "df-list", "numpy3D"]
+# Prefer numpy3D first so nested public input converts instance-wise
+# (avoids union-of-timestamps reshape errors via pd-multiindex).
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel):
@@ -60,7 +62,7 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
     """
 
     _tags = {
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         "X_inner_mtype": SUPPORTED_MTYPES,
         "capability:missing_values": True,  # can estimator handle missing data?
         "capability:multivariate": True,  # can estimator handle multivariate data?
