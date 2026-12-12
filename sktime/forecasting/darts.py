@@ -308,6 +308,37 @@ class DartsXGBModel(_DartsRegressionModelsAdapter):
     Notes
     -----
     If unspecified, all columns will be assumed to be known during prediction duration.
+
+    Examples
+    --------
+    Forecast the next three months of the airline dataset from the last twelve
+    observations, using three gradient boosted trees (one per step ahead).
+
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.darts import DartsXGBModel
+    >>> y = load_airline()
+    >>> forecaster = DartsXGBModel(  # doctest: +SKIP
+    ...     lags=12, output_chunk_length=3, random_state=42
+    ... )
+    >>> forecaster.fit(y)  # doctest: +SKIP
+    DartsXGBModel(...)
+    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+
+    With ``likelihood="quantile"`` the model becomes probabilistic and can
+    produce prediction intervals.
+
+    >>> forecaster = DartsXGBModel(  # doctest: +SKIP
+    ...     lags=12,
+    ...     output_chunk_length=3,
+    ...     likelihood="quantile",
+    ...     quantiles=[0.1, 0.5, 0.9],
+    ...     random_state=42,
+    ... )
+    >>> forecaster.fit(y)  # doctest: +SKIP
+    DartsXGBModel(...)
+    >>> y_interval = forecaster.predict_interval(  # doctest: +SKIP
+    ...     fh=[1, 2, 3], coverage=0.8
+    ... )
     """
 
     _tags = {
@@ -329,7 +360,6 @@ class DartsXGBModel(_DartsRegressionModelsAdapter):
         # ---------------------
         "tests:vm": True,
         "tests:specific": ["sktime.forecasting.tests.test_darts"],
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
