@@ -792,3 +792,310 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values", [0.3, 0.7]])
+def test_gmrelse_evaluate_by_index_jackknife(square_root, multioutput):
+    """Check GMRSE evaluate_by_index against explicit jackknife pseudo-values."""
+    from sktime.performance_metrics.forecasting import (
+        GeometricMeanRelativeSquaredError,
+        geometric_mean_relative_squared_error,
+    )
+
+    rng = np.random.RandomState(42)
+    n = 6
+    y_true = pd.DataFrame(rng.rand(n, 2) + 1.0, columns=["a", "b"])
+    y_pred = pd.DataFrame(rng.rand(n, 2) + 1.0, columns=["a", "b"])
+    y_bench = pd.DataFrame(rng.rand(n, 2) + 1.0, columns=["a", "b"])
+
+    metric = GeometricMeanRelativeSquaredError(
+        square_root=square_root, multioutput=multioutput
+    )
+    by_index = metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    metric_kwargs = {"multioutput": multioutput, "square_root": square_root}
+    full = geometric_mean_relative_squared_error(
+        y_true, y_pred, y_pred_benchmark=y_bench, **metric_kwargs
+    )
+    expected = [
+        n * full
+        - (n - 1)
+        * geometric_mean_relative_squared_error(
+            y_true.drop(i),
+            y_pred.drop(i),
+            y_pred_benchmark=y_bench.drop(i),
+            **metric_kwargs,
+        )
+        for i in y_true.index
+    ]
+
+    np.testing.assert_allclose(np.asarray(by_index), np.asarray(expected))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_gmrelse_evaluate_by_index_with_sample_weight(square_root):
+    """GMRSE evaluate_by_index weights pseudo-values by sample_weight."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    rng = np.random.RandomState(1)
+    n = 5
+    y_true = pd.DataFrame({"a": rng.rand(n) + 1.0})
+    y_pred = pd.DataFrame({"a": rng.rand(n) + 1.0})
+    y_bench = pd.DataFrame({"a": rng.rand(n) + 1.0})
+    w = np.array([1.0, 2.0, 0.5, 3.0, 1.0])
+
+    metric = GeometricMeanRelativeSquaredError(square_root=square_root)
+    unweighted = metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+    weighted = metric.evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench, sample_weight=w
+    )
+
+    np.testing.assert_allclose(np.asarray(weighted), w * np.asarray(unweighted))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_gmrelse_evaluate_by_index_single_time_point(square_root):
+    """GMRSE evaluate_by_index returns the metric value for a single point."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [3.0]})
+    y_pred = pd.DataFrame({"a": [2.5]})
+    y_bench = pd.DataFrame({"a": [2.6]})
+
+    metric = GeometricMeanRelativeSquaredError(square_root=square_root)
+    by_index = metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+    expected = metric.evaluate(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    np.testing.assert_allclose(np.asarray(by_index), np.array([expected]))
+
+
+def _gmrse_reference(y_true, y_pred, y_bench, weights=None, square_root=False):
+    """Reference GMRSE on numpy arrays, with optional weights per time point."""
+    eps = np.finfo(np.float64).eps
+    denominator = y_true - y_bench
+    denominator = np.where(
+        denominator >= 0,
+        np.maximum(denominator, eps),
+        np.minimum(denominator, -eps),
+    )
+    squared = np.square((y_true - y_pred) / denominator)
+    squared = np.where(squared == 0.0, eps, squared)
+    log_squared = np.log(squared)
+    if weights is None:
+        value = np.exp(log_squared.mean(axis=0))
+    else:
+        weighted_log = weights.reshape(-1, 1) * log_squared
+        value = np.exp(weighted_log.sum(axis=0) / weights.sum())
+    return np.sqrt(value) if square_root else value
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_gmrelse_evaluate_by_index_with_horizon_weight(square_root):
+    """GMRSE evaluate_by_index drops the omitted horizon_weight, as before."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    rng = np.random.RandomState(7)
+    n = 6
+    y_true = rng.rand(n, 2) + 1.0
+    y_pred = rng.rand(n, 2) + 1.0
+    y_bench = rng.rand(n, 2) + 1.0
+    w = np.array([1.0, 3.0, 0.5, 2.0, 1.5, 2.5])
+
+    index = pd.RangeIndex(n)
+    metric = GeometricMeanRelativeSquaredError(
+        square_root=square_root, multioutput="raw_values"
+    )
+    by_index = metric.evaluate_by_index(
+        pd.DataFrame(y_true, index=index),
+        pd.DataFrame(y_pred, index=index),
+        y_pred_benchmark=pd.DataFrame(y_bench, index=index),
+        horizon_weight=w,
+    )
+
+    full = _gmrse_reference(y_true, y_pred, y_bench, w, square_root)
+    expected = [
+        n * full
+        - (n - 1)
+        * _gmrse_reference(
+            np.delete(y_true, i, axis=0),
+            np.delete(y_pred, i, axis=0),
+            np.delete(y_bench, i, axis=0),
+            np.delete(w, i),
+            square_root,
+        )
+        for i in range(n)
+    ]
+
+    np.testing.assert_allclose(np.asarray(by_index), np.asarray(expected))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_rejects_non_finite_input():
+    """GMRSE evaluate_by_index rejects non-finite values, as evaluate does."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0], "b": [np.nan, 0.0]})
+    y_pred = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+
+    metric = GeometricMeanRelativeSquaredError()
+    with pytest.raises(ValueError):
+        metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_normalizes_output_weights():
+    """GMRSE evaluate_by_index normalizes custom multioutput weights."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0], "b": [0.0, 0.0]})
+    y_pred = pd.DataFrame({"a": [2.0, 1.0], "b": [1.0, 2.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+    weights = [1.0, 3.0]
+
+    raw = GeometricMeanRelativeSquaredError(multioutput="raw_values")
+    raw_values = raw.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+    weighted = GeometricMeanRelativeSquaredError(multioutput=weights)
+    by_index = weighted.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    expected = np.average(np.asarray(raw_values), axis=1, weights=weights)
+    np.testing.assert_allclose(np.asarray(by_index), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_gmrelse_evaluate_by_index_single_time_point_raw_values(square_root):
+    """GMRSE single time point keeps the row dimension for raw_values."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0], "b": [0.0]})
+    y_pred = pd.DataFrame({"a": [2.0], "b": [1.0]})
+    y_bench = pd.DataFrame({"a": [1.0], "b": [1.0]})
+
+    metric = GeometricMeanRelativeSquaredError(
+        multioutput="raw_values", square_root=square_root
+    )
+    by_index = metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    assert isinstance(by_index, pd.DataFrame)
+    assert by_index.shape == (1, 2)
+    assert list(by_index.columns) == ["a", "b"]
+
+    full = metric.evaluate(y_true, y_pred, y_pred_benchmark=y_bench)
+    np.testing.assert_allclose(np.asarray(by_index).ravel(), full)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_small_remaining_horizon_weight():
+    """GMRSE keeps tiny remaining weights instead of dividing by zero."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 1.0]})
+    y_pred = pd.DataFrame({"a": [2.0, 1.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0]})
+    horizon_weight = np.array([1.0, 1e-20])
+
+    metric = GeometricMeanRelativeSquaredError()
+    by_index = metric.evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench, horizon_weight=horizon_weight
+    )
+
+    assert not np.isnan(np.asarray(by_index, dtype="float64")).any()
+    np.testing.assert_allclose(np.asarray(by_index, dtype="float64"), [8.0, 4.0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("weights", [[0, 0], [-1.0, 1.0]])
+def test_gmrelse_zero_output_weight_total(weights):
+    """GMRSE rejects multioutput weights that sum to exactly zero."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.5, -1.0, 7.0], "b": [1.0, 1.0, -6.0]})
+    y_pred = pd.DataFrame({"a": [0.0, -1.0, 8.0], "b": [2.0, 2.0, -5.0]})
+    y_bench = y_pred * 1.1
+
+    metric = GeometricMeanRelativeSquaredError(multioutput=weights)
+    # np.average rejects weights summing to zero, the object interface must
+    # raise the same ZeroDivisionError instead of returning NaN
+    for call in (metric.evaluate, metric.evaluate_by_index):
+        with pytest.raises(ZeroDivisionError, match="Weights sum to zero"):
+            call(y_true, y_pred, y_pred_benchmark=y_bench)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_negative_output_weight_total():
+    """GMRSE normalizes negative output-weight totals, as np.average does."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.5, -1.0, 7.0], "b": [1.0, 1.0, -6.0]})
+    y_pred = pd.DataFrame({"a": [0.0, -1.0, 8.0], "b": [2.0, 2.0, -5.0]})
+    y_bench = y_pred * 1.1
+    weights = [-1.0, -1.0]
+
+    raw = GeometricMeanRelativeSquaredError(multioutput="raw_values")
+    raw_values = raw.evaluate(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    metric = GeometricMeanRelativeSquaredError(multioutput=weights)
+    expected = np.dot(raw_values, weights) / np.sum(weights)
+    np.testing.assert_allclose(
+        metric.evaluate(y_true, y_pred, y_pred_benchmark=y_bench), expected
+    )
+    # the by-index path multiplies the averaging in, so it stays NaN-free too
+    by_index = metric.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+    assert not np.isnan(np.asarray(by_index, dtype="float64")).any()
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_small_positive_output_weight():
+    """GMRSE keeps subnormal multioutput weights, as np.average does."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.5, -1.0, 7.0], "b": [1.0, 1.0, -6.0]})
+    y_pred = pd.DataFrame({"a": [0.0, -1.0, 8.0], "b": [2.0, 2.0, -5.0]})
+    y_bench = y_pred * 1.1
+    weights = [1e-300, 0.0]
+
+    metric = GeometricMeanRelativeSquaredError(multioutput=weights)
+    result = metric.evaluate(y_true, y_pred, y_pred_benchmark=y_bench)
+    raw = GeometricMeanRelativeSquaredError(multioutput="raw_values").evaluate(
+        y_true, y_pred, y_pred_benchmark=y_bench
+    )
+    np.testing.assert_allclose(result, raw[0])
