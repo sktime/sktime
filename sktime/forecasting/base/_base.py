@@ -2610,7 +2610,12 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         if method in ["predict", "predict_var"]:
             return featnames
         else:
-            assert method in ["predict_interval", "predict_quantiles"]
+            if method not in ["predict_interval", "predict_quantiles"]:
+                raise ValueError(
+                    f"`method` must be one of 'predict', 'predict_var', "
+                    f"'predict_interval', or 'predict_quantiles', "
+                    f"but found: {method!r}"
+                )
 
         if method == "predict_interval":
             coverage = kwargs.get("coverage", None)
