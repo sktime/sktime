@@ -315,6 +315,12 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
                 )
             if not np.isfinite(max_weight):
                 raise ValueError("Multioutput weights must be finite.")
+            with np.errstate(over="ignore", invalid="ignore"):
+                raw_sum = multioutput.sum(dtype=float)
+            if raw_sum == 0:
+                raise ZeroDivisionError(
+                    "Multioutput weights must sum to a nonzero value."
+                )
             scaled_weights = multioutput / float(max_weight)
             weight_sum = scaled_weights.sum(dtype=float)
             if weight_sum == 0:

@@ -371,6 +371,16 @@ def test_pinball_loss_handles_min_int8_multioutput_weights():
     np.testing.assert_allclose(loss.evaluate_by_index(y_true, y_pred), [1.0])
 
 
+def test_pinball_loss_rejects_canceling_multioutput_weights():
+    """Canceling weights summing to zero before rescaling raise ZeroDivisionError."""
+    y_true = pd.DataFrame({f"c{i}": [2.0] for i in range(6)} | {"c6": [4.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    with pytest.raises(ZeroDivisionError, match="Multioutput weights must sum"):
+        PinballLoss(multioutput=[1, 1, 1, 1, 1, 1, -6]).evaluate(y_true, y_pred)
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
