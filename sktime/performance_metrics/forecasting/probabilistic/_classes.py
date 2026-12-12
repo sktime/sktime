@@ -307,6 +307,22 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
                     % (len(multioutput), n_outputs)
                 )
 
+            multioutput = np.asarray(multioutput, dtype=float)
+            max_weight = np.max(np.abs(multioutput))
+            if max_weight == 0:
+                raise ZeroDivisionError(
+                    "Multioutput weights must sum to a nonzero value."
+                )
+            if not np.isfinite(max_weight):
+                raise ValueError("Multioutput weights must be finite.")
+            scaled_weights = multioutput / float(max_weight)
+            weight_sum = scaled_weights.sum(dtype=float)
+            if weight_sum == 0:
+                raise ZeroDivisionError(
+                    "Multioutput weights must sum to a nonzero value."
+                )
+            multioutput = scaled_weights / weight_sum
+
         return y_true, y_pred, multioutput
 
     def _check_ys(self, y_true, y_pred, multioutput):
