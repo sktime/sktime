@@ -179,16 +179,17 @@ class HurstExponentTransformer(BaseTransformer):
         return self._fit_hurst(self._effective_lags[: len(tau)], tau)
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
-        """Calculate rescaled range for a given lag."""
-        rolling_mean = ts.rolling(window=lag).mean()
-        dev_from_mean = ts - rolling_mean
-        range_ts = (
-            dev_from_mean.rolling(window=lag).max()
-            - dev_from_mean.rolling(window=lag).min()
-        )
-        std_ts = ts.rolling(window=lag).std()
-        rs = range_ts / std_ts
-        return np.nanmean(rs)
+        """Average rescaled range over overlapping windows of the given length."""
+
+        def cumulative_range(window):
+            cumulative = np.cumsum(window - window.mean())
+            # Include the zero at the start of the cumulative path.
+            return cumulative.max(initial=0) - cumulative.min(initial=0)
+
+        windows = ts.rolling(window=lag)
+        ranges = windows.apply(cumulative_range, raw=True)
+        std = windows.std()
+        return (ranges / std.where(std > 0)).mean()
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
