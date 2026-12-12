@@ -1,13 +1,15 @@
 """Arithmetic with distances/kernels, e.g., addition, multiplication."""
 
-__author__ = ["fkiraly"]
+__author__ = ["fkiraly", "shubham5080"]
 
 import numpy as np
 
 from sktime.base import _HeterogenousMetaEstimator
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ", "df-list", "numpy3D"]
+# Prefer numpy3D first so nested public input converts instance-wise
+# (avoids union-of-timestamps reshape errors via pd-multiindex).
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class CombinedDistance(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel):
@@ -56,7 +58,7 @@ class CombinedDistance(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel)
     _tags = {
         # packaging info
         # --------------
-        "authors": ["fkiraly"],
+        "authors": ["fkiraly", "shubham5080"],
         # estimator type
         # --------------
         "X_inner_mtype": SUPPORTED_MTYPES,
