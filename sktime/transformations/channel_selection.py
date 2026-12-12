@@ -30,8 +30,10 @@ def _multiindex_to_numpy3d_by_instance(X):
     blocks = []
     for inst in instances:
         # positional values within the instance; ignore absolute time labels
-        block = X.xs(inst, level=0).to_numpy()
-        blocks.append(block.T)  # (n_vars, n_timepoints)
+        block = X.xs(inst, level=0)
+        # drop per-channel NaN padding from outer-joined time labels
+        cols = [block[c].dropna().to_numpy() for c in block.columns]
+        blocks.append(np.stack(cols, axis=0))  # (n_vars, n_timepoints)
     return np.stack(blocks, axis=0)  # (n_instances, n_vars, n_timepoints)
 
 
@@ -41,12 +43,10 @@ def _reset_panel_time_index(X):
     pieces = []
     for inst in X.index.get_level_values(0).unique():
         block = X.xs(inst, level=0)
-        new_index = pd.MultiIndex.from_product(
-            [[inst], range(len(block))], names=names
-        )
-        block = block.copy()
-        block.index = new_index
-        pieces.append(block)
+        cols = {c: block[c].dropna().to_numpy() for c in block.columns}
+        length = len(next(iter(cols.values())))
+        new_index = pd.MultiIndex.from_product([[inst], range(length)], names=names)
+        pieces.append(pd.DataFrame(cols, index=new_index))
     return pd.concat(pieces)
 
 

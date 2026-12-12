@@ -118,7 +118,26 @@ def test_elbow_class_sum_callable_preserves_time_index_scores():
 
     cs = ElbowClassSum(distance=index_sum_dist)
     cs.fit(X, y)
-    # each series index sums to 10+20=30; four series → 120; matrix sum ×16
+    # each series index sums to 10+20=30; four series → 120; matrix sum times 16
     expected = 120.0 * 16
     assert cs.distance_frame_.tolist() == pytest.approx([expected, expected])
     # if labels were reset to 0..1, score would be (0+1)*4*16 = 64
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ElbowClassSum),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_elbow_class_sum_nested_different_channel_indexes():
+    """Nested equal-length input with different per-channel indexes must fit."""
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]) + i for i in range(4)],
+            "b": [
+                pd.Series([5.0, 6.0, 7.0], index=[1, 2, 3]) * (i + 1) for i in range(4)
+            ],
+        }
+    )
+    y = np.array([0, 0, 1, 1])
+    cs = ElbowClassSum().fit(X, y)
+    assert len(cs.channels_selected_idx_) >= 1
