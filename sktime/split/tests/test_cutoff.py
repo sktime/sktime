@@ -39,6 +39,32 @@ def test_cutoff_window_splitter(y, cutoffs, fh, window_length):
             CutoffSplitter(cutoffs, fh=fh, window_length=window_length)
 
 
+@pytest.mark.parametrize(
+    "start, tz, expected_train",
+    [
+        pytest.param("1969-12-25", None, [2, 3], id="before-epoch"),
+        pytest.param(
+            "1969-12-25", "America/New_York", [2, 3], id="timezone-before-epoch"
+        ),
+        pytest.param("2024-03-08", "America/New_York", [1, 2, 3], id="daylight-saving"),
+    ],
+)
+def test_cutoff_splitter_datetime_window(start, tz, expected_train):
+    """Select the training window before 1970 and across clock changes."""
+    index = pd.date_range(start, periods=6, freq="D", tz=tz)
+    y = pd.Series(np.arange(len(index)), index=index)
+    cv = CutoffSplitter(
+        cutoffs=index[3:4],
+        fh=pd.to_timedelta([1, 2], unit="D"),
+        window_length=pd.Timedelta(days=2),
+    )
+
+    [(train, test)] = list(cv.split(y))
+
+    np.testing.assert_array_equal(train, expected_train)
+    np.testing.assert_array_equal(test, [4, 5])
+
+
 @pytest.mark.skipif(
     not run_test_for_class([CutoffFhSplitter, ForecastingHorizon]),
     reason="run test only if softdeps are present and incrementally (if requested)",
