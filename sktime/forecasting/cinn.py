@@ -576,9 +576,8 @@ class CINNForecaster(BaseDeepNetworkPyTorch):
             index = list(fh.to_absolute(self.cutoff))
         if X is not None:
             X = X.combine_first(self._cur_X).loc[index]
-        if self.deterministic:
-            np.random.seed(42)
-        z = np.random.normal(self.z_mean_, self.z_std_, (len(index), self.sample_dim))
+        rng = np.random.RandomState(42) if self.deterministic else np.random
+        z = rng.normal(self.z_mean_, self.z_std_, (len(index), self.sample_dim))
         z = pd.DataFrame(z, index=index)
 
         dataset = self._prepare_data(yz=z, X=X, z=z)
