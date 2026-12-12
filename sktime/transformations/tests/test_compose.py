@@ -12,7 +12,10 @@ from sklearn.preprocessing import StandardScaler
 from sktime.datasets import load_airline, load_unit_test
 from sktime.datatypes import get_examples
 from sktime.tests.test_switch import run_test_module_changed
-from sktime.transformations.bootstrap import STLBootstrapTransformer
+from sktime.transformations.bootstrap import (
+    RepeatBootstrapTransformer,
+    STLBootstrapTransformer,
+)
 from sktime.transformations.boxcox import LogTransformer
 from sktime.transformations.compose import (
     FeatureUnion,
@@ -20,7 +23,9 @@ from sktime.transformations.compose import (
     IxToX,
     OptionalPassthrough,
     TransformerPipeline,
+    YtoX,
 )
+from sktime.transformations.difference import Differencer
 from sktime.transformations.exponent import ExponentTransformer
 from sktime.transformations.impute import Imputer
 from sktime.transformations.padder import PaddingTransformer
@@ -197,6 +202,102 @@ def test_featureunion_transform_cols():
     )
 
     assert deep_equals(Xt.columns, expected_cols), msg
+
+
+def test_featureunion_orders_combined_time_index():
+    """Join differing time indices in chronological order."""
+    X = pd.DataFrame({"value": [20.0, 30.0]}, index=[2, 3])
+    y = pd.DataFrame({"value": [10.0, 21.0]}, index=[1, 2])
+    union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
+
+    expected = pd.DataFrame(
+        {
+            "x__value": [float("nan"), 20.0, 30.0],
+            "y__value": [10.0, 21.0, float("nan")],
+        },
+        index=[1, 2, 3],
+    )
+    pd.testing.assert_frame_equal(union.fit_transform(X, y), expected)
+
+
+@pytest.mark.parametrize("prefix", [[], [["north"]]], ids=["panel", "hierarchical"])
+@pytest.mark.parametrize("y_times", [[1, 2], [2]])
+@pytest.mark.parametrize("repeat_names", [False, True])
+def test_featureunion_orders_panel_time_index_within_instances(
+    prefix, y_times, repeat_names
+):
+    """Sort times within each instance while retaining instance order."""
+    groups = [*prefix, ["b", "a"]]
+    names = ["point"] * (len(groups) + 1) if repeat_names else None
+    X = pd.DataFrame(
+        {"value": [200.0, 300.0, 20.0, 30.0]},
+        index=pd.MultiIndex.from_product([*groups, [2, 3]], names=names),
+    )
+    y = pd.DataFrame(
+        {"value": [210.0, 21.0] if y_times == [2] else [100.0, 210.0, 10.0, 21.0]},
+        index=pd.MultiIndex.from_product([*groups, y_times], names=names),
+    )
+    union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
+
+    Xt = union.fit_transform(X, y)
+
+    group_order = Xt.index.droplevel(-1).unique()
+    pd.testing.assert_index_equal(group_order, X.index.droplevel(-1).unique())
+    if y_times == [2]:
+        pd.testing.assert_index_equal(Xt.index, X.index)
+    else:
+        for instance in ("a", "b"):
+            instance_rows = Xt.index.get_level_values(-2) == instance
+            times = Xt.index.get_level_values(-1)[instance_rows]
+            pd.testing.assert_index_equal(times, pd.Index([1, 2, 3], name=times.name))
+    pd.testing.assert_series_equal(
+        Xt.loc[X.index, "x__value"], X["value"], check_names=False
+    )
+    pd.testing.assert_series_equal(
+        Xt.loc[y.index, "y__value"], y["value"], check_names=False
+    )
+
+
+def test_featureunion_orders_time_index_with_missing_instance_label():
+    """Include rows with a missing instance label in time ordering."""
+    X = pd.DataFrame(
+        {"value": [20.0, 30.0, 200.0, 300.0]},
+        index=pd.MultiIndex.from_tuples([("b", 2), ("b", 3), (None, 2), (None, 3)]),
+    )
+    y = pd.DataFrame(
+        {"value": [21.0, 100.0, 210.0]},
+        index=pd.MultiIndex.from_tuples([("b", 2), (None, 1), (None, 2)]),
+    )
+    union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
+    missing = float("nan")
+    expected = pd.DataFrame(
+        {
+            "x__value": [20.0, 30.0, missing, 200.0, 300.0],
+            "y__value": [21.0, missing, 100.0, 210.0, missing],
+        },
+        index=pd.MultiIndex.from_tuples(
+            [("b", 2), ("b", 3), (None, 1), (None, 2), (None, 3)]
+        ),
+    )
+    pd.testing.assert_frame_equal(union.fit_transform(X, y), expected)
+
+
+def test_featureunion_orders_panel_outputs_from_series():
+    """Order the time index when component transformers produce panels."""
+    X = pd.DataFrame({"value": [2.0, 5.0, 11.0]})
+    repeat = RepeatBootstrapTransformer(n_series=2)
+    union = FeatureUnion(
+        [("delta", Differencer(na_handling="drop_na") * repeat), ("raw", repeat)]
+    )
+
+    expected = pd.DataFrame(
+        {
+            "delta__value": [float("nan"), 3.0, 6.0] * 2,
+            "raw__value": [2.0, 5.0, 11.0] * 2,
+        },
+        index=pd.MultiIndex.from_product([[0, 1], X.index]),
+    )
+    pd.testing.assert_frame_equal(union.fit_transform(X), expected)
 
 
 @pytest.mark.skipif(
