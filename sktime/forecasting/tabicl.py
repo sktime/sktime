@@ -4,7 +4,194 @@
 __author__ = ["aryamanDutta"]
 __all__ = ["TabICLForecaster"]
 
+from pathlib import Path
+
 from sktime.forecasting.base._delegate import _DelegatedForecaster
+from sktime.utils.dependencies import _safe_import
+from sktime.utils.singleton import _multiton
+
+TabICLRegressor = _safe_import("tabicl.TabICLRegressor")
+
+
+def _tabicl_checkpoint_cache_key(model_path, allow_auto_download, checkpoint_version):
+    """Build deterministic key for immutable TabICL checkpoint loading state."""
+    if model_path is None:
+        model_path_str = None
+    else:
+        model_path_str = str(Path(model_path).expanduser().resolve())
+        if Path(model_path_str).is_file():
+            stat = Path(model_path_str).stat()
+            model_path_str = (
+                f"{model_path_str}|size={stat.st_size}|mtime_ns={stat.st_mtime_ns}"
+            )
+    key_dict = {
+        "model_path": model_path_str,
+        "allow_auto_download": bool(allow_auto_download),
+        "checkpoint_version": str(checkpoint_version),
+    }
+    return str(sorted(key_dict.items()))
+
+
+@_multiton
+class _CachedTabICLCheckpoint:
+    """Cache immutable TabICL checkpoint loading state."""
+
+    def __init__(
+        self,
+        key,
+        model_path,
+        allow_auto_download,
+        checkpoint_version,
+    ):
+        self.key = key
+        self.model_path = model_path
+        self.allow_auto_download = allow_auto_download
+        self.checkpoint_version = checkpoint_version
+        self._checkpoint = None
+        self.model_path_ = None
+        self.normalized_model_path = (
+            Path(model_path).expanduser().resolve() if model_path is not None else None
+        )
+
+    def load(self):
+        if self._checkpoint is not None:
+            return self._checkpoint, self.model_path_
+
+        import torch
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.utils import LocalEntryNotFoundError
+
+        repo_id = "jingang/TabICL"
+        filename = self.checkpoint_version
+
+        if self.model_path is None:
+            try:
+                model_path = Path(
+                    hf_hub_download(
+                        repo_id=repo_id,
+                        filename=filename,
+                        local_files_only=True,
+                    )
+                )
+            except LocalEntryNotFoundError:
+                if not self.allow_auto_download:
+                    raise ValueError(
+                        f"Checkpoint '{filename}' not cached and automatic download "
+                        "is disabled."
+                    )
+                model_path = Path(hf_hub_download(repo_id=repo_id, filename=filename))
+            checkpoint = torch.load(
+                model_path,
+                map_location="cpu",
+                weights_only=True,
+            )
+        else:
+            model_path = self.normalized_model_path
+            if model_path.exists():
+                checkpoint = torch.load(
+                    model_path,
+                    map_location="cpu",
+                    weights_only=True,
+                )
+            elif self.allow_auto_download:
+                model_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path = hf_hub_download(
+                    repo_id=repo_id,
+                    filename=filename,
+                    local_dir=model_path.parent,
+                )
+                downloaded_path = Path(cache_path)
+                if downloaded_path != model_path:
+                    downloaded_path.rename(model_path)
+                checkpoint = torch.load(
+                    model_path,
+                    map_location="cpu",
+                    weights_only=True,
+                )
+            else:
+                raise ValueError(
+                    f"Checkpoint not found at '{model_path}' and automatic download "
+                    "is disabled."
+                )
+
+        if "config" not in checkpoint or "state_dict" not in checkpoint:
+            raise AssertionError(
+                "The checkpoint must contain 'config' and 'state_dict'."
+            )
+
+        self.model_path_ = model_path
+        self._checkpoint = checkpoint
+        return self._checkpoint, self.model_path_
+
+
+class _CachedTabICLRegressor(TabICLRegressor):
+    """TabICL regressor with immutable checkpoint loading state cached."""
+
+    def __init__(
+        self,
+        n_estimators=8,
+        norm_methods=None,
+        feat_shuffle_method="latin",
+        outlier_threshold=4.0,
+        batch_size=8,
+        kv_cache=False,
+        model_path=None,
+        allow_auto_download=True,
+        checkpoint_version="tabicl-regressor-v2-20260212.ckpt",
+        device="cpu",
+        use_amp="auto",
+        use_fa3="auto",
+        offload_mode="auto",
+        disk_offload_dir=None,
+        random_state=42,
+        n_jobs=None,
+        verbose=False,
+        inference_config=None,
+    ):
+        super().__init__(
+            n_estimators=n_estimators,
+            norm_methods=norm_methods,
+            feat_shuffle_method=feat_shuffle_method,
+            outlier_threshold=outlier_threshold,
+            batch_size=batch_size,
+            kv_cache=kv_cache,
+            model_path=model_path,
+            allow_auto_download=allow_auto_download,
+            checkpoint_version=checkpoint_version,
+            device=device,
+            use_amp=use_amp,
+            use_fa3=use_fa3,
+            offload_mode=offload_mode,
+            disk_offload_dir=disk_offload_dir,
+            random_state=random_state,
+            n_jobs=n_jobs,
+            verbose=verbose,
+            inference_config=inference_config,
+        )
+
+    def _load_model(self):
+        """Load model architecture and weights from cached checkpoint state."""
+        from tabicl._model.tabicl import TabICL
+
+        key = _tabicl_checkpoint_cache_key(
+            self.model_path,
+            self.allow_auto_download,
+            self.checkpoint_version,
+        )
+        cached = _CachedTabICLCheckpoint(
+            key,
+            model_path=self.model_path,
+            allow_auto_download=self.allow_auto_download,
+            checkpoint_version=self.checkpoint_version,
+        )
+        checkpoint, model_path = cached.load()
+
+        self.model_path_ = model_path
+        config = checkpoint["config"]
+        self.model_config_ = config
+        self.model_ = TabICL(**config)
+        self.model_.load_state_dict(checkpoint["state_dict"])
+        self.model_.eval()
 
 
 class TabICLForecaster(_DelegatedForecaster):
@@ -28,11 +215,13 @@ class TabICLForecaster(_DelegatedForecaster):
     - ``"recursive"`` (default): Fits a single one-step-ahead
       ``TabICLRegressor`` and feeds predictions back iteratively across the
       forecasting horizon. Does not require ``fh`` during ``fit``.
+      Supports both local and global pooling.
     - ``"direct"``: Fits one ``TabICLRegressor`` per requested horizon step.
-      Requires ``fh`` during ``fit``.
+      Requires ``fh`` during ``fit`` and supports local pooling only.
     - ``"dirrec"``: Hybrid direct-recursive strategy fitting one estimator per
       horizon step with previous predicted horizons appended as features.
-      Requires ``fh`` during ``fit`` and ignores exogenous ``X``.
+      Requires ``fh`` during ``fit``, supports local pooling only, and ignores
+      exogenous ``X``.
 
     ``strategy="multioutput"`` is not supported because ``TabICLRegressor``
     only supports single-target regression.
@@ -46,6 +235,15 @@ class TabICLForecaster(_DelegatedForecaster):
     (downloaded from Hugging Face Hub repo ``jingang/TabICL`` when
     ``model_path=None``) or supply a local checkpoint path via ``model_path``
     (with ``allow_auto_download`` controlling automatic Hub fallback).
+
+    **Checkpoint license and access**
+
+    The pretrained weights are licensed under the BSD 3-Clause License and
+    are publicly available in the ``jingang/TabICL`` Hugging Face repository.
+    No gated access or license acceptance parameter is required. Authoritative
+    license and model information are available in the `TabICL model card
+    <https://huggingface.co/jingang/TabICL>`_ and `TabICL LICENSE
+    <https://github.com/soda-inria/tabicl/blob/main/LICENSE>`_.
 
     **KV Caching (``kv_cache``)**
 
@@ -97,10 +295,10 @@ class TabICLForecaster(_DelegatedForecaster):
     checkpoint_version : str, default="tabicl-regressor-v2-20260212.ckpt"
         Pretrained TabICL checkpoint filename to load or download when
         ``model_path`` is ``None`` or missing on disk.
-    device : str, torch.device, or None, default=None
+    device : str, torch.device, or None, default="cpu"
         Torch device used for inference (e.g., ``"cpu"``, ``"cuda"``,
-        ``"mps"``, ``"xpu"``). If ``None``, selects an available accelerator
-        or falls back to CPU.
+        ``"mps"``, ``"xpu"``). The default is deterministic CPU. Pass an
+        accelerator explicitly to use it.
     use_amp : bool or "auto", default="auto"
         Whether to enable automatic mixed precision (AMP) during inference.
     use_fa3 : bool or "auto", default="auto"
@@ -120,6 +318,14 @@ class TabICLForecaster(_DelegatedForecaster):
         Whether to print detailed inference logs from TabICL.
     inference_config : dict, tabicl.InferenceConfig, or None, default=None
         Fine-grained inference configuration passed to ``TabICLRegressor``.
+        ``COL_CONFIG`` controls column-wise embedding, ``ROW_CONFIG`` controls
+        row-wise interaction, and ``ICL_CONFIG`` controls dataset-wise
+        in-context learning. Each section accepts inference-manager settings
+        such as ``device``, ``use_amp``, ``use_fa3``, ``verbose``, batching,
+        and offloading options. Unsupported top-level dictionary sections are
+        ignored by TabICL. See the
+        `TabICL inference API
+        <https://tabicl.readthedocs.io/en/latest/api.html>`_.
     strategy : {"recursive", "direct", "dirrec"}, default="recursive"
         Reduction strategy passed to :func:`make_reduction`.
     window_length : int, default=10
@@ -128,7 +334,8 @@ class TabICLForecaster(_DelegatedForecaster):
     pooling : {"local", "global"}, default="local"
         Pooling mode passed to :func:`make_reduction`. ``"local"`` fits
         separate models per series; ``"global"`` pools windows across
-        panel/hierarchical series (for ``"recursive"`` and ``"direct"``).
+        panel/hierarchical series. Global pooling is supported only with
+        ``strategy="recursive"``.
     windows_identical : bool, default=True
         Direct reduction only. Whether all horizon models use identical
         feature windows determined by the maximum horizon.
@@ -209,7 +416,7 @@ class TabICLForecaster(_DelegatedForecaster):
         model_path=None,
         allow_auto_download=True,
         checkpoint_version="tabicl-regressor-v2-20260212.ckpt",
-        device=None,
+        device="cpu",
         use_amp="auto",
         use_fa3="auto",
         offload_mode="auto",
@@ -263,7 +470,7 @@ class TabICLForecaster(_DelegatedForecaster):
         else:
             self.set_tags(**{"capability:exogenous": True})
 
-        if self.pooling == "global" and self.strategy in ("recursive", "direct"):
+        if self.pooling == "global" and self.strategy == "recursive":
             global_mtypes = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
             self.set_tags(
                 **{
@@ -305,8 +512,15 @@ class TabICLForecaster(_DelegatedForecaster):
             raise ValueError(
                 "Invalid combination: `pooling='global'` is not supported with "
                 "`strategy='dirrec'`. Use `pooling='local'` with `strategy='dirrec'`, "
-                "or use `strategy='recursive'` or `strategy='direct'` for global "
-                "pooling."
+                "or use `strategy='recursive'` with global pooling."
+            )
+
+        if self.strategy == "direct" and self.pooling == "global":
+            raise ValueError(
+                "Invalid combination: `strategy='direct'` with "
+                "`pooling='global'` is not supported because global direct "
+                "pooling does not generate horizon-specific target columns. Use "
+                "`pooling='local'` for direct forecasting."
             )
 
     def _make_delegate(self):
@@ -317,7 +531,7 @@ class TabICLForecaster(_DelegatedForecaster):
 
         from sktime.forecasting.compose import make_reduction
 
-        regressor = TabICLRegressor(
+        regressor_params = dict(
             n_estimators=self.n_estimators,
             norm_methods=self.norm_methods,
             feat_shuffle_method=self.feat_shuffle_method,
@@ -337,6 +551,11 @@ class TabICLForecaster(_DelegatedForecaster):
             verbose=self.verbose,
             inference_config=self.inference_config,
         )
+
+        if getattr(TabICLRegressor, "__module__", "").startswith("tabicl"):
+            regressor = _CachedTabICLRegressor(**regressor_params)
+        else:
+            regressor = TabICLRegressor(**regressor_params)
 
         return make_reduction(
             estimator=regressor,
@@ -366,6 +585,24 @@ class TabICLForecaster(_DelegatedForecaster):
         self.forecaster_ = self._make_delegate()
         self.forecaster_.fit(y=y, X=X, fh=fh)
         return self
+
+    def fit(self, y, X=None, fh=None):
+        """Fit and record whether exogenous variables were supplied."""
+        result = super().fit(y=y, X=X, fh=fh)
+        self._fit_with_exog_ = X is not None
+        return result
+
+    def update(self, y, X=None, update_params=True):
+        """Update the forecaster, requiring X consistently with the fit call."""
+        self.check_is_fitted()
+        fit_with_exog = getattr(self, "_fit_with_exog_", False)
+
+        if fit_with_exog and X is None:
+            raise ValueError(
+                "X must be provided when updating a TabICLForecaster fitted "
+                "with exogenous variables."
+            )
+        return super().update(y=y, X=X, update_params=update_params)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
