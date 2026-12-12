@@ -4,9 +4,7 @@ import math
 import statistics
 
 import numpy as np
-import pandas as pd
 
-from sktime.datatypes import convert
 from sktime.transformations.base import BaseTransformer
 
 __all__ = ["SlopeTransformer"]
@@ -34,7 +32,7 @@ class SlopeTransformer(BaseTransformer):
         "scitype:transform-output": "Series",
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": False,  # is this an instance-wise transform?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "X_inner_mtype": "numpy3D",  # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
         "fit_is_empty": True,
         "capability:unequal_length:removes": True,
@@ -53,54 +51,29 @@ class SlopeTransformer(BaseTransformer):
 
         Parameters
         ----------
-        X : nested pandas DataFrame of shape [n_instances, n_features]
-            each cell of X must contain pandas.Series
+        X : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints)
             Data to fit transform to
         y : ignored argument for interface compatibility
             Additional data, e.g., labels for transformation
 
         Returns
         -------
-        Xt : nested pandas DataFrame of shape [n_instances, n_features]
-            each cell of Xt contains pandas.Series
+        Xt : 3D np.ndarray of shape (n_instances, n_variables, num_intervals)
             transformed version of X
         """
-        # Get information about the dataframe
-        n_timepoints = len(X.iloc[0, 0])
-        num_instances = X.shape[0]
-        col_names = X.columns
+        # Get information about the data
+        n_timepoints = X.shape[2]
 
         self._check_parameters(n_timepoints)
 
-        Xt = pd.DataFrame()
+        # compute the gradient of each segment, for each series (instance, variable)
+        n_instances, n_variables, _ = X.shape
+        Xt = [
+            [self._get_gradients_of_lines(X[i, j]) for j in range(n_variables)]
+            for i in range(n_instances)
+        ]
 
-        for x in col_names:
-            # Convert one of the columns in the dataframe to numpy array
-            arr = convert(
-                pd.DataFrame(X[x]),
-                from_type="nested_univ",
-                to_type="numpyflat",
-                as_scitype="Panel",
-            )
-
-            # Calculate gradients
-            transformedData = []
-            for y in range(num_instances):
-                res = self._get_gradients_of_lines(arr[y])
-                transformedData.append(res)
-
-            # Convert to Numpy array
-            transformedData = np.asarray(transformedData)
-
-            # Add it to the dataframe
-            colToAdd = []
-            for i in range(len(transformedData)):
-                inst = transformedData[i]
-                colToAdd.append(pd.Series(inst))
-
-            Xt[x] = colToAdd
-
-        return Xt
+        return np.asarray(Xt)
 
     def _get_gradients_of_lines(self, X):
         """Get gradients of lines.
