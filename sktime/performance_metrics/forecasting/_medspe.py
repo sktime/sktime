@@ -14,12 +14,59 @@ from sktime.performance_metrics.forecasting._functions import (
 
 
 class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
-    """Median squared percentage error (MdSPE), or RMdSPE, or symmetric MdSPE, RMDsPE.
+    r"""Median squared percentage error (MdSPE), or RMdSPE, or symmetric versions.
 
     If ``square_root`` is False then calculates MdSPE and if ``square_root`` is True
     then calculates root median squared percentage error (RMdSPE). If ``symmetric``
     is True then calculates sMdSPE or sRMdSPE. Output is non-negative floating
     point. The best value is 0.0.
+
+    For a univariate, non-hierarchical sample
+    of true values :math:`y_1, \dots, y_n` and
+    predicted values :math:`\widehat{y}_1, \dots, \widehat{y}_n`,
+    at time indices :math:`t_1, \dots, t_n`,
+    ``evaluate`` or call returns the Median Squared Percentage Error,
+
+    .. math::
+
+        \mathrm{MdSPE}
+        = \mathrm{median}_{i=1,\dots,n}
+          \left(
+            \left(
+              \frac{|y_i - \widehat{y}_i|}{\max(|y_i|, \epsilon)}
+            \right)^2
+          \right).
+
+    (the time indices are not used)
+    
+     The formula above applies when no ``sample_weight`` is passed. If
+    ``sample_weight`` is passed to ``evaluate``, the unweighted median is
+    replaced by a weighted median (weighted percentile) of the squared
+    percentage errors, so the result can differ from the formula above.
+
+    If ``relative_to='y_pred'``, the denominator is :math:`|\widehat{y}_i|`
+    instead of :math:`|y_i|`, and the same clamp is applied.
+
+    If ``symmetric`` is True then calculates the symmetric Median Squared
+    Percentage Error (sMdSPE),
+
+    .. math::
+
+        \mathrm{sMdSPE}
+        = \mathrm{median}_{i=1,\dots,n}
+          \left(
+            \left(
+              \frac{2 |y_i - \widehat{y}_i|}
+                   {\max(|y_i| + |\widehat{y}_i|, \epsilon)}
+            \right)^2
+          \right).
+
+    If ``square_root`` is True, the corresponding root versions are returned,
+    :math:`\mathrm{RMdSPE} = \sqrt{\mathrm{MdSPE}}` and
+    :math:`\mathrm{sRMdSPE} = \sqrt{\mathrm{sMdSPE}}`.
+
+    To avoid division by zero, the denominator of each term is replaced by
+    ``np.finfo(np.float64).eps`` if it is smaller than that value.
 
     MdSPE is measured in squared percentage error relative to the test data.
     RMdSPE is measured in percentage error relative to the test data.
@@ -27,13 +74,29 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
     the percentage forecast error, large errors are penalized more than
     MAPE, sMAPE, MdAPE or sMdAPE.
 
-    Taking the median instead of the mean of the absolute percentage errors also
+    Taking the median instead of the mean of the squared percentage errors also
     makes this metric more robust to error outliers since the median tends
     to be a more robust measure of central tendency in the presence of outliers.
 
     There is no limit on how large the error can be, particularly when ``y_true``
     values are close to zero. In such cases the function returns a large value
     instead of ``inf``.
+
+    ``multioutput`` and ``multilevel`` control averaging across variables and
+    hierarchy indices, see below.
+
+    ``evaluate_by_index`` is inherited from the base class, which uses jackknife
+    pseudo-values. At time index :math:`t_i` it returns
+    :math:`n \cdot L - (n-1) \cdot L_{-i}`,
+    where :math:`L` is the full-sample MdSPE / RMdSPE / sMdSPE / sRMdSPE value
+    and :math:`L_{-i}` is the same metric with the :math:`i`-th observation
+    removed.
+
+    Note that jackknife pseudo-values are intended for differentiable statistics.
+    For a median-based metric they can be negative, and their mean does not
+    generally equal the ``evaluate`` value. In particular,
+    :class:`MedianAbsolutePercentageError` instead overrides
+    ``evaluate_by_index`` to return pointwise absolute percentage errors.
 
     Parameters
     ----------
@@ -50,9 +113,9 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
         Whether to take the square root of the metric
 
     eps : float, default=None
-        Numerical epsilon used in denominator to avoid division by zero.
-        Absolute values smaller than eps are replaced by eps.
-        If None, defaults to np.finfo(np.float64).eps
+        Numerical epsilon intended for the denominator clamp.
+        Currently this value is not forwarded to the underlying function, which
+        always clamps the denominator to ``np.finfo(np.float64).eps``.
 
     multioutput : 'uniform_average' (default), 1D array-like, or 'raw_values'
         Whether and how to aggregate metric for multivariate (multioutput) data.
@@ -97,35 +160,38 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
     Examples
     --------
     >>> import numpy as np
-    >>> from sktime.performance_metrics.forecasting import \
-    MedianSquaredPercentageError
+    >>> from sktime.performance_metrics.forecasting import (
+    ...     MedianSquaredPercentageError,
+    ... )
     >>> y_true = np.array([3, -0.5, 2, 7, 2])
     >>> y_pred = np.array([2.5, 0.0, 2, 8, 1.25])
     >>> mdspe = MedianSquaredPercentageError(symmetric=False)
     >>> mdspe(y_true, y_pred)
     np.float64(0.027777777777777776)
-    >>> smdspe = MedianSquaredPercentageError(square_root=True, symmetric=False)
-    >>> smdspe(y_true, y_pred)
+    >>> rmdspe = MedianSquaredPercentageError(square_root=True, symmetric=False)
+    >>> rmdspe(y_true, y_pred)
     np.float64(0.16666666666666666)
     >>> y_true = np.array([[0.5, 1], [-1, 1], [7, -6]])
     >>> y_pred = np.array([[0, 2], [-1, 2], [8, -5]])
     >>> mdspe(y_true, y_pred)
     np.float64(0.5102040816326531)
-    >>> smdspe(y_true, y_pred)
+    >>> rmdspe(y_true, y_pred)
     np.float64(0.5714285714285714)
     >>> mdspe = MedianSquaredPercentageError(multioutput='raw_values', symmetric=False)
     >>> mdspe(y_true, y_pred)
     array([0.02040816, 1.        ])
-    >>> smdspe = MedianSquaredPercentageError(multioutput='raw_values', \
-    symmetric=False, square_root=True)
-    >>> smdspe(y_true, y_pred)
+    >>> rmdspe = MedianSquaredPercentageError(
+    ...     multioutput='raw_values', symmetric=False, square_root=True
+    ... )
+    >>> rmdspe(y_true, y_pred)
     array([0.14285714, 1.        ])
     >>> mdspe = MedianSquaredPercentageError(multioutput=[0.3, 0.7], symmetric=False)
     >>> mdspe(y_true, y_pred)
     np.float64(0.7061224489795918)
-    >>> smdspe = MedianSquaredPercentageError(multioutput=[0.3, 0.7], \
-    symmetric=False, square_root=True)
-    >>> smdspe(y_true, y_pred)
+    >>> rmdspe = MedianSquaredPercentageError(
+    ...     multioutput=[0.3, 0.7], symmetric=False, square_root=True
+    ... )
+    >>> rmdspe(y_true, y_pred)
     np.float64(0.7428571428571428)
     """
 
