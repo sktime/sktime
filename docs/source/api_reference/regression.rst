@@ -51,6 +51,17 @@ Ensembles
 
     ComposableTimeSeriesForestRegressor
 
+Linear and reduced-rank
+-----------------------
+
+.. currentmodule:: sktime.regression.reduced_rank
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ReducedRankRegressor
+
 Deep learning
 -------------
 
