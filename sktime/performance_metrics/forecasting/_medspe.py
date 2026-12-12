@@ -38,6 +38,11 @@ class MedianSquaredPercentageError(BaseForecastingErrorMetricFunc):
           \right).
 
     (the time indices are not used)
+    
+     The formula above applies when no ``sample_weight`` is passed. If
+    ``sample_weight`` is passed to ``evaluate``, the unweighted median is
+    replaced by a weighted median (weighted percentile) of the squared
+    percentage errors, so the result can differ from the formula above.
 
     If ``relative_to='y_pred'``, the denominator is :math:`|\widehat{y}_i|`
     instead of :math:`|y_i|`, and the same clamp is applied.
