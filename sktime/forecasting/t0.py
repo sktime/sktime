@@ -335,6 +335,11 @@ class T0Forecaster(BaseForecaster):
 
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
+        # past covariates are stored with the context, since ``self._X`` is not
+        # kept by default (``remember_data=False``)
+        self.context_X_ = None
+        if X is not None:
+            self.context_X_ = X.reindex(context.index).values
         self._y_index_names = y.index.names
         return self
 
@@ -489,7 +494,8 @@ class T0Forecaster(BaseForecaster):
         """Update forecaster with new observations, extending the context series.
 
         New observations are appended to the stored context (``self.context_``).
-        If ``context_length`` is set, the context is truncated to the most
+        New exogenous observations are appended to ``self.context_X_`` in the
+        same way. If ``context_length`` is set, both are truncated to the most
         recent ``context_length`` time points after appending.
 
         ``update_params`` has no effect: T0 is a zero-shot model and does not
@@ -501,7 +507,9 @@ class T0Forecaster(BaseForecaster):
         y : sktime time series in ``y_inner_mtype`` format
             New observations to append to the context.
         X : sktime time series in ``X_inner_mtype`` format, optional
-            New exogenous observations (ignored here, handled by base class).
+            New exogenous observations, aligned to the index of ``y``.
+            If ``X`` was passed in ``fit`` but not here, the stored covariates
+            no longer match the context, and are dropped.
         update_params : bool, optional (default=True)
             Ignored; included for interface compatibility.
 
@@ -512,11 +520,20 @@ class T0Forecaster(BaseForecaster):
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
 
+        if self.context_X_ is not None:
+            if X is None:
+                self.context_X_ = None
+            else:
+                new_X = X.reindex(y.index).values
+                self.context_X_ = np.concatenate([self.context_X_, new_X], axis=0)
+
         if (
             self.context_length is not None
             and self.context_.shape[1] > self.context_length
         ):
             self.context_ = self.context_[:, -self.context_length :]
+            if self.context_X_ is not None:
+                self.context_X_ = self.context_X_[-self.context_length :]
 
         return self
 
@@ -525,8 +542,9 @@ class T0Forecaster(BaseForecaster):
 
         T0 requires covariates spanning the context window and the horizon, i.e.
         shape ``(n_series, n_covariates, context_len + horizon)``. The context part
-        is taken from the exogenous data seen in ``fit`` (``self._X``), the horizon
-        part from the exogenous data ``X`` passed to ``predict``.
+        is taken from the exogenous data seen in ``fit`` and ``update``
+        (``self.context_X_``), the horizon part from the exogenous data ``X``
+        passed to ``predict``.
 
         Returns ``None`` if no exogenous data is available.
         """
@@ -535,14 +553,14 @@ class T0Forecaster(BaseForecaster):
 
         import torch
 
-        if self._X is None:
+        if self.context_X_ is None:
             raise ValueError(
-                "X was not provided in fit but is provided in predict. "
-                "To use future covariates, provide past covariate values "
-                "in fit as well."
+                "X was not provided in fit (or in the latest update) but is "
+                "provided in predict. To use future covariates, provide past "
+                "covariate values in fit and in every update as well."
             )
 
-        past = self._X.values[-context_len:]  # (context_len, n_covariates)
+        past = self.context_X_[-context_len:]  # (context_len, n_covariates)
         future = X.values[:horizon]  # (horizon, n_covariates)
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
