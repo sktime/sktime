@@ -5,6 +5,7 @@
 __author__ = ["michaelellis003"]
 
 import numpy as np
+import pandas as pd
 
 from sktime.performance_metrics.forecasting._klde_base import (
     _KLDivergenceLaplaceBase,
@@ -151,16 +152,15 @@ class KLDivergenceSingleExponential(_KLDivergenceLaplaceBase):
         window = self.window
 
         if window is None:
-            # Vectorized expanding window using population variance:
-            # std = sqrt(E[X^2] - E[X]^2)
-            # The paper defines sigma_i via (1/(i-1)) sum_{k=1}^{i-1}(...)
-            # which divides by the number of terms (population variance).
-            cumsum = np.cumsum(y_true_vals, axis=0)
-            cumsqsum = np.cumsum(y_true_vals**2, axis=0)
-            counts = np.arange(1, n + 1, dtype=np.float64)
-            if y_true_vals.ndim > 1:
-                counts = counts.reshape(-1, 1)
-            rolling_var = cumsqsum / counts - (cumsum / counts) ** 2
+            # Expanding window, population variance:
+            # the paper defines sigma_i via (1/(i-1)) sum_{k=1}^{i-1}(...)
+            # which divides by the number of terms.
+            # pandas uses Welford's update here; E[X^2] - E[X]^2 cancels
+            # catastrophically when the level of y is large relative to
+            # its spread.
+            rolling_var = (
+                pd.DataFrame(y_true_vals).expanding().var(ddof=0).to_numpy()
+            ).reshape(y_true_vals.shape)
 
             sigma = np.zeros_like(y_true_vals, dtype=np.float64)
             sigma[1:] = np.sqrt(np.maximum(rolling_var[: n - 1], 0.0))
