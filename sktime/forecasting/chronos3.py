@@ -48,8 +48,10 @@ class Chronos3Forecaster(BaseForecaster):
     forecasts returned by ``predict`` are the median (0.5 quantile) of the
     native quantile grid. Exogenous covariates ``X`` (numeric or categorical)
     passed in ``fit`` are treated as known-future covariates if also present in
-    the predict-time ``X``, and as past-only covariates otherwise. Calling
-    ``update`` extends the stored context without reloading pretrained weights.
+    the predict-time ``X``, and as past-only covariates otherwise; predict-time
+    ``X`` must cover every step from 1 through ``max(fh)``, not only the
+    timestamps in ``fh``. Calling ``update`` extends the stored context without
+    reloading pretrained weights.
 
     Probabilistic forecasts via ``predict_quantiles``, ``predict_interval``,
     and ``predict_proba`` (returning an ``skpro`` ``HistogramQPD`` with
@@ -57,8 +59,6 @@ class Chronos3Forecaster(BaseForecaster):
     ``model_pipeline.quantiles``. Like ``Chronos3Pipeline.predict_quantiles``,
     levels between adjacent native quantiles are linearly interpolated and
     levels outside the native grid are clamped to the nearest native quantile.
-    Text steering and aggregate (sum, max, min) forecasts of Chronos-3 are out
-    of scope for the first version.
 
     Parameters
     ----------
@@ -381,11 +381,11 @@ class Chronos3Forecaster(BaseForecaster):
                     "Prediction-time X contains columns not seen in fit-time X: "
                     f"{unknown}."
                 )
-            if pred_index.isin(X.index).all():
-                full_fh_index = ForecastingHorizon(
-                    range(1, prediction_length + 1), is_relative=True
-                ).to_absolute_index(self.cutoff)
-                future_X = X.reindex(full_fh_index)
+            full_fh_index = ForecastingHorizon(
+                range(1, prediction_length + 1), is_relative=True
+            ).to_absolute_index(self.cutoff)
+            if full_fh_index.isin(X.index).all():
+                future_X = X.loc[full_fh_index]
             elif (
                 isinstance(X.index, pd.RangeIndex)
                 and X.index.start == 0

@@ -267,6 +267,10 @@ def test_chronos3_covariates_match_source_reference():
             atol=1e-4,
         )
 
+    # Predict-time X missing intermediate steps 1..max(fh) must raise
+    with pytest.raises(ValueError, match="missing index values"):
+        forecaster.predict(fh=[5], X=X_future.iloc[[4]])
+
 
 @pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
 @pytest.mark.parametrize(
