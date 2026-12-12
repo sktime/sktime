@@ -1,12 +1,14 @@
 """Wrappers to convert distance to kernel or kernel to distance."""
 
-__author__ = ["fkiraly"]
+__author__ = ["fkiraly", "shubham5080"]
 
 import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ", "df-list", "numpy3D"]
+# numpy3D first so nested public input converts instance-wise
+# (avoids union-of-timestamps reshape errors via pd-multiindex); nested_univ dropped
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]
 
 
 def _trafo_diag(fun):
@@ -45,7 +47,7 @@ class KernelFromDist(BasePairwiseTransformerPanel):
     """
 
     _tags = {
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         "X_inner_mtype": SUPPORTED_MTYPES,
         "capability:missing_values": True,  # can estimator handle missing data?
         "capability:multivariate": True,  # can estimator handle multivariate data?
@@ -182,7 +184,7 @@ class DistFromKernel(BasePairwiseTransformerPanel):
     """
 
     _tags = {
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         "X_inner_mtype": SUPPORTED_MTYPES,
         "capability:missing_values": True,  # can estimator handle missing data?
         "capability:multivariate": True,  # can estimator handle multivariate data?

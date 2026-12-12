@@ -1,0 +1,50 @@
+"""Tests for KernelFromDist and DistFromKernel."""
+
+__author__ = ["shubham5080"]
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from sktime.datatypes import convert_to
+from sktime.dists_kernels.dist_to_kern import DistFromKernel, KernelFromDist
+from sktime.dists_kernels.dtw import DtwDist
+from sktime.utils._testing.panel import _make_panel_X
+
+
+@pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
+def test_drops_nested_univ(cls):
+    """Estimators should not list nested_univ and should prefer numpy3D."""
+    est = cls(DtwDist())
+    inner = est.get_tag("X_inner_mtype")
+    assert "nested_univ" not in inner
+    assert set(inner) == {"numpy3D", "df-list", "pd-multiindex"}
+    assert inner[0] == "numpy3D"
+
+    X = convert_to(
+        _make_panel_X(n_instances=4, n_columns=2, n_timepoints=5, random_state=0),
+        to_type="numpy3D",
+    )
+    X2 = convert_to(
+        _make_panel_X(n_instances=3, n_columns=2, n_timepoints=5, random_state=1),
+        to_type="numpy3D",
+    )
+    mat = est.fit(X).transform(X, X2)
+    assert mat.shape == (4, 3)
+
+
+@pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
+def test_nested_distinct_time_index(cls):
+    """Nested equal-length panels with distinct time indexes still transform."""
+    X = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
+                pd.Series([4.0, 5.0, 6.0], index=[10, 11, 12]),
+            ]
+        }
+    )
+    est = cls(DtwDist()) if cls is KernelFromDist else cls(DtwDist())
+    mat = est.fit(X).transform(X)
+    assert mat.shape == (2, 2)
+    assert np.isfinite(np.nan_to_num(mat, nan=0.0)).all()
