@@ -161,6 +161,10 @@ class Repeat(BaseSplitter):
         """
         return self.splitter.get_n_splits(y) * self.times
 
+    def _fh(self):
+        """Forward the wrapped splitter's forecasting horizon."""
+        return self.splitter.fh
+
     @classmethod
     def get_test_params(cls, parameter_set="default"):
         """Return testing parameter settings for the splitter.
