@@ -700,7 +700,9 @@ def _moving_block_bootstrap(
         n_origins = ts_length - block_length + 1
         if not replacement:
             total_num_blocks = min(total_num_blocks, n_origins)
-        block_origins = rng.choice(n_origins, size=total_num_blocks, replace=replacement)
+        block_origins = rng.choice(
+            n_origins, size=total_num_blocks, replace=replacement
+        )
         mbb_indices = [
             val for i in block_origins for val in ts_int_indexes[i : i + block_length]
         ]
