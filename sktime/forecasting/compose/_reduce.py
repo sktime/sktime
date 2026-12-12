@@ -1137,8 +1137,11 @@ class _RecursiveReducer(_Reducer):
         fh_idx = fh.to_indexer(self.cutoff)
 
         if isinstance(self._cur_y.index, pd.MultiIndex):
-            yi_grp = self._cur_y.index.names[0:-1]
-            y_return = y_pred.groupby(yi_grp, as_index=False).nth(fh_idx.to_list())
+            # group by level position, not name: level names may be None
+            yi_grp = list(range(self._cur_y.index.nlevels - 1))
+            y_return = y_pred.groupby(level=yi_grp, as_index=False).nth(
+                fh_idx.to_list()
+            )
         elif isinstance(y_pred, pd.Series) or isinstance(y_pred, pd.DataFrame):
             y_return = y_pred.iloc[fh_idx]
             if hasattr(y_return.index, "freq"):
