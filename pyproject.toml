@@ -274,6 +274,7 @@ requires = [
 ]
 
 [tool.setuptools.package-data]
+"sktime.libs.saturn" = ["LICENSE", "models.env", "README.md"]
 sktime = [
   "utils/_estimator_html_repr.css",
   "*.csv",
@@ -294,6 +295,7 @@ exclude = [
   ".git",
   "sktime/_contrib/*",
   "examples/blog_posts/*",
+  "sktime/libs/saturn/*",
   "sktime/libs/tbats/*",
   "sktime/libs/timestral/*",
 ]
