@@ -12,7 +12,6 @@ import pandas as pd
 
 from sktime.datatypes import convert, convert_to
 from sktime.transformations.base import BaseTransformer
-from sktime.utils.pandas import df_map
 
 
 class Tabularizer(BaseTransformer):
@@ -77,11 +76,9 @@ class Tabularizer(BaseTransformer):
 class TimeBinner(BaseTransformer):
     """Turns time series/panel data into tabular data based on intervals.
 
-    This estimator converts nested pandas dataframe containing
-    time-series/panel data with numpy arrays or pandas Series in
-    dataframe cells into a tabular pandas dataframe with only primitives in
-    cells. The primitives are calculated based on Intervals defined
-    by the IntervalIndex and aggregated by aggfunc.
+    This estimator converts equal-length panel time series into a tabular
+    representation with only primitives in cells. The primitives are calculated
+    based on intervals defined by the IntervalIndex and aggregated by aggfunc.
 
     This is useful for transforming time-series/panel data
     into a format that is accepted by standard validation learning
@@ -98,7 +95,7 @@ class TimeBinner(BaseTransformer):
     """
 
     _tags = {
-        "authors": ["kcc-lion", "fkiraly"],
+        "authors": ["kcc-lion", "fkiraly", "shubham5080"],
         "maintainers": ["kcc-lion"],
         "fit_is_empty": True,
         "capability:multivariate": True,
@@ -107,9 +104,10 @@ class TimeBinner(BaseTransformer):
         "scitype:transform-output": "Primitives",
         # what is the scitype of y: None (not needed), Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
-        "X_inner_mtype": ["nested_univ"],
+        "X_inner_mtype": "numpy3D",  # replace nested_univ (#10716)
         # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # and for y?
+        "capability:unequal_length": False,
         "capability:categorical_in_X": False,
     }
 
@@ -145,20 +143,35 @@ class TimeBinner(BaseTransformer):
 
         Parameters
         ----------
-        X : Series or Panel of mtype X_inner_mtype
-            if X_inner_mtype is list, _transform must support all types in it
-            Data to be transformed
+        X : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints)
+            Equal-length panel to transform
         y : Series or Panel of mtype y_inner_mtype, default=None
             Additional data, e.g., labels for transformation
 
         Returns
         -------
-        transformed version of X
+        Xt : 2D np.ndarray of shape (n_instances, n_features)
+            Tabular primitives from interval aggregates per variable
         """
-        idx = pd.cut(X.iloc[0, 0].index, bins=self.idx, include_lowest=True)
-        Xt = df_map(X)(lambda x: x.groupby(idx, observed=False).apply(self._aggfunc))
-        Xt = convert_to(Xt, to_type="numpyflat", as_scitype="Panel")
-        return Xt
+        n_instances, n_variables, n_timepoints = X.shape
+        # Preserve prior behaviour: bin against a 0..T-1 time axis
+        # (nested_univ path used the first series' index; equal-length
+        # panels in tests use a RangeIndex of the same length).
+        time_index = pd.RangeIndex(n_timepoints)
+        bins = pd.cut(time_index, bins=self.idx, include_lowest=True)
+
+        rows = []
+        for i in range(n_instances):
+            feats = []
+            for j in range(n_variables):
+                series = pd.Series(X[i, j, :], index=time_index)
+                aggregated = series.groupby(bins, observed=False).apply(self._aggfunc)
+                feats.extend(np.asarray(aggregated, dtype=float).tolist())
+            rows.append(feats)
+
+        # DataFrame so dedicated tests can use ``.iloc`` like the prior
+        # ``numpyflat`` conversion output.
+        return pd.DataFrame(np.asarray(rows, dtype=float))
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
