@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from sktime.tests.test_switch import run_test_for_class
+from sktime.transformations.dictionary_based import SAXlegacy
 from sktime.transformations.sax import SAX
 
 
@@ -60,3 +61,21 @@ def test_output_of_transformer(word_size, alphabet_size, frame_size, expected):
     res = sax.fit_transform(X)
     want = np.array(expected, dtype=np.float64).T
     np.testing.assert_array_equal(res, want)
+
+
+@pytest.mark.parametrize("remove_repeat_words, expected_count", [(False, 3), (True, 1)])
+def test_sax_legacy_remove_repeat_words(remove_repeat_words, expected_count):
+    """Count a run of identical words once when repeat removal is enabled."""
+    X = np.array([0.0, 10.0, 1.0, 11.0, 2.0, 12.0]).reshape(1, 1, -1)
+    sax = SAXlegacy(
+        word_length=2,
+        alphabet_size=4,
+        window_size=4,
+        remove_repeat_words=remove_repeat_words,
+        save_words=True,
+        return_pandas_data_series=False,
+    )
+
+    result = sax.fit_transform(X)
+    assert result.iat[0, 0] == {6: expected_count}
+    assert sax.words == [[6, 6, 6]]
