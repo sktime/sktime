@@ -77,6 +77,28 @@ def test_bartlett_corrections_empty_and_single():
     not run_test_for_class(MultivariateGaussianScore),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_bartlett_corrections_boundary_and_fallback():
+    """Test boundary cuts (k == dimension, n - k == dimension) and scalar fallback."""
+    n = 20
+    dimension = 3
+    boundary_cuts = [2, 3, 10, 17, 18]
+
+    for k in boundary_cuts:
+        expected = _naive_bartlett_corrections([n], [k], dimension)
+        actual = _bartlett_corrections([n], [k], dimension)
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+
+    seq_lengths = np.full(len(boundary_cuts), n, dtype=np.int64)
+    cut_points = np.array(boundary_cuts, dtype=np.int64)
+    expected_batch = _naive_bartlett_corrections(seq_lengths, cut_points, dimension)
+    actual_batch = _bartlett_corrections(seq_lengths, cut_points, dimension)
+    np.testing.assert_allclose(actual_batch, expected_batch, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MultivariateGaussianScore),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("n_vars", [1, 3, 6])
 def test_multivariate_gaussian_score_bartlett_matches_naive(n_vars):
     """Test MultivariateGaussianScore.evaluate with Bartlett correction end-to-end."""
