@@ -541,6 +541,10 @@ class BaseTransformer(BaseEstimator):
     def transform(self, X, y=None):
         """Transform X and return a transformed version.
 
+        When fitting one transformer per instance or variable, supply the
+        same instance or variable labels as in fit, in any order. Axes
+        without labels in either input are matched by position.
+
         State required:
             Requires state to be "fitted".
 
@@ -1491,6 +1495,31 @@ class BaseTransformer(BaseEstimator):
 
         return Xt
 
+    def _align_transformers(self, X_schema):
+        """Match fitted transformers to the order of the incoming slices."""
+        transformers = self.transformers_
+        fit_mtype = getattr(self, "_vectorized_mtype", None)
+        mtypes = {fit_mtype, X_schema.X_orig_mtype}
+        # NumPy supplies positions on both axes, lists only on the row axis.
+        if mtypes.intersection({"np.ndarray", "numpy3D", "numpyflat"}):
+            return transformers
+        for axis, labels in enumerate(X_schema.get_iter_indices()):
+            if axis == 0 and "df-list" in mtypes:
+                continue
+            fitted = transformers.axes[axis]
+            if labels is None or fitted.equals(labels):
+                continue
+
+            positions = fitted.get_indexer(labels)
+            if len(labels) != len(fitted) or (positions < 0).any():
+                kind = "instance" if axis == 0 else "column"
+                raise ValueError(
+                    f"{type(self).__name__} requires the same {kind} labels "
+                    "as in fit when applying one transformer per series."
+                )
+            transformers = transformers.take(positions, axis=axis)
+        return transformers
+
     def _vectorize(self, methodname, **kwargs):
         """Vectorized/iterated loop over method of BaseTransformer.
 
@@ -1510,6 +1539,7 @@ class BaseTransformer(BaseEstimator):
         # fit-like methods: run method; clone first if fit
         if methodname in FIT_METHODS:
             if methodname == "fit":
+                self._vectorized_mtype = X_schema.X_orig_mtype
                 transformers_ = X_schema.vectorize_est(
                     self,
                     method="clone",
@@ -1518,15 +1548,20 @@ class BaseTransformer(BaseEstimator):
                     # no backend parallelization necessary for clone
                 )
             else:
-                transformers_ = self.transformers_
+                transformers_ = self._align_transformers(X_schema)
 
-            self.transformers_ = X_schema.vectorize_est(
+            result = X_schema.vectorize_est(
                 transformers_,
                 method=methodname,
                 backend=self.get_config()["backend:parallel"],
                 backend_params=self.get_config()["backend:parallel:params"],
                 **kwargs,
             )
+            if methodname == "update":
+                # Preserve the fitted labels and order for later positional inputs.
+                result.index, result.columns = transformers_.axes
+                result = result.reindex_like(self.transformers_)
+            self.transformers_ = result
             return self
 
         if methodname in TRAFO_METHODS:
@@ -1553,7 +1588,7 @@ class BaseTransformer(BaseEstimator):
                         "FitInTransform, from sktime.transformations.compose."
                     )
 
-                transformers_ = self.transformers_
+                transformers_ = self._align_transformers(X_schema)
 
             else:
                 # if fit_is_empty: don't store transformers, run fit/transform in one
@@ -1572,7 +1607,7 @@ class BaseTransformer(BaseEstimator):
                     **kwargs,
                 )
 
-            # transform the i-th series/panel with the i-th stored transformer
+            # vectorize_est pairs the aligned transformers and slices by position
             Xts = X_schema.vectorize_est(
                 transformers_,
                 method=methodname,
