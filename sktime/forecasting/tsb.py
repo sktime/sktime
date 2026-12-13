@@ -18,8 +18,10 @@ class TSB(BaseForecaster):
     of the risk of obsolescence. Instead of forecasting the demand interval,
     TSB forecasts demand probability which is updated every period.
 
-    TSB will predict a constant value for all future times, so it essentially
-    provides another notion for the average value of a time series.
+    For a fitted time point, TSB returns the one-step forecast made before
+    observing its demand. This is zero up to and including the first positive
+    demand. Dates missing from the fitted history have no one-step forecast
+    and return NaN. All future times use the same final forecast.
 
     Parameters
     ----------
@@ -85,8 +87,8 @@ class TSB(BaseForecaster):
         -------
         self : returns an instance of self.
         """
-        self._cur_y = y
-        self._cur_X = X
+        self._fit_index = y.index
+        self._y_name = y.name
         n_timepoints = len(y)  # Historical period: i.e the input array's length
         alpha = self.alpha
         beta = self.beta
@@ -101,7 +103,6 @@ class TSB(BaseForecaster):
         first_occurrence = np.argmax(y[:n_timepoints] > 0)
         d[0] = y[first_occurrence]
         p[0] = 0.5
-        f[0] = d[0] * p[0]
 
         # Create t+1 forecasts:
         for t in range(0, n_timepoints):
@@ -114,6 +115,9 @@ class TSB(BaseForecaster):
                 p[t + 1] = (1 - beta) * p[t]
                 f[t + 1] = d[t + 1] * p[t + 1]
 
+        # The demand size used for initialization is only known after the
+        # first sale. Earlier forecasts, including that sale's, start at zero.
+        f[: first_occurrence + 1] = 0.0
         self._f = f
 
         return self
@@ -137,14 +141,18 @@ class TSB(BaseForecaster):
         forecast : pd.series
             Predicted forecasts.
         """
-        len_fh = len(self.fh)
-        f = self._f
+        index = fh.to_absolute_index(self.cutoff)
+        y_pred = np.full(len(index), self._f[-1])
+        historical = index <= self._fit_index[-1]
+        if historical.any():
+            # f[t] precedes observation t. Match dates, since the training
+            # index may have gaps and the horizon can skip steps.
+            dates = index[historical]
+            positions = self._fit_index.searchsorted(dates)
+            observed = self._fit_index[positions] == dates
+            y_pred[historical] = np.where(observed, self._f[positions], np.nan)
 
-        # Predicting future forecasts:to_numpy()
-        y_pred = np.full(len_fh, f[-1])
-
-        index = self.fh.to_absolute_index(self.cutoff)
-        return pd.Series(y_pred, index=index, name=self._cur_y.name)
+        return pd.Series(y_pred, index=index, name=self._y_name)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
