@@ -205,6 +205,9 @@ class HurstExponentTransformer(BaseTransformer):
         rs_values = []
         for i in range(n_windows):
             window = values[i * lag : (i + 1) * lag]
+            # A rounded mean can otherwise give a constant window nonzero variance.
+            if np.all(window == window[0]):
+                continue
             mean = window.mean()
             centered = window - mean
             cumulative = np.cumsum(centered)

@@ -63,6 +63,15 @@ def test_rs_requires_two_distinct_valid_lags(lags):
         model.fit(X)
 
 
+def test_rs_rejects_constant_decimal_series():
+    """Rounding error in centering must not turn a constant series into data."""
+    model = HurstExponentTransformer(method="rs", lags=range(2, 13))
+    X = pd.Series([0.1] * 100)
+
+    with pytest.raises(ValueError, match="at least two distinct valid R/S lags"):
+        model.fit(X)
+
+
 def test_plot_log_log_drops_lag_with_no_valid_rs_windows(monkeypatch):
     """Keep valid scatter points and the fitted line at matching lags."""
     plt = pytest.importorskip("matplotlib.pyplot")
