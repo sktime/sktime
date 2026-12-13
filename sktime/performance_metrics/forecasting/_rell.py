@@ -89,7 +89,7 @@ class RelativeLoss(BaseForecastingErrorMetricFunc):
     relative_loss_function : callable, default=mean_absolute_error
         Function used to calculate the numerator and denominator losses.
         Must follow the ``sktime`` forecasting performance metric function
-        signature ``func(y_true, y_pred, multioutput=..., ...)``.
+        signature ``func(y_true, y_pred, horizon_weight=None, multioutput=..., **kwargs)``.
         Metrics requiring ``y_train`` or ``y_pred_benchmark`` are not
         supported.
 
