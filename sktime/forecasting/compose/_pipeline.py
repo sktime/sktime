@@ -1848,7 +1848,12 @@ class ForecastX(BaseForecaster):
             self.forecaster_X_.update(
                 y=self._get_Xcols(X), X=X_for_fcX, update_params=update_params
             )
-        elif self.behaviour == "refit" and X is not None and not self.X_was_None_:
+        elif (
+            self.behaviour == "refit"
+            and not self.X_was_None_
+            and X is not None
+            and not X.empty
+        ):
             # Preserve the feature order seen by forecaster_y_ at fit time.
             self._cur_X = update_data(self._cur_X, X)[self._cur_X.columns]
         self.forecaster_y_.update(y=y, X=X, update_params=update_params)

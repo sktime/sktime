@@ -541,3 +541,24 @@ def test_forecastx_fit_forecast_horizon_dependent():
     X_future = forecaster_X.clone().fit(X, fh=fh).predict()
     expected = Ridge().fit(X_train, y).predict(X_future)
     np.testing.assert_allclose(model.predict(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastX),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_forecastx_refit_empty_X_update():
+    """An empty predictor batch still advances the target forecaster."""
+    from sktime.utils.estimators import MockForecaster
+
+    class UnequalIndexForecaster(MockForecaster):
+        _tags = {"X-y-must-have-same-index": False}
+
+    y = pd.Series([1.0, 2.0, 3.0, 4.0])
+    X = pd.DataFrame({"driver": [2.0, 4.0, 6.0]})
+    model = ForecastX(UnequalIndexForecaster(), NaiveForecaster(), behaviour="refit")
+    model.fit(y.iloc[:3], X=X, fh=[1])
+    model.update(y.iloc[3:], X=X.iloc[:0], update_params=False)
+
+    pd.testing.assert_frame_equal(model._cur_X, X)
+    assert model.forecaster_y_.cutoff[0] == y.index[-1]
