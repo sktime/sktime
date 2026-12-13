@@ -507,9 +507,6 @@ class _DirectReducer(_Reducer):
     strategy = "direct"
     _tags = {
         "requires-fh-in-fit": True,  # is the forecasting horizon required in fit?
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
@@ -1291,6 +1288,20 @@ class DirectTabularRegressionForecaster(_DirectReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+
+    Examples
+    --------
+    >>> from sklearn.neighbors import KNeighborsRegressor
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.compose import DirectTabularRegressionForecaster
+    >>> y = load_airline()
+    >>> forecaster = DirectTabularRegressionForecaster(
+    ...     estimator=KNeighborsRegressor(n_neighbors=1),
+    ...     window_length=12,
+    ... )
+    >>> forecaster.fit(y, fh=[1, 2, 3])
+    DirectTabularRegressionForecaster(...)
+    >>> y_pred = forecaster.predict()
     """
 
     _tags = {
@@ -1458,6 +1469,20 @@ class DirectTimeSeriesRegressionForecaster(_DirectReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.compose import DirectTimeSeriesRegressionForecaster
+    >>> from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+    >>> y = load_airline()
+    >>> forecaster = DirectTimeSeriesRegressionForecaster(
+    ...     estimator=KNeighborsTimeSeriesRegressor(n_neighbors=1),
+    ...     window_length=12,
+    ... )
+    >>> forecaster.fit(y, fh=[1, 2, 3])
+    DirectTimeSeriesRegressionForecaster(...)
+    >>> y_pred = forecaster.predict()
     """
 
     _tags = {
@@ -1517,6 +1542,20 @@ class MultioutputTimeSeriesRegressionForecaster(_MultioutputReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.compose import DirectTimeSeriesRegressionForecaster
+    >>> from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+    >>> y = load_airline()
+    >>> forecaster = DirectTimeSeriesRegressionForecaster(
+    ...     estimator=KNeighborsTimeSeriesRegressor(n_neighbors=1),
+    ...     window_length=12,
+    ... )
+    >>> forecaster.fit(y, fh=[1, 2, 3])
+    DirectTimeSeriesRegressionForecaster(...)
+    >>> y_pred = forecaster.predict()
     """
 
     _tags = {
