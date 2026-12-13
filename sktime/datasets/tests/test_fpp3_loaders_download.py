@@ -33,7 +33,7 @@ def _fake_response(content):
 
 def test_download_passes_timeout(tmp_path):
     """Both CRAN requests must carry an explicit timeout."""
-    import requests
+    requests = pytest.importorskip("requests")
 
     good = _fake_response(_make_tar_bytes({"pkg/data/x.rda": b"abc"}))
     with mock.patch.object(
@@ -54,7 +54,7 @@ def test_download_passes_timeout(tmp_path):
 
 def test_path_traversal_member_rejected_and_cleaned_up(tmp_path):
     """A ``../`` member is refused and the temp dir is removed."""
-    import requests
+    requests = pytest.importorskip("requests")
 
     evil = _fake_response(_make_tar_bytes({"../../outside.txt": b"pwned"}))
     with mock.patch.object(requests, "get", return_value=evil):
@@ -85,7 +85,7 @@ def test_safe_extractall_fallback_rejects_traversal(tmp_path):
 
 def test_non_robust_failure_returns_none_and_cleans_up(tmp_path):
     """With ``robust=False`` a failed first download returns None, no leftovers."""
-    import requests
+    requests = pytest.importorskip("requests")
 
     with mock.patch.object(
         requests, "get", side_effect=requests.exceptions.ConnectionError()
