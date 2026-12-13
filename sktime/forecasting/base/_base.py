@@ -82,7 +82,7 @@ def _coerce_to_list(obj):
         return obj
 
 
-def _index_update_array(values, cutoff, columns):
+def _index_update_array(values, cutoff, columns, ndim=2):
     """Label indexless Series rows as the next observations after cutoff."""
     if isinstance(cutoff, (pd.DatetimeIndex, pd.PeriodIndex)):
         if cutoff.freq is None:
@@ -99,7 +99,12 @@ def _index_update_array(values, cutoff, columns):
     else:
         start = cutoff[0] + 1
         index = pd.RangeIndex(start, start + len(values), name=cutoff.name)
-    return pd.DataFrame(values, index=index, columns=columns)
+    frame = pd.DataFrame(values, index=index, columns=columns)
+    # Wrappers accepting both pandas containers may pool these rows with
+    # the original one- or two-dimensional input before refitting.
+    if ndim == 1:
+        return frame.iloc[:, 0]
+    return frame
 
 
 class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
@@ -1923,13 +1928,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # vectorization, which would otherwise start each batch at zero.
             y_raw, X_raw = y, X
             if y_scitype == "Series" and isinstance(y, np.ndarray):
-                names = self._y_metadata["feature_names"]
-                y = _index_update_array(y, self.cutoff, names)
-                y_metadata["feature_names"] = names
+                y = _index_update_array(y, self.cutoff, *self._y_fit_schema)
+                y_metadata["feature_names"] = self._y_fit_schema[0]
             if X_scitype == "Series" and isinstance(X, np.ndarray):
-                X = _index_update_array(
-                    X, self.cutoff, getattr(self, "_X_fit_columns", None)
-                )
+                X = _index_update_array(X, self.cutoff, *self._X_fit_schema)
 
         # compatibility checks between X and y
         if X is not None and y is not None:
@@ -1947,8 +1949,16 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             self._y_metadata = y_metadata
             self._y_mtype_last_seen = y_metadata["mtype"]
             if not self.is_fitted:
-                self._X_fit_columns = (
-                    X_metadata["feature_names"] if X_scitype == "Series" else None
+                # Array updates follow the fitted order even when the most
+                # recent labelled batch used a different column order.
+                self._y_fit_schema = (
+                    y_metadata["feature_names"],
+                    getattr(y, "ndim", 2),
+                )
+                self._X_fit_schema = (
+                    (X_metadata["feature_names"], getattr(X, "ndim", 2))
+                    if X_scitype == "Series"
+                    else (None, 2)
                 )
 
         # TODO: add tests that :
@@ -1964,10 +1974,19 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         #  if vectorization is required, we wrap in Vect
 
         if not requires_vectorization:
-            # Array-native forecasters keep the original shape and dtype.
-            if is_update and "np.ndarray" in y_inner_mtype:
+            # Keep the aligned index for wrappers that can accept pandas.
+            # Array-only hooks still receive the original shape and dtype.
+            if (
+                is_update
+                and "np.ndarray" in y_inner_mtype
+                and "pd.DataFrame" not in y_inner_mtype
+            ):
                 y = y_raw
-            if is_update and "np.ndarray" in X_inner_mtype:
+            if (
+                is_update
+                and "np.ndarray" in X_inner_mtype
+                and "pd.DataFrame" not in X_inner_mtype
+            ):
                 X = X_raw
 
             # converts y, skips conversion if already of right type
@@ -2485,6 +2504,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # since the _y may have been converted
             mtype_last_seen = self._y_mtype_last_seen
             y_metadata = self._y_metadata
+            fit_schemas = self._y_fit_schema, self._X_fit_schema
             _converter_store_y = self._converter_store_y
             # refit with updated data, not only passed data
             self.fit(y=self._y, X=self._X, fh=self._fh)
@@ -2492,6 +2512,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # but looping to self.fit for now to avoid interface break
             self._y_mtype_last_seen = mtype_last_seen
             self._y_metadata = y_metadata
+            self._y_fit_schema, self._X_fit_schema = fit_schemas
             self._converter_store_y = _converter_store_y
         elif not self.get_config()["remember_data"]:
             # cutoff was already advanced by public ``update``; parameters

@@ -10,6 +10,7 @@ from sklearn.linear_model import LinearRegression
 from sktime.forecasting.base import BaseForecaster
 from sktime.forecasting.compose import YfromX
 from sktime.forecasting.naive import NaiveForecaster
+from sktime.forecasting.stream import UpdateRefitsEvery
 from sktime.tests.test_switch import run_test_module_changed
 
 pytestmark = pytest.mark.skipif(
@@ -130,3 +131,52 @@ def test_numpy_update_checks_X_before_changing_history():
         f.update(y.iloc[6:9].to_numpy(), X=X.iloc[6:8].to_numpy())
     assert f.cutoff[0] == 5
     pd.testing.assert_series_equal(f.predict([1, 2], X=X.iloc[6:8]), expected)
+
+
+def test_numpy_update_after_reordered_frame():
+    """Unlabelled targets keep fit order after a labelled column permutation."""
+    y = pd.DataFrame({"a": np.arange(6.0), "b": 10 * np.arange(6.0)})
+    f = NaiveForecaster().set_config(remember_data=True).fit(y.iloc[:4])
+    f.update(y.iloc[[4], ::-1])
+    f.update(y.iloc[[5]].to_numpy())
+    pd.testing.assert_frame_equal(f._y, y)
+    np.testing.assert_array_equal(f.predict([1]), y.iloc[[5]].to_numpy())
+
+
+@pytest.mark.parametrize("fit_format", ["array", "matrix", "series", "frame"])
+def test_numpy_update_in_stream_wrapper(fit_format):
+    """The wrapper and its delegate advance together for mixed input types."""
+    X = pd.DataFrame({"driver": np.arange(10.0)})
+    y = 3 * X["driver"] + 1
+    train = {
+        "array": y.to_numpy(),
+        "matrix": y.to_frame().to_numpy(),
+        "series": y,
+        "frame": y.to_frame(),
+    }[fit_format]
+    f = UpdateRefitsEvery(YfromX(LinearRegression()), refit_interval=100)
+    f.fit(train[:6], X=X.iloc[:6])
+    for start in [6, 8]:
+        stop = start + 2
+        f.update(y.iloc[start:stop].to_numpy(), X=X.iloc[start:stop])
+        assert f.cutoff[0] == f.forecaster_.cutoff[0] == stop - 1
+        np.testing.assert_array_equal(np.asarray(f._y).ravel(), y.iloc[:stop])
+
+
+def test_numpy_update_after_default_refit():
+    """The default refit keeps the caller's column order for both y and X."""
+
+    class _RefitForecaster(BaseForecaster):
+        _tags = {"y_inner_mtype": "pd.DataFrame", "capability:multivariate": True}
+
+        def _fit(self, y, X, fh):
+            return self
+
+    y = pd.DataFrame({"a": np.arange(6.0), "b": 10 * np.arange(6.0)})
+    X = y.add_prefix("driver_")
+    f = _RefitForecaster().set_config(remember_data=True, warnings="off")
+    f.fit(y.iloc[:4], X=X.iloc[:4], fh=[1])
+    f.update(y.iloc[[4], ::-1], X=X.iloc[[4], ::-1])
+    f.update(y.iloc[[5]].to_numpy(), X=X.iloc[[5]].to_numpy())
+    pd.testing.assert_frame_equal(f._y, y)
+    pd.testing.assert_frame_equal(f._X, X)
