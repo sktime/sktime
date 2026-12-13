@@ -76,6 +76,10 @@ class VARReduce(BaseForecaster):
     |    6    | 15       | 10       | 14       | 9        |
     +---------+----------+----------+----------+----------+
 
+    Calling ``update`` incorporates new observations into the lag history.
+    With ``update_params=True`` the regressor is refitted on all observations
+    seen so far. With ``update_params=False`` the fitted regressor is kept fixed.
+
     By default, ``LinearRegression`` is used, yielding results equivalent to
     a traditional VAR model.
     Alternatively, any ``scikit-learn`` compatible regressor can
@@ -127,6 +131,7 @@ class VARReduce(BaseForecaster):
     _tags = {
         "category": ["reduction"],
         "capability:multivariate": True,
+        "capability:update": True,
         "authors": ["meraldoantonio"],
         "y_inner_mtype": "pd.DataFrame",
         "X_inner_mtype": "pd.DataFrame",
@@ -310,6 +315,19 @@ class VARReduce(BaseForecaster):
         else:
             self.coefficients_ = None
             self.intercept_ = None
+        return self
+
+    def _update(self, y, X=None, update_params=True):
+        """Refresh the lag history and optionally refit the regressor."""
+        from sktime.datatypes import update_data
+
+        self._cur_y = update_data(self._cur_y, y)
+        if update_params:
+            from sklearn.base import clone
+
+            # Start fresh even for regressors with warm_start enabled.
+            self.regressor_ = clone(self.regressor_)
+            return self._fit(y=self._cur_y)
         return self
 
     def _predict(self, fh, X=None):
