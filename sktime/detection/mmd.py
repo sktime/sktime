@@ -29,10 +29,22 @@ def _moving_mmd_squared(X, window_size, bandwidth):
     # give all window sums without constructing the n by n matrix.
     single = np.zeros(n - w + 1)
     double = np.zeros(n - 2 * w + 1)
-    buffer = np.empty_like(X)
+    buffer = np.empty_like(X, dtype=float)
     for lag in range(1, 2 * w):
         delta = buffer[:-lag]
-        np.subtract(X[lag:], X[:-lag], out=delta)
+        a, b = X[lag:], X[:-lag]
+        if X.dtype.kind in "iu":
+            # The absolute difference fits in uint64 even for the two signed
+            # extremes. Subtract before conversion to preserve unit differences.
+            np.subtract(
+                np.maximum(a, b),
+                np.minimum(a, b),
+                dtype=np.uint64,
+                casting="unsafe",
+                out=delta,
+            )
+        else:
+            np.subtract(a, b, out=delta)
         delta /= bandwidth
         sq_dist = np.einsum("ij,ij->i", delta, delta)
         prefix = np.r_[0.0, np.cumsum(-np.expm1(-0.5 * sq_dist))]
@@ -143,8 +155,7 @@ class MMDCPD(BaseDetector):
         if width is not None and (
             isinstance(width, bool)
             or not isinstance(width, Real)
-            or not np.isfinite(width)
-            or width <= 0
+            or not 0 < width <= float(np.finfo(float).max)
         ):
             raise ValueError("bandwidth must be a positive finite number or None.")
         if (
@@ -159,16 +170,15 @@ class MMDCPD(BaseDetector):
         w = int(self.window_size)
         X = check_data(X, min_length=2 * w, min_length_name="2 * window_size")
         values = X.to_numpy()
-        if values.dtype.kind in "iu" and values.dtype.itemsize == 8:
-            # Remove a large integer offset before converting to float. Shifting
-            # towards zero keeps every difference within the integer dtype.
-            origin = np.zeros(values.shape[1], dtype=values.dtype)
-            origin = np.clip(origin, values.min(axis=0), values.max(axis=0))
-            values = values - origin
-        values = values.astype(float, copy=False)
+        if values.dtype.kind not in "iu":
+            values = values.astype(float, copy=False)
         if not np.isfinite(values).all():
             raise ValueError("MMDCPD requires finite observations.")
-        width = np.sqrt(values.shape[1]) if self.bandwidth is None else self.bandwidth
+        width = (
+            np.sqrt(values.shape[1])
+            if self.bandwidth is None
+            else float(self.bandwidth)
+        )
         scores = np.full(len(X), np.nan)
         scores[w : len(X) - w + 1] = _moving_mmd_squared(values, w, width)
         return pd.DataFrame({"scores": scores}, index=X.index)

@@ -78,13 +78,22 @@ def test_mmd_peak_selection():
     assert MMDCPD(window_size=1, threshold=2).fit_predict(X).empty
 
 
-@pytest.mark.parametrize("offset", [2**60, -(2**60)])
-def test_mmd_large_integer_offset(offset):
-    """A one-unit change remains visible beyond the precision of float64."""
-    X = offset + np.array([0, 0, 1, 1], dtype=np.int64)
-    detector = MMDCPD(window_size=2)
-    assert detector.fit_predict(X)["ilocs"].tolist() == [2]
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+def test_mmd_large_integer_offset(dtype):
+    """Preserve unit differences and the full signed or unsigned range."""
+    low, high = np.iinfo(dtype).min, np.iinfo(dtype).max
+    X = np.array([low, high, high, high - 1, high - 1], dtype=dtype)
+    detector = MMDCPD(window_size=1)
+    assert detector.fit_predict(X)["ilocs"].tolist() == [1, 3]
+    assert_allclose(detector.predict_scores(X)["scores"], [2, 2 * (1 - np.exp(-0.5))])
+
+
+def test_mmd_integer_bandwidth():
+    """Use a large numeric bandwidth without changing the public parameter."""
+    X = np.array([0.0, 1e20])
+    detector = MMDCPD(window_size=1, bandwidth=10**20).fit(X)
     assert_allclose(detector.predict_scores(X)["scores"], 2 * (1 - np.exp(-0.5)))
+    assert isinstance(detector.bandwidth, int)
 
 
 @pytest.mark.parametrize("scale", [1e-300, 1e308])
