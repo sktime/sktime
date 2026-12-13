@@ -590,9 +590,9 @@ class TabICLForecaster(_DelegatedForecaster):
         return self
 
     def fit(self, y, X=None, fh=None):
-        """Fit and record whether exogenous variables were supplied."""
+        """Fit and record whether exogenous variables were used."""
         result = super().fit(y=y, X=X, fh=fh)
-        self._fit_with_exog_ = X is not None
+        self._fit_with_exog_ = X is not None and self.get_tag("capability:exogenous")
         return result
 
     def update(self, y, X=None, update_params=True):
