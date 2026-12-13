@@ -53,6 +53,24 @@ class MultiplexClassifier(_HeterogenousMetaEstimator, _DelegatedClassifier):
         otherwise unique strings are generated from class name; if not unique,
         the string ``_[i]`` is appended where ``[i]`` is count of occurrence up until
         then
+
+    Examples
+    --------
+    >>> from sktime.classification.compose import MultiplexClassifier
+    >>> from sktime.classification.dummy import DummyClassifier
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, y_train = load_unit_test(split="train", return_X_y=True)
+    >>> X_test, _ = load_unit_test(split="test", return_X_y=True)
+    >>> clf = MultiplexClassifier(
+    ...     classifiers=[
+    ...         ("most_frequent", DummyClassifier(strategy="most_frequent")),
+    ...         ("stratified", DummyClassifier(strategy="stratified")),
+    ...     ],
+    ...     selected_classifier="most_frequent",
+    ... )
+    >>> clf.fit(X_train, y_train)
+    MultiplexClassifier(...)
+    >>> y_pred = clf.predict(X_test)
     """
 
     _tags = {
@@ -68,7 +86,6 @@ class MultiplexClassifier(_HeterogenousMetaEstimator, _DelegatedClassifier):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     # attribute for _DelegatedClassifier, which then delegates
