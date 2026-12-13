@@ -171,7 +171,10 @@ class _CachedTabICLRegressor(TabICLRegressor):
 
     def _load_model(self):
         """Load model architecture and weights from cached checkpoint state."""
-        from tabicl._model.tabicl import TabICL
+        try:
+            from tabicl import TabICL
+        except ImportError:
+            from tabicl._model.tabicl import TabICL
 
         key = _tabicl_checkpoint_cache_key(
             self.model_path,
