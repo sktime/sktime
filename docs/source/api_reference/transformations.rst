@@ -484,6 +484,14 @@ Filtering and denoising
 
     Filter
 
+.. currentmodule:: sktime.transformations.arfilter
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ARFilter
+
 .. currentmodule:: sktime.transformations.bkfilter
 
 .. autosummary::
