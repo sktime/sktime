@@ -52,6 +52,25 @@ class MultiplexRegressor(_HeterogenousMetaEstimator, _DelegatedRegressor):
         str are identical to those passed, if passed strings are unique
         otherwise unique strings are generated from class name; if not unique,
         the string `_[i]` is appended where `[i]` is count of occurrence up until then
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_unit_test
+    >>> from sktime.regression.compose import MultiplexRegressor
+    >>> from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+    >>> from sktime.regression.dummy import DummyRegressor
+    >>> X_train, y_train = load_unit_test(split="train")
+    >>> X_test, _ = load_unit_test(split="test")
+    >>> reg = MultiplexRegressor(
+    ...     regressors=[
+    ...         ("knn", KNeighborsTimeSeriesRegressor()),
+    ...         ("dummy", DummyRegressor()),
+    ...     ],
+    ...     selected_regressor="dummy",
+    ... )
+    >>> reg.fit(X_train, y_train)
+    MultiplexRegressor(...)
+    >>> y_pred = reg.predict(X_test)
     """
 
     _tags = {
@@ -67,7 +86,6 @@ class MultiplexRegressor(_HeterogenousMetaEstimator, _DelegatedRegressor):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     # attribute for _DelegatedRegressor, which then delegates
