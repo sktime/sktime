@@ -139,6 +139,21 @@ class BaggingForecaster(BaseForecaster):
         if self.forecaster is not None:
             self.clone_tags(self.forecaster, tags_to_clone)
 
+        # BaggingForecaster supports missing values only when both the forecaster
+        # and the bootstrap transformer support them (default transformer is
+        # STLBootstrapTransformer, which does not support missing values).
+        fcst_missing = (
+            self.forecaster.get_tag("capability:missing_values")
+            if self.forecaster is not None
+            else True
+        )
+        boot_missing = (
+            self.bootstrap_transformer.get_tag("capability:missing_values")
+            if self.bootstrap_transformer is not None
+            else False
+        )
+        self.set_tags(**{"capability:missing_values": bool(fcst_missing and boot_missing)})
+
     def __post_init__(self):
         """Post-init constructor logic, can be used by inheriting classes.
 
