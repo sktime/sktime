@@ -177,6 +177,50 @@ def test_fixed_base_preserves_global_residual_regression():
     pd.testing.assert_frame_equal(model.predict(X=X.loc[future]), expected[["sales"]])
 
 
+def test_frozen_update_with_different_panel_cutoffs():
+    """At a's update time 6, store b already has an observed predictor at 7."""
+    sales = pd.Series([1.0, 4, 2, 3, 8, 7, 4, 9, 6, 0, 3, 5], name="sales")
+    y = pd.concat({"a": sales, "b": -2 * sales}, names=["store", "t"]).to_frame()
+    X = pd.concat({"a": sales, "b": sales}, names=y.index.names).to_frame("price")
+    t = y.index.get_level_values("t")
+    new_times = np.where(y.index.get_level_values("store") == "a", 6, 8)
+    train = t < new_times
+    update = t == new_times
+    future = t.isin([9, 11])
+    fh = ForecastingHorizon([9, 11], is_relative=False)
+    model = ResidualBoostingForecaster(
+        FhPlexForecaster(NaiveForecaster()), YfromX(Ridge(), pooling="global")
+    ).fit(y.loc[train], X.loc[train], fh=fh)
+    model.update(y.loc[update], X.loc[update], update_params=False)
+
+    errors = y["sales"].groupby(level="store").diff().fillna(0)
+    regressor = Ridge().fit(X.loc[train], errors.loc[train])
+    expected = y.loc[future].copy()
+    expected["sales"] = [4, 4, -12, -12] + regressor.predict(X.loc[future])
+    pd.testing.assert_frame_equal(model.predict(X=X.loc[future]), expected)
+
+
+def test_step_zero_preserves_instance_order():
+    """The step-zero models fitted for b, a must receive rows in that order."""
+    sales = pd.Series([1.0, 4, 2, 3, 8, 7, 4, 9, 6], name="sales")
+    stores = {"b": sales.iloc[:7], "a": -2 * sales}
+    y = pd.concat(stores, names=["store", "t"]).to_frame()
+    train = y.index.get_level_values("t") < y.index.get_level_values("store").map(
+        {"b": 6, "a": 8}
+    )
+    model = ResidualBoostingForecaster(
+        FhPlexForecaster(NaiveForecaster()), NaiveForecaster()
+    ).fit(y.loc[train], fh=[1])
+    model.update(y.loc[~train], update_params=False)
+
+    # Store b contributes 4 + (4 - 7), and store a contributes -12 + (-12 + 18).
+    expected = pd.DataFrame(
+        {"sales": [-6.0, 1.0]},
+        index=pd.MultiIndex.from_tuples([("a", 9), ("b", 7)], names=["store", "t"]),
+    )
+    pd.testing.assert_frame_equal(model.predict().sort_index(), expected)
+
+
 def test_refit_keeps_daily_panel_frequency():
     """Refitting on combined panel observations keeps daily horizon arithmetic."""
     dates = pd.date_range("2020-01-01", periods=12, freq="D")

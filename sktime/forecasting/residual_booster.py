@@ -158,6 +158,8 @@ class ResidualBoostingForecaster(BaseForecaster):
             # Rolling the full training horizon forward would require predictors
             # at unobserved dates if an update skips time steps.
             self.base_update_ = clone(self.base_forecaster).fit(y, X, fh=[0])
+            if isinstance(y.index, pd.MultiIndex):
+                self._update_instances = y.index.droplevel(-1).unique()
 
         self.base_future_ = clone(self.base_forecaster).fit(y, X, fh)
         self.residual_forecaster_ = clone(self.residual_forecaster).fit(
@@ -170,6 +172,10 @@ class ResidualBoostingForecaster(BaseForecaster):
         levels = list(range(y.index.nlevels - 1))
         if levels:
             last = history.groupby(level=levels).tail(1)
+            if self._cur_X is not None:
+                # Some instances already have observations beyond the first
+                # timestamp in the incoming batch.
+                known = self._cur_X.index.isin(history.index)
 
         predictions = []
         for time, rows in y.groupby(level=-1):
@@ -178,11 +184,16 @@ class ResidualBoostingForecaster(BaseForecaster):
                 # Vectorized models need all fitted instances at every step.
                 # Keep the last observed row for instances missing this timestamp.
                 last = pd.concat([last, rows]).groupby(level=levels).tail(1)
-                current = last.sort_index()
+                # Vectorization matches each fitted model to its row by position.
+                order = last.index.droplevel(-1).get_indexer(self._update_instances)
+                current = last.iloc[order]
             X_seen = self._cur_X
             X_rows = None
             if X_seen is not None:
-                X_seen = X_seen.loc[X_seen.index.get_level_values(-1) <= time]
+                observed = X_seen.index.get_level_values(-1) <= time
+                if levels:
+                    observed |= known
+                X_seen = X_seen.loc[observed]
                 X_rows = X_seen.loc[current.index]
             self.base_update_.update(y=current, X=X_rows, update_params=False)
             pred = self.base_update_.predict(X=X_seen)
