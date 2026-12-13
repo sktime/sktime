@@ -29,8 +29,8 @@ class SeasonalityACFqstat(BaseParamFitter):
     Parameters
     ----------
     candidate_sp : None, int or list of int, optional, default = None
-        candidate sp to test, and to restrict tests to; ints must be 2 or larger
-        if None, will test all integer lags between 2 and ``nlags`` (inclusive)
+        Test only these integer lags, each at least 2 and smaller than the
+        available sample size. If None, test lags 2 through ``nlags`` inclusive.
     p_threshold : float, optional, default=0.05
         significance threshold to apply in testing for seasonality
     p_adjust : str, optional, default="fdr_by" (Benjamini/Yekutieli)
@@ -45,7 +45,9 @@ class SeasonalityACFqstat(BaseParamFitter):
     nlags : int, optional, default=None
         Number of lags to compute autocorrelations for and select from.
         At default None, uses ``min(10 * np.log10(nobs), nobs - 1)``.
-        Will be ignored if ``candidate_sp`` is provided.
+        Capped at ``nobs - 1``, counting non-missing values for ``"drop"``
+        and ``"conservative"``. Explicit candidates override this setting and
+        the ACF is computed through the largest requested lag.
     fft : bool, optional, default=True
         If True, computes the ACF via FFT.
     missing : str, ["none", "raise", "conservative", "drop"], optional, default="none"
@@ -123,68 +125,38 @@ class SeasonalityACFqstat(BaseParamFitter):
         self : reference to self
         """
         from statsmodels.stats.multitest import multipletests
-        from statsmodels.tsa.stattools import acf
 
-        p_threshold = self.p_threshold
-        p_adjust = self.p_adjust
-        adjusted = self.adjusted
+        from sktime.param_est.seasonality._acf import _acf_with_candidates
 
-        p_threshold = self.p_threshold
-        adjusted = self.adjusted
-
-        nlags = self.nlags
-        if nlags is None:
-            nobs = len(X)
-            nlags = min(10 * np.log10(nobs), nobs - 1)
-            nlags = int(nlags)
-
-        candidate_sp = self.candidate_sp
-        if candidate_sp is None:
-            candidate_sp = range(2, nlags + 1)
-        elif isinstance(candidate_sp, int):
-            candidate_sp = [candidate_sp]
-
-        fft = self.fft
-        missing = self.missing
-
-        acf_series, confint, qstat, pvalues = acf(
-            x=X,
-            adjusted=adjusted,
-            nlags=nlags,
-            fft=fft,
-            missing=missing,
-            alpha=p_threshold,
+        candidates, result = _acf_with_candidates(
+            X,
+            candidate_sp=self.candidate_sp,
+            nlags=self.nlags,
+            missing=self.missing,
+            adjusted=self.adjusted,
+            fft=self.fft,
+            alpha=self.p_threshold,
             qstat=True,
         )
-        self.acf_ = acf_series
-        self.confint_ = confint
-        self.qstat_ = qstat
-        self.pvalues_ = pvalues
+        self.acf_, self.confint_, self.qstat_, self.pvalues_ = result
 
-        if isinstance(candidate_sp, int):
-            candidate_sp = [candidate_sp]
-        csp_ixer = [c - 1 for c in candidate_sp]
-        qstat_cand = qstat[csp_ixer]
-        pvalues_cand = pvalues[csp_ixer]
-
-        self.qstat_cand_ = qstat_cand
-        self.pvalues_cand_ = pvalues_cand
-
-        if p_adjust != "none":
-            reject_cand, pvals_adj, _, _ = multipletests(
-                pvals=pvalues_cand, alpha=p_threshold, method=p_adjust
+        # Ljung-Box arrays start at lag one, unlike the ACF.
+        self.qstat_cand_ = self.qstat_[candidates - 1]
+        self.pvalues_cand_ = self.pvalues_[candidates - 1]
+        valid = np.isfinite(self.pvalues_cand_)
+        self.pvalues_adjusted_ = self.pvalues_cand_.copy()
+        if self.p_adjust != "none" and valid.any():
+            rejected = np.zeros_like(valid)
+            rejected[valid], self.pvalues_adjusted_[valid], _, _ = multipletests(
+                pvals=self.pvalues_cand_[valid],
+                alpha=self.p_threshold,
+                method=self.p_adjust,
             )
-            self.pvalues_adjusted_ = pvals_adj
-            pvalues_for_sort = pvals_adj
         else:
-            self.pvalues_adjusted_ = pvalues_cand
-            pvalues_for_sort = pvalues_cand
-            reject_cand = pvalues_cand <= p_threshold
+            rejected = valid & (self.pvalues_cand_ <= self.p_threshold)
 
-        sorting = np.argsort(pvalues_for_sort)
-        reject_ordered = reject_cand[sorting]
-        sp_ordered = np.array(candidate_sp)[sorting]
-        sp_significant = sp_ordered[reject_ordered]
+        order = np.argsort(self.pvalues_adjusted_)
+        sp_significant = candidates[order][rejected[order]]
 
         if len(sp_significant) > 0:
             self.sp_ = sp_significant[0]
