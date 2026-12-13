@@ -191,9 +191,14 @@ class ExpandingCutoffSplitter(BaseSplitter):
         fh = self.get_fh().to_relative(self.cutoff).to_numpy()
         step_length = check_step_length(self.step_length)
         cutoff_index = self._get_first_cutoff_index(y)
+        last_cutoff = len(y) - 1 - max(0, fh.max())
+        if cutoff_index > last_cutoff:
+            raise ValueError(
+                "The initial cutoff and forecasting horizon must fit within y."
+            )
+
         cutoffs = np.array([cutoff_index])
-        offset = fh.max()
-        while cutoff_index + offset + step_length < len(y):
+        while cutoff_index + step_length <= last_cutoff:
             cutoff_index += step_length
             cutoffs = np.append(cutoffs, cutoff_index)
         return cutoffs
