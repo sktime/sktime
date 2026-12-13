@@ -45,6 +45,8 @@ class ResidualBoostingForecaster(BaseForecaster):
     far, recomputing the in-sample residuals. With ``update_params=False``,
     the base forecaster receives the new observations and the residual
     forecaster receives their errors, keeping fitted parameters fixed.
+    If the base fixes its horizon at fit, the booster fits each series
+    separately and trains a step-zero copy for these updates.
 
     Probabilistic forecasts are obtained by shifting quantiles of the residuals
     forecast by ``residual_forecaster`` by the point forecast of the
@@ -110,9 +112,13 @@ class ResidualBoostingForecaster(BaseForecaster):
 
         pred_int = self.residual_forecaster.get_tag("capability:pred_int")
 
-        requires_fh = self.base_forecaster.get_tag(
+        fixed_base = self.base_forecaster.get_tag("requires-fh-in-fit")
+        requires_fh = fixed_base or self.residual_forecaster.get_tag(
             "requires-fh-in-fit"
-        ) or self.residual_forecaster.get_tag("requires-fh-in-fit")
+        )
+        if fixed_base:
+            # Each instance needs its own training dates and update steps.
+            self.set_tags(X_inner_mtype="pd.DataFrame", y_inner_mtype="pd.DataFrame")
 
         in_sample = self.base_forecaster.get_tag(
             "capability:insample"
@@ -139,36 +145,25 @@ class ResidualBoostingForecaster(BaseForecaster):
         )
 
     def _fit(self, y, X=None, fh=None):
-        """
-        Fit base forecaster and residual forecaster.
-
-        1. Fit clone A of base_forecaster to X, y, and compute in-sample
-           forecast residuals r
-        2. Fit clone B of base_forecaster to X, y, with fh
-        3. Fit clone of residual_forecaster to X, r
-        """
+        """Fit the historical base, the future base and the residual model."""
         self._cur_y = y
         self._cur_X = X
 
         # A horizon-dependent base must be fitted on the same dates it predicts.
         time_idx = y.index.get_level_values(-1).unique()
         insample_fh = ForecastingHorizon(time_idx, is_relative=False)
-        if self.base_forecaster.get_tag("requires-fh-in-fit"):
-            # Keep step zero available as the cutoff moves on frozen updates.
-            insample_fh = insample_fh.to_relative(self.cutoff)
-
         self.base_insample_ = clone(self.base_forecaster).fit(y, X, insample_fh)
         insample_preds = self.base_insample_.predict(fh=insample_fh, X=X)
 
         # The union of panel dates may include unobserved times for an instance.
         residuals = y - insample_preds.reindex(y.index)
 
-        # clone B: fit a fresh copy that knows the final fh
-        # 2. future base model with final fh
-        self.base_future_ = clone(self.base_forecaster).fit(y, X, fh)
+        if self.base_forecaster.get_tag("requires-fh-in-fit"):
+            # Rolling the full training horizon forward would require predictors
+            # at unobserved dates if an update skips time steps.
+            self.base_update_ = clone(self.base_forecaster).fit(y, X, fh=[0])
 
-        # clone C: fit residual model on errors
-        # 3. residual model
+        self.base_future_ = clone(self.base_forecaster).fit(y, X, fh)
         self.residual_forecaster_ = clone(self.residual_forecaster).fit(
             residuals, X, fh
         )
@@ -183,22 +178,21 @@ class ResidualBoostingForecaster(BaseForecaster):
         if update_params:
             return self._fit(self._cur_y, self._cur_X, self._fh)
 
-        # A fixed horizon may be shorter than the batch. Its final step (0)
-        # always gives the in-sample prediction for the latest observation.
-        fixed = self.base_insample_.get_tag("requires-fh-in-fit")
-        batches = (part for _, part in y.groupby(level=-1)) if fixed else [y]
-        errors = []
-        for part in batches:
-            X_part = X.loc[part.index] if fixed and X is not None else X
-            self.base_insample_.update(y=part, X=X_part, update_params=False)
-            fh = None
-            if not fixed:
-                times = part.index.get_level_values(-1).unique()
-                fh = ForecastingHorizon(times, is_relative=False)
-            preds = self.base_insample_.predict(fh=fh, X=self._cur_X)
-            errors.append(part - preds.reindex(part.index))
+        if self.base_forecaster.get_tag("requires-fh-in-fit"):
+            predictions = []
+            for i in range(len(y)):
+                row = y.iloc[[i]]
+                X_row = X.loc[row.index] if X is not None else None
+                self.base_update_.update(y=row, X=X_row, update_params=False)
+                predictions.append(self.base_update_.predict(X=X_row))
+            preds = pd.concat(predictions)
+        else:
+            self.base_insample_.update(y=y, X=X, update_params=False)
+            times = y.index.get_level_values(-1).unique()
+            fh = ForecastingHorizon(times, is_relative=False)
+            preds = self.base_insample_.predict(fh=fh, X=X)
 
-        residuals = pd.concat(errors).reindex(y.index)
+        residuals = y - preds.reindex(y.index)
         self.base_future_.update(y=y, X=X, update_params=False)
         self.residual_forecaster_.update(y=residuals, X=X, update_params=False)
         return self
@@ -207,7 +201,7 @@ class ResidualBoostingForecaster(BaseForecaster):
         """
         Forecast = base forecast + residual forecast.
 
-        1. Use clone B of base_forecaster to obtain a prediction y_pred_base
+        1. Use the future base model to obtain a prediction y_pred_base
         2. Use residual_forecaster clone to obtain a prediction y_pred_resid
         3. Return y_pred_base + y_pred_resid
         """

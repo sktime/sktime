@@ -82,7 +82,8 @@ def test_residual_boosting_panel_cutoffs():
 
 
 @pytest.mark.parametrize("fixed_component", ["base", "residual", None])
-def test_frozen_update_uses_errors(fixed_component):
+@pytest.mark.parametrize("absolute", [True, False])
+def test_frozen_update_uses_errors(fixed_component, absolute):
     """Even a batch longer than the training history supplies errors to the residual."""
     dates = pd.period_range("2020-01", periods=12, freq="M")
     values = pd.Series([1.0, 4, 2, 3, 8, 7, 4, 9, 6], index=dates[:9])
@@ -96,9 +97,8 @@ def test_frozen_update_uses_errors(fixed_component):
 
     model = ResidualBoostingForecaster(base, residual)
     train = y.index.get_level_values("date") < dates[4]
-    model.fit(y.loc[train], fh=[1, 3])
-    base_fit = model.base_future_
-    residual_fit = model.residual_forecaster_
+    fh = ForecastingHorizon(dates[[9, 11]], is_relative=False) if absolute else [1, 3]
+    model.fit(y.loc[train], fh=fh)
     model.update(y.loc[~train], update_params=False)
 
     # Store a's base prediction is 6 and its latest error is 6 - 9 = -3.
@@ -109,6 +109,49 @@ def test_frozen_update_uses_errors(fixed_component):
         ),
     )
     pd.testing.assert_frame_equal(model.predict(), expected)
+
+
+def test_fixed_base_with_sparse_panel_dates():
+    """Compute each series' training errors and frozen updates on its own dates."""
+    dates = pd.period_range("2020-01", periods=9, freq="M")
+    sales = pd.Series([1.0, 4, 2, 2, 3, 7, 4, 6, 8], index=dates, name="sales")
+    stores = {"a": sales.iloc[[0, 1, 4]], "b": sales.iloc[[0, 3, 4, 5]]}
+    y = pd.concat(stores, names=["store", "date"]).to_frame()
+    train = y.index.get_level_values("date") < dates[4]
+    model = ResidualBoostingForecaster(
+        FhPlexForecaster(NaiveForecaster()), NaiveForecaster(strategy="mean")
+    ).fit(y.loc[train], fh=[1, 3])
+    np.testing.assert_allclose(model.predict().loc["a", "sales"], 5.5)
+    model.update(y.loc[~train], update_params=False)
+
+    expected = {}
+    for key, series in stores.items():
+        single = model.clone().fit(series.iloc[:2], fh=[1, 3])
+        single.update(series.iloc[2:], update_params=False)
+        expected[key] = single.predict()
+    expected = pd.concat(expected, names=["store", "date"]).to_frame()
+    pd.testing.assert_frame_equal(model.predict(), expected)
+
+
+def test_frozen_update_with_gap_in_X():
+    """Computing the latest error requires only the observed predictor row."""
+    y = pd.Series([1.0, 3, 2, 4, 7, 8], index=[0, 1, 2, 3, 4, 10], name="sales")
+    X = pd.DataFrame(
+        {"price": [0.5, 5, 3, 6, 1, 4, 7, 5]}, index=[0, 1, 2, 3, 4, 10, 11, 13]
+    )
+    model = ResidualBoostingForecaster(
+        FhPlexForecaster(YfromX(Ridge())), NaiveForecaster()
+    ).fit(y.iloc[:5], X.iloc[:5], fh=[1, 3])
+    base_fit = model.base_future_
+    residual_fit = model.residual_forecaster_
+    model.update(y.iloc[5:], X.iloc[5:6], update_params=False)
+
+    regressor = Ridge().fit(X.iloc[:5], y.iloc[:5])
+    error = y.iloc[-1] - regressor.predict(X.iloc[5:6])[0]
+    expected = pd.Series(
+        regressor.predict(X.iloc[6:]) + error, index=X.index[6:], name="sales"
+    )
+    pd.testing.assert_series_equal(model.predict(X=X.iloc[6:]), expected)
     assert model.base_future_ is base_fit
     assert model.residual_forecaster_ is residual_fit
 

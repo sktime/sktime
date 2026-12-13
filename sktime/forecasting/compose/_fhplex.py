@@ -9,6 +9,7 @@ __all__ = ["FhPlexForecaster"]
 import pandas as pd
 
 from sktime.datatypes._utilities import get_slice
+from sktime.utils.validation.forecasting import check_fh
 
 PANDAS_TS_MTYPES = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
 
@@ -43,6 +44,9 @@ class FhPlexForecaster(BaseForecaster):
         * if "absolute", fh will be coerced to absolute ``ForecastingHorizon``
         * if "as-is", fh will be coerced to ``ForecastingHorizon``
           (but not relative/absolute)
+
+        Keys are selected at fit time. With relative lookup and an absolute
+        horizon, each fitted model keeps its target date after an update.
 
     fh_contiguous : bool, default=False
         whether fh in inner loops are enforced to be contiguous
@@ -120,9 +124,7 @@ class FhPlexForecaster(BaseForecaster):
     @property
     def _forecasters(self):
         """Forecasters turned into name/est tuples."""
-        fh_keys = self._get_fh_keys(self._fh)
-        f_tupl = [(str(k), self.forecasters_[k]) for k in fh_keys]
-        return f_tupl
+        return [(str(k), f) for k, f in self.forecasters_.items()]
 
     @property
     def _plexfun(self):
@@ -210,6 +212,11 @@ class FhPlexForecaster(BaseForecaster):
                 fh_rel = fh.to_relative(self.cutoff)
                 fh_i = range(1, fh_rel[i] + 1)
 
+            # Relative lookup keys identify the fitted models. Absolute target
+            # dates must stay fixed when an update moves the cutoff.
+            if self.fh_lookup == "relative" and not fh.is_relative:
+                fh_i = check_fh(fh_i).to_absolute(self.cutoff)
+
             params_ix = self._plexfun(ix)
             f_ix = self.forecaster.clone().set_params(**params_ix)
             self.forecasters_[fh_key] = f_ix.fit(y=y, X=X, fh=fh_i)
@@ -223,12 +230,11 @@ class FhPlexForecaster(BaseForecaster):
         if fh_contiguous:
             fh_abs = fh_keys.to_absolute(self.cutoff)
 
-        fh_keys = self._get_fh_keys(fh_keys)
-
         y_preds = []
 
-        for i, fh_key in enumerate(fh_keys):
-            fh_method = getattr(self.forecasters_[fh_key], method)
+        # The fit-time order matches the required horizon, even after updates.
+        for i, forecaster in enumerate(self.forecasters_.values()):
+            fh_method = getattr(forecaster, method)
             if not fh_contiguous:
                 y_preds += [fh_method(**kwargs)]
             else:
@@ -303,25 +309,10 @@ class FhPlexForecaster(BaseForecaster):
         -------
         self : reference to self
         """
-        fh_keys = self._get_fh_keys(self._fh)
-
-        for fh_key in fh_keys:
-            fcst = self.forecasters_[fh_key]
+        for fcst in self.forecasters_.values():
             fcst.update(y=y, X=X, update_params=update_params)
 
         return self
-
-    def _update_predict_single(self, y, fh, X=None, update_params=True):
-        """Update forecaster and then make forecasts.
-
-        Implements default behaviour of calling update and predict sequentially, but can
-        be overwritten by subclasses to implement more efficient updating algorithms
-        when available.
-        """
-        y_pred = self._get_preds(
-            fh, "update_predict_single", y=y, X=X, update_params=update_params
-        )
-        return y_pred
 
     def _predict_quantiles(self, fh, X, alpha):
         """Compute/return prediction quantiles for a forecast.
