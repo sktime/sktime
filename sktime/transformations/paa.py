@@ -127,11 +127,42 @@ class PAA(BaseTransformer):
         whole = X.astype(accumulator, copy=True)
         split_values = whole[split_samples]
         whole[split_samples] = 0
-        totals = np.add.reduceat(whole, starts, axis=0) * frames
         left_weights = offsets[split_frames].reshape((-1,) + (1,) * (X.ndim - 1))
+        right_weights = frames - left_weights
+        whole_weight = frames
+        divisor = n
+        scaled = None
+
+        if X.dtype.kind == "f":
+            max_value = np.finfo(accumulator).max
+            limit = max_value / (2 * n)
+            large_whole = np.abs(whole) > limit
+            large_split = np.abs(split_values) > limit
+            if large_whole.any() or large_split.any():
+                scaled = np.logical_or.reduceat(large_whole, starts, axis=0)
+                scaled[split_frames - 1] |= large_split
+                scaled[split_frames] |= large_split
+
+                # Use half-normalized weights for large frames, leaving headroom
+                # for rounding. Keep the original weights for small frames to
+                # avoid prematurely rounding their subnormal contributions.
+                scale = np.where(scaled, accumulator.type(0.5) / n, 1)
+                per_sample = np.where(scaled, frames * scale, 1)
+                whole *= np.repeat(per_sample, np.diff(starts, append=n), axis=0)
+                whole_weight = np.where(scaled, 1, frames)
+                left_weights = left_weights * scale[split_frames - 1]
+                right_weights = right_weights * scale[split_frames]
+                divisor = np.where(scaled, 0.5, n)
+
+        totals = np.add.reduceat(whole, starts, axis=0) * whole_weight
         totals[split_frames - 1] += split_values * left_weights
-        totals[split_frames] += split_values * (frames - left_weights)
-        return (totals / n).astype(dtype, copy=False)
+        totals[split_frames] += split_values * right_weights
+        if scaled is not None:
+            # An average of finite observations cannot exceed their dtype limit.
+            finite_scaled = scaled & np.isfinite(totals)
+            half_max = max_value / 2
+            totals[finite_scaled] = totals[finite_scaled].clip(-half_max, half_max)
+        return (totals / divisor).astype(dtype, copy=False)
 
     def _transform_frame_size(self, X):
         if self.frame_size > X.shape[0]:

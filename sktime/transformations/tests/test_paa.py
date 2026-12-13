@@ -116,3 +116,22 @@ def test_fractional_frames_preserve_exact_integer_sums(values, dtype, frames):
     result = PAA(frames=frames).fit_transform(X)
     np.testing.assert_array_equal(result, np.array(expected, dtype=np.float64))
     assert result.dtype == np.float64
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([0, 0, -8e307, 4e307, 6e307], [-1.6e307, 2.4e307]),
+        ([np.finfo(float).max] * 5, [np.finfo(float).max] * 2),
+        ([5e-324, 5e-324, 0, 1e308, 1e308], [5e-324, 8e307]),
+    ],
+)
+def test_fractional_frames_avoid_floating_point_overflow(values, expected):
+    """Average very large floats without scaling down unrelated tiny frames."""
+    with np.errstate(over="raise"):
+        result = PAA(frames=2).fit_transform(np.array(values, dtype=np.float64))
+    np.testing.assert_allclose(result, expected, rtol=1e-15, atol=0)
