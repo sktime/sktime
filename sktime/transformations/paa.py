@@ -124,6 +124,19 @@ class PAA(BaseTransformer):
         else:
             dtype = X.dtype
             accumulator = np.result_type(dtype, np.float64)
+            if dtype.kind == "c":
+                limit = np.finfo(accumulator).max / (2 * n)
+                if limit < np.finfo(dtype).max and (
+                    (np.abs(X.real) > limit).any() or (np.abs(X.imag) > limit).any()
+                ):
+                    # Reuse real-valued scaling and clipping independently so a
+                    # large component cannot round away a tiny companion.
+                    real = self._transform_frames(X.real)
+                    imag = self._transform_frames(X.imag)
+                    result = np.empty(real.shape, dtype=dtype)
+                    result.real = real
+                    result.imag = imag
+                    return result
         whole = X.astype(accumulator, copy=True)
         split_values = whole[split_samples]
         whole[split_samples] = 0

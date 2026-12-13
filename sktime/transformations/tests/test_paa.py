@@ -135,3 +135,46 @@ def test_fractional_frames_avoid_floating_point_overflow(values, expected):
     with np.errstate(over="raise"):
         result = PAA(frames=2).fit_transform(np.array(values, dtype=np.float64))
     np.testing.assert_allclose(result, expected, rtol=1e-15, atol=0)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_fractional_frames_preserve_complex_dtype(dtype):
+    """Keep the dtype and fractional weights for ordinary complex observations."""
+    X = np.arange(5, dtype=dtype).reshape(-1, 1) * (1 + 2j)
+    result = PAA(frames=2).fit_transform(X)
+    expected = np.array([[0.8 + 1.6j], [3.2 + 6.4j]], dtype=dtype)
+    np.testing.assert_allclose(result, expected)
+    assert result.dtype == dtype
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fractional_frames_avoid_complex_overflow():
+    """Normalize the imaginary contributions before adding them."""
+    X = np.array([0, 0, -8e307j, 4e307j, 6e307j], dtype=np.complex128)
+    with np.errstate(over="raise", invalid="raise"):
+        result = PAA(frames=2).fit_transform(X)
+    np.testing.assert_allclose(result, [-1.6e307j, 2.4e307j], rtol=1e-15, atol=0)
+    assert result.dtype == X.dtype
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fractional_frames_scale_complex_components_independently():
+    """Keep a subnormal component alongside a component at the float limit."""
+    max_value = np.finfo(float).max
+    tiny = np.nextafter(0.0, 1.0)
+    X = np.full(5, complex(max_value, tiny), dtype=np.complex128)
+    with np.errstate(over="raise", invalid="raise"):
+        result = PAA(frames=2).fit_transform(X)
+    np.testing.assert_allclose(result.real, [max_value] * 2, rtol=1e-15, atol=0)
+    np.testing.assert_array_equal(result.imag, [tiny] * 2)
+    assert result.dtype == X.dtype
