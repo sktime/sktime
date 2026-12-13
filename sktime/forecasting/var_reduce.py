@@ -160,14 +160,7 @@ class VARReduce(BaseForecaster):
         IMPORTANT: no significant compute or memory use should happen in __post_init__,
         memory and compute intensive operations should be in _fit, not __post_init__.
         """
-        if self.regressor is None:
-            from sklearn.linear_model import LinearRegression
-
-            self.regressor_ = LinearRegression()
-        else:
-            from sklearn.base import clone
-
-            self.regressor_ = clone(self.regressor)
+        self.regressor_ = self._make_regressor()
 
         assert hasattr(self.regressor_, "fit"), "Regressor must have 'fit'"
         assert hasattr(self.regressor_, "predict"), "Regressor must have 'predict'"
@@ -176,6 +169,17 @@ class VARReduce(BaseForecaster):
         self.intercept_ = None
         self.num_series = None
         self.var_names = None
+
+    def _make_regressor(self):
+        """Return a fresh regressor before any multi-output wrapping."""
+        if self.regressor is None:
+            from sklearn.linear_model import LinearRegression
+
+            return LinearRegression()
+
+        from sklearn.base import clone
+
+        return clone(self.regressor)
 
     def _prepare_for_fit(self, data, return_as_ndarray=True):
         """
@@ -323,10 +327,7 @@ class VARReduce(BaseForecaster):
 
         self._cur_y = update_data(self._cur_y, y)
         if update_params:
-            from sklearn.base import clone
-
-            # Start fresh even for regressors with warm_start enabled.
-            self.regressor_ = clone(self.regressor_)
+            self.regressor_ = self._make_regressor()
             return self._fit(y=self._cur_y)
         return self
 

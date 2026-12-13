@@ -3,6 +3,8 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.svm import SVR
 
 from sktime.datasets import load_longley
 from sktime.forecasting.var import VAR
@@ -46,15 +48,20 @@ def test_varreduce_update_fixed_params():
 
 @pytest.mark.skipif(not run_test_for_class(VARReduce), reason="run if changed")
 @pytest.mark.parametrize("remember_data", [False, True])
-def test_varreduce_update_refit(remember_data):
+@pytest.mark.parametrize(
+    "regressor",
+    [
+        None,
+        SVR(),
+        RandomForestRegressor(n_estimators=5, warm_start=True, random_state=42),
+    ],
+)
+def test_varreduce_update_refit(remember_data, regressor):
     """Refitting includes observations from previous fixed-parameter updates."""
-    from sklearn.ensemble import RandomForestRegressor
-
     y = pd.DataFrame(
         np.random.default_rng(42).normal(size=(24, 2)),
         index=pd.period_range("2020-01", periods=24, freq="M"),
     )
-    regressor = RandomForestRegressor(n_estimators=5, warm_start=True, random_state=42)
     forecaster = VARReduce(lags=2, regressor=regressor)
     forecaster.set_config(remember_data=remember_data)
     forecaster.fit(y.iloc[:20])
