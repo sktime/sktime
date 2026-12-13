@@ -143,6 +143,64 @@ def test_vectorization_series_to_hier(mtype, backend):
     assert f.cutoff == get_cutoff(y), msg
 
 
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("backend", [None, "threading", "loky"])
+@pytest.mark.parametrize("update_params", [True, False])
+def test_vectorized_update_predict_single_state(backend, update_params):
+    """Each child keeps its new window after the worker returns a forecast."""
+    y = pd.DataFrame({"z": [1.0, 3, 5, 7], "a": [100.0, 104, 108, 112]})
+    stores = ["west", "east"]
+    y = pd.concat([y, y + 1000], keys=stores, names=["store", "time"])
+    model = NaiveForecaster(strategy="mean", window_length=2)
+    model.set_config(
+        **{"backend:parallel": backend, "backend:parallel:params": {"n_jobs": 2}}
+    )
+    model.fit(y.iloc[[0, 1, 4, 5]], fh=1)
+
+    for t, z, a in [(2, 4.0, 106.0), (3, 6.0, 110.0)]:
+        actual = model.update_predict_single(
+            y.iloc[[t, t + 4]], update_params=update_params
+        )
+        expected = pd.DataFrame(
+            {"z": [z, z + 1000], "a": [a, a + 1000]},
+            index=pd.MultiIndex.from_product([stores, [t + 1]], names=y.index.names),
+        )
+        pd.testing.assert_frame_equal(actual, expected)
+        pd.testing.assert_frame_equal(model.predict(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("reset_forecaster", [True, False])
+def test_vectorized_update_predict_rolling_state(reset_forecaster):
+    """A one-row sliding window must build on the preceding worker's update."""
+    from sktime.split import SlidingWindowSplitter
+
+    y = pd.DataFrame({"x": np.arange(6.0), "v": 10 + 2 * np.arange(6.0)})
+    model = NaiveForecaster(strategy="mean", window_length=2)
+    model.set_config(
+        **{"backend:parallel": "loky", "backend:parallel:params": {"n_jobs": 2}}
+    )
+    model.fit(y.iloc[:2], fh=1)
+    before = model.predict()
+    actual = model.update_predict(
+        y.iloc[2:],
+        cv=SlidingWindowSplitter(fh=1, window_length=1),
+        reset_forecaster=reset_forecaster,
+    )
+    expected = pd.DataFrame(
+        {"x": [1.5, 2.5, 3.5], "v": [13.0, 15.0, 17.0]}, index=[3, 4, 5]
+    )
+    pd.testing.assert_frame_equal(actual, expected)
+    after = before if reset_forecaster else expected.iloc[[-1]]
+    pd.testing.assert_frame_equal(model.predict(), after)
+
+
 PROBA_DF_METHODS = ["predict_interval", "predict_quantiles", "predict_var"]
 
 

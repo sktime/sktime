@@ -2267,8 +2267,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # predict-like methods: return as list, then run through reconstruct
         # to obtain a pandas based container in one of the pandas mtype formats
         elif methodname in PREDICT_METHODS:
-            if methodname == "update_predict_single":
+            is_update = methodname == "update_predict_single"
+            if is_update:
                 self._y_schema = y_schema
+                methodname = "_update_predict_single_with_state"
             y_preds = self._y_schema.vectorize_est(
                 self.forecasters_,
                 method=methodname,
@@ -2277,6 +2279,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 backend_params=backend_params,
                 **kwargs,
             )
+
+            if is_update:
+                # Process workers update copies. Restore them in the same
+                # row-major order in which vectorize_est dispatched the models.
+                models, y_preds = zip(*y_preds)
+                for pos, model in zip(np.ndindex(self.forecasters_.shape), models):
+                    self.forecasters_.iat[pos] = model
 
             # if we vectorize over columns,
             #   we need to replace top column level with variable names - part 1
@@ -2470,6 +2479,11 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 comp.update(y=y, X=X, update_params=False)
 
         return self
+
+    def _update_predict_single_with_state(self, **kwargs):
+        """Return the updated forecaster with its forecast to the calling process."""
+        prediction = self.update_predict_single(**kwargs)
+        return self, prediction
 
     def _update_predict_single(
         self,
