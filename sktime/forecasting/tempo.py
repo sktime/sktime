@@ -76,6 +76,19 @@ class TEMPOForecaster(BaseForecaster):
           ``y``, and the number of GPT-2 layers is taken from the checkpoint, so all
           weights in use are pretrained and forecasts are deterministic.
           Forecasts then differ from the upstream ``TEMPO.predict``.
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.base import ForecastingHorizon
+    >>> from sktime.forecasting.tempo import TEMPOForecaster
+    >>> from sktime.split import temporal_train_test_split
+    >>> y = load_airline()
+    >>> y_train, y_test = temporal_train_test_split(y)
+    >>> fh = ForecastingHorizon(y_test.index, is_relative=False)
+    >>> forecaster = TEMPOForecaster(upstream_compatible=False)  # doctest: +SKIP
+    >>> forecaster.fit(y_train)  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh)  # doctest: +SKIP
     """
 
     _tags = {
@@ -109,7 +122,6 @@ class TEMPOForecaster(BaseForecaster):
         "tests:vm": True,
         "tests:libs": ["sktime.libs.tempo"],
         "tests:specific": ["sktime.forecasting.tests.test_tempo"],
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
