@@ -21,7 +21,6 @@ import pandas as pd
 from scipy.stats import norm
 
 from sktime.datatypes._convert import convert, convert_to
-from sktime.datatypes._utilities import get_slice
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.base._base import DEFAULT_ALPHA, BaseForecaster
 from sktime.forecasting.base._sktime import _BaseWindowForecaster
@@ -886,20 +885,26 @@ class NaiveVariance(BaseForecaster):
         Returns
         -------
         residuals_matrix : pd.DataFrame, row and column index = y.index[initial_window:]
-            [i,j]-th entry is signed residual of forecasting y.loc[j] from y.loc[:i],
-            using a clone of the forecaster passed through the forecaster arg
+            Entry (i, j) is the signed residual at j for a clone fitted on
+            observations strictly before i. Each row starts forecasting at i.
         """
         y = convert_to(y, "pd.Series")
+        X = convert_to(X, "pd.DataFrame")
 
         y_index = y.index[initial_window:]
         residuals_matrix = pd.DataFrame(columns=y_index, index=y_index, dtype="float")
 
-        for id in y_index:
+        for i, first_test in enumerate(y_index, start=initial_window):
             forecaster = forecaster.clone()
-            y_train = get_slice(y, start=None, end=id)  # subset on which we fit
-            y_test = get_slice(y, start=id, end=None)  # subset on which we predict
+            y_train, y_test = y.iloc[:i], y.iloc[i:]
+            X_train = X_test = None
+            if X is not None:
+                # X can contain extra timestamps, so split at the same label.
+                split = X.index.searchsorted(first_test)
+                X_train, X_test = X.iloc[:split], X.iloc[split:]
+            fh = ForecastingHorizon(y_test.index, is_relative=False)
             try:
-                forecaster.fit(y_train, fh=y_test.index)
+                forecaster.fit(y_train, X=X_train, fh=fh)
             except (ValueError, NotImplementedError):
                 if self.verbose:
                     warn(
@@ -909,7 +914,9 @@ class NaiveVariance(BaseForecaster):
                     )
                 continue
             try:
-                residuals_matrix.loc[id] = forecaster.predict_residuals(y_test, X)
+                residuals_matrix.loc[first_test] = forecaster.predict_residuals(
+                    y_test, X=X_test
+                )
             except IndexError:
                 warn(
                     f"Couldn't predict after fitting on time series of length "

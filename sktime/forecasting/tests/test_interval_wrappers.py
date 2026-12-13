@@ -6,9 +6,11 @@ __author__ = ["fkiraly", "bethrice44"]
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression
 
 from sktime.datasets import load_airline
 from sktime.datatypes import convert_to, scitype_to_mtype
+from sktime.forecasting.compose import DirectReductionForecaster, YfromX
 from sktime.forecasting.conformal import ConformalIntervals
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_evaluation import evaluate
@@ -119,6 +121,37 @@ def test_evaluate_with_window_splitters(wrapper, splitter, strategy, sample_frac
 
     assert len(results) == 6
     assert not results.test_PinballLoss.isna().any()
+
+
+@pytest.mark.skipif(not run_test_for_class(NaiveVariance), reason="run if changed")
+@pytest.mark.parametrize("fh_in_fit", [True, False])
+def test_naive_variance_exogenous(fh_in_fit):
+    """An exact linear relation with X gives zero variance in every window."""
+    index = pd.period_range("2021-01", periods=13, freq="M")
+    X = pd.DataFrame({"temperature": np.arange(13.0)}, index=index)
+    y = (2 * X["temperature"] + 1).rename("load")
+    fh = [1, 3]
+    model = NaiveVariance(YfromX(LinearRegression()), initial_window=3)
+    model.fit(y.iloc[:10], X=X.iloc[:10], fh=fh if fh_in_fit else None)
+
+    var = model.predict_var(fh=fh, X=X.iloc[10:])
+    pd.testing.assert_index_equal(var.index, index[[10, 12]])
+    np.testing.assert_allclose(var, 0, atol=1e-12)
+
+
+@pytest.mark.skipif(not run_test_for_class(NaiveVariance), reason="run if changed")
+def test_naive_variance_exogenous_integer_index():
+    """Calibration uses the same absolute target dates in fit and predict."""
+    X = pd.DataFrame(
+        {"x": np.random.default_rng(42).normal(size=12)}, index=pd.RangeIndex(10, 22)
+    )
+    y = (2 * X["x"] + 1).rename("y")
+    y.iloc[-1] += 5  # This error is held out in every calibration window.
+    forecaster = DirectReductionForecaster(LinearRegression(), window_length=1)
+    model = NaiveVariance(forecaster, initial_window=9).fit(y, X=X, fh=[1, 2])
+
+    expected = [[0, 0, 5], [np.nan, 0, 5], [np.nan, np.nan, 5]]
+    np.testing.assert_allclose(model.residuals_matrix_, expected, atol=1e-12)
 
 
 @pytest.mark.skipif(
