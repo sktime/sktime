@@ -4,13 +4,16 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.compose import FhPlexForecaster, YfromX
+from sktime.forecasting.compose import FhPlexForecaster, ForecastingPipeline, YfromX
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.residual_booster import ResidualBoostingForecaster
 from sktime.tests.test_switch import run_test_for_class
+from sktime.transformations.lag import Lag
 
 pytestmark = pytest.mark.skipif(
     not run_test_for_class(ResidualBoostingForecaster),
@@ -154,6 +157,57 @@ def test_frozen_update_with_gap_in_X():
     pd.testing.assert_series_equal(model.predict(X=X.iloc[6:]), expected)
     assert model.base_future_ is base_fit
     assert model.residual_forecaster_ is residual_fit
+
+
+def test_fixed_base_preserves_global_residual_regression():
+    """A single regression pools errors from both stores, even with a fixed base."""
+    sales = pd.Series(np.arange(9.0), name="sales")
+    y = pd.concat({"a": sales, "b": -2 * sales}, names=["store", "t"]).to_frame()
+    X = pd.concat({"a": sales, "b": sales}, names=["store", "t"]).to_frame("x")
+    train = y.index.get_level_values("t") < 6
+    future = X.index.get_level_values("t").isin([6, 8])
+    model = ResidualBoostingForecaster(
+        FhPlexForecaster(NaiveForecaster()), YfromX(Ridge(), pooling="global")
+    ).fit(y.loc[train], X.loc[train], fh=[1, 3])
+
+    errors = y.loc[train, "sales"].groupby(level="store").diff().fillna(0)
+    regressor = Ridge().fit(X.loc[train], errors)
+    expected = X.loc[future].copy()
+    expected["sales"] = [5, 5, -10, -10] + regressor.predict(expected)
+    pd.testing.assert_frame_equal(model.predict(X=X.loc[future]), expected[["sales"]])
+
+
+def test_refit_keeps_daily_panel_frequency():
+    """Refitting on combined panel observations keeps daily horizon arithmetic."""
+    dates = pd.date_range("2020-01-01", periods=12, freq="D")
+    sales = pd.Series(np.arange(12.0), index=dates, name="sales")
+    y = pd.concat({"a": sales, "b": 2 * sales}, names=["store", "t"]).to_frame()
+    t = y.index.get_level_values("t")
+    model = ResidualBoostingForecaster(
+        FhPlexForecaster(NaiveForecaster()), NaiveForecaster()
+    )
+    model.fit(y.loc[t < dates[6]], fh=[1, 3])
+    model.update(y.loc[(t >= dates[6]) & (t < dates[9])])
+    expected = model.clone().fit(y.loc[t < dates[9]], fh=[1, 3]).predict()
+    pd.testing.assert_frame_equal(model.predict(), expected)
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_frozen_update_preserves_lagged_predictors(fixed):
+    """The first updated error depends on the last predictor from training."""
+    y = pd.Series(np.arange(14.0), name="sales")
+    X = y.to_frame("price")
+    regressor = make_pipeline(SimpleImputer(strategy="constant", fill_value=0), Ridge())
+    base = ForecastingPipeline([Lag(lags=1, index_out="original"), YfromX(regressor)])
+    if fixed:
+        base = FhPlexForecaster(base)
+    model = ResidualBoostingForecaster(base, NaiveForecaster())
+    model.fit(y.iloc[:10], X.iloc[:10], fh=[1, 3])
+    model.update(y.iloc[10:11], X.iloc[10:11], update_params=False)
+
+    regressor.fit(X.shift().iloc[:10], y.iloc[:10])
+    expected_error = y.iloc[10] - regressor.predict(X.iloc[[9]])[0]
+    np.testing.assert_allclose(model.residual_forecaster_.predict(), expected_error)
 
 
 @pytest.mark.parametrize("first_refit", [True, False])

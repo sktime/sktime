@@ -45,8 +45,8 @@ class ResidualBoostingForecaster(BaseForecaster):
     far, recomputing the in-sample residuals. With ``update_params=False``,
     the base forecaster receives the new observations and the residual
     forecaster receives their errors, keeping fitted parameters fixed.
-    If the base fixes its horizon at fit, the booster fits each series
-    separately and trains a step-zero copy for these updates.
+    If the base fixes its horizon at fit, the booster trains a step-zero
+    copy for these updates. Components retain their own pooling settings.
 
     Probabilistic forecasts are obtained by shifting quantiles of the residuals
     forecast by ``residual_forecaster`` by the point forecast of the
@@ -112,13 +112,9 @@ class ResidualBoostingForecaster(BaseForecaster):
 
         pred_int = self.residual_forecaster.get_tag("capability:pred_int")
 
-        fixed_base = self.base_forecaster.get_tag("requires-fh-in-fit")
-        requires_fh = fixed_base or self.residual_forecaster.get_tag(
+        requires_fh = self.base_forecaster.get_tag(
             "requires-fh-in-fit"
-        )
-        if fixed_base:
-            # Each instance needs its own training dates and update steps.
-            self.set_tags(X_inner_mtype="pd.DataFrame", y_inner_mtype="pd.DataFrame")
+        ) or self.residual_forecaster.get_tag("requires-fh-in-fit")
 
         in_sample = self.base_forecaster.get_tag(
             "capability:insample"
@@ -169,28 +165,55 @@ class ResidualBoostingForecaster(BaseForecaster):
         )
         return self
 
+    def _predict_step_zero(self, y, history):
+        """Predict each new timestamp with the fixed-horizon base at step zero."""
+        levels = list(range(y.index.nlevels - 1))
+        if levels:
+            last = history.groupby(level=levels).tail(1)
+
+        predictions = []
+        for time, rows in y.groupby(level=-1):
+            current = rows
+            if levels:
+                # Vectorized models need all fitted instances at every step.
+                # Keep the last observed row for instances missing this timestamp.
+                last = pd.concat([last, rows]).groupby(level=levels).tail(1)
+                current = last.sort_index()
+            X_seen = self._cur_X
+            X_rows = None
+            if X_seen is not None:
+                X_seen = X_seen.loc[X_seen.index.get_level_values(-1) <= time]
+                X_rows = X_seen.loc[current.index]
+            self.base_update_.update(y=current, X=X_rows, update_params=False)
+            pred = self.base_update_.predict(X=X_seen)
+            predictions.append(pred.reindex(rows.index))
+        return pd.concat(predictions)
+
     def _update(self, y, X=None, update_params=True):
         """Recompute the full residual series on refit, else update with new errors."""
         if X is not None and self._cur_X is not None:
             X = X.loc[:, self._cur_X.columns]
-        self._cur_y = update_data(self._cur_y, y)
+        history = self._cur_y
+        self._cur_y = update_data(history, y)
         self._cur_X = update_data(self._cur_X, X)
         if update_params:
+            # Combining panels can drop the datetime frequency on pandas 1.x.
+            # The refitted components need it to convert absolute horizons.
+            idx = self._cur_y.index
+            if isinstance(idx, pd.MultiIndex):
+                times = idx.levels[-1]
+                if isinstance(times, pd.DatetimeIndex) and times.freq is None:
+                    times = pd.DatetimeIndex(times, freq="infer")
+                    self._cur_y.index = idx.set_levels(times, level=-1)
             return self._fit(self._cur_y, self._cur_X, self._fh)
 
         if self.base_forecaster.get_tag("requires-fh-in-fit"):
-            predictions = []
-            for i in range(len(y)):
-                row = y.iloc[[i]]
-                X_row = X.loc[row.index] if X is not None else None
-                self.base_update_.update(y=row, X=X_row, update_params=False)
-                predictions.append(self.base_update_.predict(X=X_row))
-            preds = pd.concat(predictions)
+            preds = self._predict_step_zero(y, history)
         else:
             self.base_insample_.update(y=y, X=X, update_params=False)
             times = y.index.get_level_values(-1).unique()
             fh = ForecastingHorizon(times, is_relative=False)
-            preds = self.base_insample_.predict(fh=fh, X=X)
+            preds = self.base_insample_.predict(fh=fh, X=self._cur_X)
 
         residuals = y - preds.reindex(y.index)
         self.base_future_.update(y=y, X=X, update_params=False)

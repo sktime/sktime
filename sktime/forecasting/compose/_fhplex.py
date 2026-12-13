@@ -8,7 +8,6 @@ __all__ = ["FhPlexForecaster"]
 
 import pandas as pd
 
-from sktime.datatypes._utilities import get_slice
 from sktime.utils.validation.forecasting import check_fh
 
 PANDAS_TS_MTYPES = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
@@ -45,8 +44,8 @@ class FhPlexForecaster(BaseForecaster):
         * if "as-is", fh will be coerced to ``ForecastingHorizon``
           (but not relative/absolute)
 
-        Keys are selected at fit time. With relative lookup and an absolute
-        horizon, each fitted model keeps its target date after an update.
+        Keys are selected at fit time. After an update, relative horizons
+        move with the cutoff and absolute horizons keep their target dates.
 
     fh_contiguous : bool, default=False
         whether fh in inner loops are enforced to be contiguous
@@ -212,13 +211,20 @@ class FhPlexForecaster(BaseForecaster):
                 fh_rel = fh.to_relative(self.cutoff)
                 fh_i = range(1, fh_rel[i] + 1)
 
-            # Relative lookup keys identify the fitted models. Absolute target
-            # dates must stay fixed when an update moves the cutoff.
-            if self.fh_lookup == "relative" and not fh.is_relative:
-                fh_i = check_fh(fh_i).to_absolute(self.cutoff)
-
             params_ix = self._plexfun(ix)
             f_ix = self.forecaster.clone().set_params(**params_ix)
+
+            # Parameter lookup can change the type of a key. Restore the
+            # parent's horizon semantics for the child, including on update.
+            if not fh_contiguous or fh_rel[i] <= 0:
+                if fh.is_relative and not fh_keys.is_relative:
+                    fh_i = fh[i : i + 1]
+                elif not fh.is_relative and fh_keys.is_relative:
+                    fh_i = check_fh(fh_i).to_absolute(self.cutoff)
+            elif not fh.is_relative and f_ix.get_tag("capability:insample"):
+                # For future-only models, keep intermediate steps relative
+                # so that none enter the training set as the cutoff advances.
+                fh_i = check_fh(fh_i).to_absolute(self.cutoff)
             self.forecasters_[fh_key] = f_ix.fit(y=y, X=X, fh=fh_i)
 
         return self
@@ -234,13 +240,16 @@ class FhPlexForecaster(BaseForecaster):
 
         # The fit-time order matches the required horizon, even after updates.
         for i, forecaster in enumerate(self.forecasters_.values()):
-            fh_method = getattr(forecaster, method)
-            if not fh_contiguous:
-                y_preds += [fh_method(**kwargs)]
-            else:
-                y_pred = fh_method(**kwargs)
-                y_pred_slice = get_slice(y_pred, fh_abs[i])
-                y_preds += [y_pred_slice]
+            y_pred = getattr(forecaster, method)(**kwargs)
+            if fh_contiguous:
+                if fh_keys.is_relative and isinstance(y_pred.index, pd.MultiIndex):
+                    # Panel instances may have different cutoffs.
+                    instances = y_pred.index.droplevel(-1)
+                    keep = ~instances.duplicated(keep="last")
+                else:
+                    keep = y_pred.index.get_level_values(-1) == fh_abs[i]
+                y_pred = y_pred.loc[keep]
+            y_preds.append(y_pred)
 
         y_pred = pd.concat(y_preds, axis=0)
         return y_pred.sort_index()
