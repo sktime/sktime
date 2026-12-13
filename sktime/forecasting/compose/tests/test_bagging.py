@@ -106,6 +106,7 @@ def test_calculate_data_quantiles():
 )
 def test_bagging_forecaster_missing_values_tag():
     """Test capability:missing_values tag reflects forecaster and transformer."""
+    from sktime.forecasting.compose import MultiplexForecaster
     from sktime.forecasting.naive import NaiveForecaster
     from sktime.forecasting.trend import PolynomialTrendForecaster
     from sktime.transformations.base import BaseTransformer
@@ -144,3 +145,20 @@ def test_bagging_forecaster_missing_values_tag():
         forecaster=NaiveForecaster(),
     )
     assert est_both_true.get_tag("capability:missing_values")
+
+    # Nested parameter updates via set_params must refresh dynamic tags
+    est_nested = BaggingForecaster(
+        bootstrap_transformer=_PanelMissingOkTransformer(),
+        forecaster=MultiplexForecaster(
+            [
+                ("poly", PolynomialTrendForecaster()),
+                ("naive", NaiveForecaster()),
+            ],
+            selected_forecaster="poly",
+        ),
+    )
+    assert not est_nested.get_tag("capability:missing_values")
+    est_nested.set_params(forecaster__selected_forecaster="naive")
+    assert est_nested.get_tag("capability:missing_values")
+    est_nested.set_params(forecaster__selected_forecaster="poly")
+    assert not est_nested.get_tag("capability:missing_values")

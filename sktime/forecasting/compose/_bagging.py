@@ -170,6 +170,20 @@ class BaggingForecaster(BaseForecaster):
         self.bootstrap_transformer_ = self._check_transformer(bootstrap_transformer)
         self.forecaster_ = self._check_forecaster(self.forecaster)
 
+    def set_params(self, **params):
+        """Set the parameters of this estimator.
+
+        Valid parameter keys can be listed with ``get_params()``.
+
+        Returns
+        -------
+        self : reference to self (after parameters have been set)
+        """
+        if not params:
+            return self
+        super().set_params(**params)
+        return self.reset()
+
     def _check_transformer(self, transformer):
         """Check if the transformer is a valid transformer for BaggingForecaster.
 
