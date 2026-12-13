@@ -166,3 +166,22 @@ def test_random_imputer_missing_training_values():
     expected = test.copy()
     expected.loc[0, "a"] = 6.0
     pd.testing.assert_frame_equal(result, expected)
+    assert not imputer.get_tag("capability:missing_values:removes")
+
+
+@pytest.mark.skipif(not run_test_for_class(Imputer), reason="run if changed")
+@pytest.mark.parametrize(
+    "train, dtype, expected",
+    [
+        ([1.3, 2.6], "Int32", 1.7869021545015713),
+        ([1.3, 1.3], "Int16", 1.3),
+        ([400, 600], "UInt8", 502),
+    ],
+)
+def test_random_imputer_nullable_integer(train, dtype, expected):
+    """Allow fitted values outside the range of a nullable integer test column."""
+    imputer = Imputer(method="random", random_state=42).fit(pd.Series(train))
+    test = pd.Series([1, pd.NA, 3], dtype=dtype)
+    result = imputer.transform(test)
+    np.testing.assert_allclose(result, [1, expected, 3])
+    assert test.isna().iloc[1]

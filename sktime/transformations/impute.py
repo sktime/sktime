@@ -139,6 +139,10 @@ class Imputer(BaseTransformer):
         if method in ["drift", "forecaster"]:
             self.set_tags(**{"remember_data": True})
 
+        if method == "random":
+            # A column with no observations in fit has no distribution to sample.
+            self.set_tags(**{"capability:missing_values:removes": False})
+
         # these methods can be applied to multi-index frames without vectorization or
         # by using an efficient pandas native method
         if method in [
@@ -247,22 +251,7 @@ class Imputer(BaseTransformer):
         index = X.index
 
         if self.method == "random":
-            for col in X.columns:
-                isna = X[col].isna()
-                n_missing = isna.sum()
-                if not n_missing or col not in self._random_bounds:
-                    continue
-                low, high, discrete = self._random_bounds[col]
-                if low == high:
-                    X.loc[isna, col] = low
-                else:
-                    rng = check_random_state(self.random_state)
-                    sample = rng.randint if discrete else rng.uniform
-                    draws = sample(low, high, size=n_missing)
-                    if pd.api.types.is_float_dtype(X[col]):
-                        draws = pd.array(draws, dtype=X[col].dtype)
-                    X.loc[isna, col] = draws
-            return X
+            return self._impute_random(X)
         elif self.method == "constant":
             return X.fillna(value=self.value)
         elif isinstance(index, pd.MultiIndex):
@@ -339,6 +328,33 @@ class Imputer(BaseTransformer):
             )
         else:
             pass
+
+    def _impute_random(self, X):
+        """Draw missing values from each column's fitted range."""
+        for col in X.columns:
+            isna = X[col].isna()
+            n_missing = isna.sum()
+            if not n_missing or col not in self._random_bounds:
+                continue
+            low, high, discrete = self._random_bounds[col]
+
+            # Nullable integers may be too narrow for the training distribution.
+            dtype = X[col].dtype
+            if pd.api.types.is_integer_dtype(dtype):
+                limits = np.iinfo(getattr(dtype, "numpy_dtype", dtype))
+                if not discrete or low < limits.min or high > limits.max:
+                    X[col] = X[col].astype(float)
+
+            if low == high:
+                X.loc[isna, col] = low
+            else:
+                rng = check_random_state(self.random_state)
+                sample = rng.randint if discrete else rng.uniform
+                draws = sample(low, high, size=n_missing)
+                if pd.api.types.is_float_dtype(X[col]):
+                    draws = pd.array(draws, dtype=X[col].dtype)
+                X.loc[isna, col] = draws
+        return X
 
     def _impute_with_forecaster(self, X, y):
         """Use a given forecaster for imputation by in-sample predictions.
