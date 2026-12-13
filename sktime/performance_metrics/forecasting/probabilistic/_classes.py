@@ -640,14 +640,22 @@ class EmpiricalCoverage(_BaseProbaForecastingErrorMetric):
         Can be specified if no explicit coverages are present in the direct use of
         the metric, for instance in benchmarking via ``evaluate``, or tuning
         via ``ForecastingGridSearchCV``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.performance_metrics.forecasting.probabilistic import EmpiricalCoverage
+    >>> y_true = pd.Series([1, 2, 3])
+    >>> cols = pd.MultiIndex.from_product([[0], [0.9], ["lower", "upper"]])
+    >>> y_pred = pd.DataFrame([[0.5, 1.5], [1.5, 2.5], [2.5, 3.5]], columns=cols)
+    >>> metric = EmpiricalCoverage()
+    >>> float(metric(y_true, y_pred))
+    1.0
     """
 
     _tags = {
         "scitype:y_pred": "pred_interval",
         "lower_is_better": False,
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
@@ -748,14 +756,22 @@ class IntervalWidth(_BaseProbaForecastingErrorMetric):
         Can be specified if no explicit coverages are present in the direct use of
         the metric, for instance in benchmarking via ``evaluate``, or tuning
         via ``ForecastingGridSearchCV``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.performance_metrics.forecasting.probabilistic import ConstraintViolation
+    >>> y_true = pd.Series([1, 2, 3])
+    >>> cols = pd.MultiIndex.from_product([[0], [0.9], ["lower", "upper"]])
+    >>> y_pred = pd.DataFrame([[0.5, 1.5], [1.5, 2.5], [2.5, 3.5]], columns=cols)
+    >>> metric = ConstraintViolation()
+    >>> float(metric(y_true, y_pred))
+    0.0
     """
 
     _tags = {
         "scitype:y_pred": "pred_interval",
         "lower_is_better": True,
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
@@ -861,14 +877,22 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
         Can be specified if no explicit coverages are present in the direct use of
         the metric, for instance in benchmarking via ``evaluate``, or tuning
         via ``ForecastingGridSearchCV``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.performance_metrics.forecasting.probabilistic import ConstraintViolation
+    >>> y_true = pd.Series([1, 2, 3])
+    >>> cols = pd.MultiIndex.from_product([[0], [0.9], ["lower", "upper"]])
+    >>> y_pred = pd.DataFrame([[0.5, 1.5], [1.5, 2.5], [2.5, 3.5]], columns=cols)
+    >>> metric = ConstraintViolation()
+    >>> float(metric(y_true, y_pred))
+    0.0
     """
 
     _tags = {
         "scitype:y_pred": "pred_interval",
         "lower_is_better": True,
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
