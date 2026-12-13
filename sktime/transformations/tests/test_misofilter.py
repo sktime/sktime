@@ -149,3 +149,17 @@ def test_empty_axes():
     )
     with pytest.raises(ValueError, match="at least one input"):
         filt.transform(pd.DataFrame(index=range(3)))
+
+
+@pytest.mark.parametrize("ar, ma", [([1e308], [1e-100]), ([1e308, -1e-100], [0.0])])
+def test_normalization_underflow(ar, ma):
+    """A nonzero lag must never become an exact zero during normalization."""
+    with pytest.raises(ValueError, match="underflow"):
+        MISOFilter(ar=ar, ma=ma)
+
+
+def test_representable_small_weights():
+    """Genuine zeros and small representable weights remain usable."""
+    filt = MISOFilter(ar=[1e200, 0], ma=[[1e-110, 0]])
+    actual = filt.fit_transform(np.array([[1e200, 1e200]]))
+    np.testing.assert_allclose(actual, [[1e-110]], atol=0, rtol=1e-12)

@@ -19,11 +19,13 @@ def _coefficients(values, name):
         raise ValueError(f"{name} must be a rectangular array.") from exc
     if array.dtype.kind not in "iuf":
         raise ValueError(f"{name} must contain real numeric coefficients.")
-    with np.errstate(over="ignore"):
-        array = array.astype(float, copy=False)
-    if not np.isfinite(array).all():
+    with np.errstate(over="ignore", under="ignore"):
+        result = array.astype(float, copy=False)
+    if not np.isfinite(result).all():
         raise ValueError(f"{name} must contain only finite coefficients.")
-    return array
+    if np.any((array != 0) & (result == 0)):
+        raise ValueError(f"Converting {name} to float caused underflow.")
+    return result
 
 
 class MISOFilter(BaseTransformer):
@@ -62,6 +64,10 @@ class MISOFilter(BaseTransformer):
     values. Lags count rows. Each transform starts from ``initial``
     independently for each instance. The output has the input time index
     and a single column named ``miso`` for DataFrame inputs.
+
+    Coefficients are normalized by ``ar[0]``. The filter raises a
+    ``ValueError`` if normalization overflows or rounds a nonzero
+    coefficient to zero.
 
     References
     ----------
@@ -110,11 +116,13 @@ class MISOFilter(BaseTransformer):
         if ma.ndim not in (1, 2) or ma.size == 0:
             raise ValueError("ma must be a nonempty vector or matrix.")
 
-        with np.errstate(over="ignore"):
+        with np.errstate(over="ignore", under="ignore"):
             self._ar = ar / ar[0]
             self._ma = ma / ar[0]
         if not np.isfinite(self._ar).all() or not np.isfinite(self._ma).all():
             raise ValueError("Normalizing by ar[0] must give finite coefficients.")
+        if np.any((ar != 0) & (self._ar == 0)) or np.any((ma != 0) & (self._ma == 0)):
+            raise ValueError("Normalizing by ar[0] caused coefficient underflow.")
 
         if self.initial is None:
             self._initial = None
