@@ -203,13 +203,14 @@ class VAR(_StatsModelsAdapter):
         self._exog_columns = X.columns if X is not None else None
         return self
 
-    def _get_exog_future(self, X, steps):
+    def _get_exog_future(self, X, fh):
         """Select all recursive forecast steps in the fitted predictor order."""
         if self._exog_columns is None:
             return None
         if X is None:
             raise ValueError("VAR was fitted with X and requires future X to forecast.")
 
+        steps = fh[-1]
         columns = self._exog_columns
         if isinstance(X, np.ndarray):
             n_columns = X.shape[1] if X.ndim == 2 else 1
@@ -219,7 +220,8 @@ class VAR(_StatsModelsAdapter):
                 )
             return X[:steps]
 
-        index = ForecastingHorizon(steps).to_absolute_index(self.cutoff)
+        # Expand the relative horizon while retaining its frequency.
+        index = ForecastingHorizon(steps, freq=fh.freq).to_absolute_index(self.cutoff)
         missing_rows = index.difference(X.index)
         missing_cols = columns.difference(X.columns)
         if len(missing_rows):
@@ -258,7 +260,7 @@ class VAR(_StatsModelsAdapter):
             y_pred_outsample = self._fitted_forecaster.forecast(
                 y=self._last_n_lags_of_y,
                 steps=fh_int[-1],
-                exog_future=self._get_exog_future(X, fh_int[-1]),
+                exog_future=self._get_exog_future(X, fh_int),
             )
         # in-sample prediction by means of residuals
         if fh_int.min() <= 0:
@@ -327,7 +329,7 @@ class VAR(_StatsModelsAdapter):
         model = self._fitted_forecaster
         fh_int = fh.to_relative(self.cutoff)
         steps = fh_int[-1]
-        exog_future = self._get_exog_future(X, steps)
+        exog_future = self._get_exog_future(X, fh_int)
 
         y_cols_no_space = [str(col).replace(" ", "") for col in self._get_columns()]
 

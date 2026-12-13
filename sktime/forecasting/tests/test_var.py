@@ -138,3 +138,20 @@ def test_var_exogenous_arrays(univariate):
         forecaster.predict([2, 4], X=X.iloc[60:62].to_numpy())
     with pytest.raises(ValueError, match="columns"):
         forecaster.predict([2, 4], X=np.ones((4, 3)))
+
+
+@pytest.mark.skipif(not run_test_for_class(VAR), reason="run if changed")
+def test_var_exogenous_horizon_frequency():
+    """Use an explicit forecast frequency when the training index has a gap."""
+    from statsmodels.tools.sm_exceptions import ValueWarning
+
+    y, X = _make_var_data()
+    X.index = pd.date_range("2020-01-01", periods=len(X) + 1, freq="D").delete(16)
+    y.index = X.index[: len(y)]
+    with pytest.warns(ValueWarning, match="A date index has been provided"):
+        forecaster = VAR(maxlags=2).fit(y, X=X.loc[y.index])
+    fh = ForecastingHorizon([1, 3], freq="D")
+    future = X.iloc[60:63]
+    expected = future.index[[0, 2]]
+    assert forecaster.predict(fh, X=future).index.equals(expected)
+    assert forecaster.predict_interval(fh, X=future).index.equals(expected)
