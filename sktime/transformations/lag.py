@@ -52,6 +52,7 @@ class Lag(BaseTransformer):
             time delta offset to shift/lag
             requires time index of transformed data to be time-like (not int)
         str - time rule from pandas.tseries module, e.g., "EOM"
+        If a list is provided, it must contain at least one lag.
     freq : frequency descriptor of list of frequency descriptors, optional, default=None
         if passed, must be scalar, or list of equal length to ``lags`` parameter
         elements in ``freq`` correspond to elements in lags
@@ -172,6 +173,9 @@ class Lag(BaseTransformer):
             self._lags = [lags]
         else:
             self._lags = lags
+
+        if not self._lags:
+            raise ValueError("`lags` must contain at least one lag.")
 
         if not isinstance(freq, list):
             # if freq is a single value, expand it to length of lags
