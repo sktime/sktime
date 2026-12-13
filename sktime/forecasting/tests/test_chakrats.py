@@ -6,7 +6,7 @@ import pytest
 
 from sktime.datasets import load_airline
 from sktime.forecasting.chakrats import ChakraTSForecaster
-from sktime.tests.test_switch import run_test_for_class
+from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
 
 # Golden values: forecasts of the original ``yhatmodels`` package (not through
 # sktime), ChakraTS-OS-10M at a pinned revision, on CPU. Generated in a separate
@@ -188,6 +188,65 @@ def test_chakrats_point_quantiles_and_distribution_agree():
 
 
 @pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.chakrats"),
+    reason="run test only incrementally (if requested)",
+)
+@pytest.mark.parametrize("with_X", [False, True])
+def test_chakrats_compact_context(with_X):
+    """Keep the recent window and per-target information used after inference."""
+    from sktime.forecasting.chakrats import _compact_context
+
+    y = pd.DataFrame({"a": np.arange(100.0), "b": np.arange(100.0)})
+    y.loc[:3, "a"] = [np.nan, -2, 1.5, 0]
+    y.loc[:3, "b"] = [2.5, np.nan, 3, -1]
+    X = y.add(10) if with_X else None
+
+    kept, covariates = _compact_context(y, X, 8)
+    assert len(kept) <= 8 + 2 * y.shape[1]
+    pd.testing.assert_frame_equal(kept.tail(8), y.tail(8))
+    pd.testing.assert_series_equal(kept.min(), y.min())
+    assert (kept.fillna(0) % 1 != 0).any().all()
+    if with_X:
+        pd.testing.assert_frame_equal(covariates, X.loc[kept.index])
+    else:
+        assert covariates is None
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.chakrats"),
+    reason="run test only incrementally (if requested)",
+)
+def test_chakrats_keep_observed_covariate_before_missing_window():
+    """Preserve the distinction between padding and observed history."""
+    from sktime.forecasting.chakrats import _compact_context
+
+    y = pd.DataFrame({"y": [np.nan] * 30 + [1.0]})
+    X = y.copy()
+    X.loc[4, "y"] = 2
+    kept, covariates = _compact_context(y, X, 8)
+    assert len(kept) <= 10
+    assert 4 in kept.index
+    pd.testing.assert_frame_equal(covariates, X.loc[kept.index])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.chakrats"),
+    reason="run test only incrementally (if requested)",
+)
+def test_chakrats_keep_categorical_and_unaligned_history():
+    """Older labels affect target encoding and X can include future rows."""
+    from sktime.forecasting.chakrats import _compact_context
+
+    y = pd.DataFrame({"y": np.arange(50.0)})
+    categories = pd.DataFrame({"day": ["a", "b"] * 25})
+    future = pd.DataFrame({"x": np.arange(55.0)})
+    for X in (categories, future):
+        kept, covariates = _compact_context(y, X, 8)
+        pd.testing.assert_frame_equal(kept, y)
+        pd.testing.assert_frame_equal(covariates, X)
+
+
+@pytest.mark.skipif(
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
@@ -203,6 +262,39 @@ def test_chakrats_update_extends_the_context_without_reloading():
     pd.testing.assert_series_equal(
         forecaster.predict(fh=[1, 2, 3]), refit.predict(fh=[1, 2, 3])
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_windowed_updates_match_full_history():
+    """Compare repeated updates to the same random model given every observation."""
+    y = _airline_train().astype(float)
+    y.iloc[0] = -0.5
+    X = pd.DataFrame(
+        {"x": np.arange(144, dtype=np.float32)}, index=load_airline().index
+    )
+    forecaster = ChakraTSForecaster(
+        model_path=None, max_context=32, license_accepted=True
+    )
+    forecaster.fit(y.iloc[:60], X=X.iloc[:60])
+    assert len(forecaster._cur_y) <= 34
+    for start in range(60, 132, 12):
+        batch = slice(start, start + 12)
+        forecaster.update(y.iloc[batch], X=X.iloc[batch])
+        assert len(forecaster._cur_y) <= 34
+        pd.testing.assert_frame_equal(forecaster._cur_X, X.loc[forecaster._cur_y.index])
+
+    expected = forecaster.model_.forecast(
+        [y.to_numpy(dtype=np.float32)[None, :]],
+        len(_FH),
+        quantiles=[0.5],
+        max_context=32,
+        known=[{"x": X["x"].to_numpy()}],
+    )[0]
+    pred = forecaster.predict(fh=_FH, X=X.iloc[132:])
+    np.testing.assert_allclose(pred.to_numpy(), np.asarray(expected).ravel())
 
 
 @pytest.mark.skipif(

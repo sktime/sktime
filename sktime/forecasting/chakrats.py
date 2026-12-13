@@ -63,6 +63,10 @@ class ChakraTSForecaster(BaseForecaster):
         Read at most this many of the last steps of the history. ``None`` uses the
         model's window (32,768 steps for ChakraTS-OS-10M). A smaller window, such
         as 8192, makes ``"pro"`` several times faster on CPU for long histories.
+        For successive updates with no covariates or aligned numeric covariates,
+        the forecaster keeps this window (at least one patch) and up to two
+        older observations per target for clipping and rounding. Categorical
+        covariates need the full history for encoding.
     device : str, default="cpu"
         Device for inference, e.g., ``"cpu"``, ``"cuda"`` or ``"mps"``.
     license_accepted : bool, default=False
@@ -188,8 +192,13 @@ class ChakraTSForecaster(BaseForecaster):
                 "license_accepted=True to confirm that you accept it."
             )
         self.model_ = self._load_model()
-        self._cur_y = y
-        self._cur_X = X
+        info = self.model_.info
+        window = info["max_context"]
+        if self.max_context is not None:
+            window = min(window, self.max_context)
+        # Even a short forecast reads at least one patch at each scale.
+        self._context_length = max(window, max(info["patch_sizes"]))
+        self._cur_y, self._cur_X = _compact_context(y, X, self._context_length)
         return self
 
     def _update(self, y, X=None, update_params=True):
@@ -216,9 +225,10 @@ class ChakraTSForecaster(BaseForecaster):
                 "update needs X exactly when fit had X, so the covariates stay "
                 "aligned with the targets"
             )
-        self._cur_y = update_data(self._cur_y, y)
+        y = update_data(self._cur_y, y)
         if X is not None:
-            self._cur_X = update_data(self._cur_X, X)
+            X = update_data(self._cur_X, X)
+        self._cur_y, self._cur_X = _compact_context(y, X, self._context_length)
         return self
 
     def _run_forecast(self, fh, X):
@@ -382,6 +392,35 @@ class ChakraTSForecaster(BaseForecaster):
                 "license_accepted": True,
             },
         ]
+
+
+def _compact_context(y, X, window):
+    """Retain the model window and rows needed by ChakraTS post-processing."""
+    if len(y) <= window + 2 * y.shape[1]:
+        return y, X
+    if X is not None:
+        # Categories are encoded over all observations. X may also contain
+        # future values that have no corresponding row in y yet.
+        if not X.index.equals(y.index) or not all(
+            is_numeric_dtype(dt) and not is_bool_dtype(dt) for dt in X.dtypes
+        ):
+            return y, X
+
+    # yhatmodels checks the minimum and integrality of the entire float32
+    # history before clipping and rounding forecasts. Keep a minimum and
+    # one fractional observation (if present) per target outside the window.
+    old = y.iloc[:-window].to_numpy(dtype=np.float32)
+    old = np.where(np.isnan(old), np.inf, old)
+    minima = old.argmin(axis=0)
+    if X is not None and not np.isfinite(old).any():
+        # When all older targets are missing, an observed covariate can
+        # still distinguish a long history from leading padding.
+        past = X.iloc[:-window].to_numpy(dtype=np.float32)
+        minima[:] = np.isfinite(past).any(axis=1).argmax()
+    fractional = old != np.round(old)
+    examples = fractional.argmax(axis=0)[fractional.any(axis=0)]
+    keep = np.r_[np.union1d(minima, examples), np.arange(len(old), len(y))]
+    return y.iloc[keep], X.iloc[keep] if X is not None else None
 
 
 @_multiton
