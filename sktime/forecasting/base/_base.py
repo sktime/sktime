@@ -82,6 +82,25 @@ def _coerce_to_list(obj):
         return obj
 
 
+def _preserve_update_freq(y, cutoff):
+    """Keep the fitted calendar only when the explicit dates continue it."""
+    if (
+        isinstance(cutoff, pd.DatetimeIndex)
+        and cutoff.freq is not None
+        and isinstance(y, (pd.Series, pd.DataFrame))
+        and isinstance(y.index, pd.DatetimeIndex)
+        and y.index.freq is None
+        and y.index.tz == cutoff.tz
+    ):
+        # A short batch alone has too few dates for pandas to infer a frequency.
+        try:
+            dates = pd.DatetimeIndex(cutoff.append(y.index), freq=cutoff.freq)
+        except ValueError:
+            return y
+        return y.set_axis(dates[1:].rename(y.index.name))
+    return y
+
+
 def _index_update_array(values, cutoff, columns, ndim=2):
     """Label indexless Series rows as the next observations after cutoff."""
     if isinstance(cutoff, (pd.DatetimeIndex, pd.PeriodIndex)):
@@ -1930,6 +1949,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             if y_scitype == "Series" and isinstance(y, np.ndarray):
                 y = _index_update_array(y, self.cutoff, *self._y_fit_schema)
                 y_metadata["feature_names"] = self._y_fit_schema[0]
+            else:
+                y = _preserve_update_freq(y, self.cutoff)
             if X_scitype == "Series" and isinstance(X, np.ndarray):
                 X = _index_update_array(X, self.cutoff, *self._X_fit_schema)
 

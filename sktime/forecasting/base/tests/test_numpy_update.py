@@ -180,3 +180,23 @@ def test_numpy_update_after_default_refit():
     f.update(y.iloc[[5]].to_numpy(), X=X.iloc[[5]].to_numpy())
     pd.testing.assert_frame_equal(f._y, y)
     pd.testing.assert_frame_equal(f._X, X)
+
+
+@pytest.mark.parametrize("steps", [[3], [3, 4], [4], [3, 5]])
+@pytest.mark.parametrize("remember_data", [False, True])
+def test_numpy_update_after_unlabelled_frequency(steps, remember_data):
+    """A short dated batch can continue the calendar or introduce a gap."""
+    index = pd.date_range("2024-01-01", periods=8, freq="D", name="date")
+    y = pd.Series(np.arange(8.0), index=index)
+    f = NaiveForecaster().set_config(remember_data=remember_data).fit(y.iloc[:3])
+    batch = y.iloc[steps].set_axis(pd.DatetimeIndex(index[steps], freq=None))
+    f.update(batch)
+    assert batch.index.freq is None
+    assert f.cutoff[0] == batch.index[-1]
+    if steps == list(range(3, 3 + len(steps))):
+        f.update(np.array([8.0]))
+        assert f.cutoff[0] == index[steps[-1] + 1]
+        assert f.cutoff.freq == index.freq
+    else:
+        with pytest.raises(ValueError, match="explicit pandas index"):
+            f.update(np.array([8.0]))
