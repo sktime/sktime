@@ -102,13 +102,23 @@ def test_change_of_period():
     assert 200 - m < curve.iloc[40:-40].idxmin() <= 200
 
 
-@pytest.mark.parametrize("offset", [2**60, 2**63, 1e12])
-def test_high_offset(offset):
+@pytest.mark.parametrize(
+    "offset, dtype",
+    [
+        (2**60, "int64"),
+        (2**60, "Int64"),
+        (2**63, "uint64"),
+        (2**63, "UInt64"),
+        (1e12, "float64"),
+        (1e6, "Float32"),
+    ],
+)
+def test_high_offset(offset, dtype):
     """Large sensor baselines preserve the local shape of each window."""
     values = [3, 2, 7, 4, 9, 2, 8, 3, 1, 4, 8]
     wcac = WeightedChainedArcCurve(4)
-    expected = wcac.fit_transform(np.array(values))
-    actual = wcac.fit_transform(np.array([offset + v for v in values]))
+    expected = wcac.fit_transform(pd.Series(values))
+    actual = wcac.fit_transform(pd.Series([offset + v for v in values], dtype=dtype))
     np.testing.assert_allclose(actual, expected, atol=1e-12)
 
 
@@ -119,12 +129,13 @@ def test_non_finite_data(value):
         WeightedChainedArcCurve().fit_transform(np.array([0, 1, 2, value, 3]))
 
 
-@pytest.mark.parametrize("scale", [1e-250, 1e250])
+@pytest.mark.parametrize("scale", [1e-250, 1e250, np.finfo(np.longdouble).max / 16])
 def test_rescaling(scale):
     """Z-normalization remains stable when squaring would underflow or overflow."""
     x = np.array([3.0, -2, 7, 4, 9, 2, 8, -3, 1, 4, 8])
     wcac = WeightedChainedArcCurve(4)
-    np.testing.assert_allclose(wcac.fit_transform(x * scale), wcac.fit_transform(x))
+    scaled = x.astype(np.longdouble) * scale
+    np.testing.assert_allclose(wcac.fit_transform(scaled), wcac.fit_transform(x))
 
 
 @pytest.mark.parametrize("m", [True, 2, 3.5, 10])

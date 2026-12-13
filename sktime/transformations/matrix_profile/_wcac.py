@@ -109,7 +109,9 @@ class WeightedChainedArcCurve(BaseTransformer):
                 raise ValueError(
                     "WeightedChainedArcCurve requires finite observations."
                 )
-            profile, neighbors = _nearest_neighbors(series.to_numpy(), m)
+            # Older pandas versions return object arrays for nullable dtypes.
+            dtype = getattr(series.dtype, "numpy_dtype", None)
+            profile, neighbors = _nearest_neighbors(series.to_numpy(dtype=dtype), m)
             curves[:, col] = _chain_arcs(profile, neighbors, m, threshold)
         return pd.DataFrame(curves, index=X.index[: len(curves)], columns=X.columns)
 
@@ -128,7 +130,8 @@ def _nearest_neighbors(values, m):
         windows = windows.astype(np.uint64) - windows.min(axis=1, keepdims=True).astype(
             np.uint64
         )
-    windows = windows.astype(float)
+    # Keep the input's exponent range until the values have been normalized.
+    windows = windows.astype(np.result_type(windows.dtype, np.float64))
 
     # Scale by powers of two to avoid overflow, then remove the local offset
     # before centering. Normalize constant windows to the zero vector.
@@ -138,6 +141,10 @@ def _nearest_neighbors(values, m):
     windows -= windows.mean(axis=1, keepdims=True)
     scale = np.sqrt(np.mean(windows**2, axis=1, keepdims=True))
     np.divide(windows, scale, out=windows, where=scale > 0)
+    # cdist needs native doubles here. On Windows longdouble compares equal
+    # to float64, so astype(copy=False) can retain the longdouble type.
+    if windows.dtype.type is not np.float64:
+        windows = windows.astype(np.float64)
     constant = scale.ravel() == 0
 
     n = len(windows)
