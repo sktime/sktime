@@ -11,9 +11,7 @@ def test_rescaled_range_uses_all_overlapping_windows():
     """Use the cumulative range within each of three overlapping windows."""
     y = pd.Series([4, 4, 4, 0, 0, 0])
     expected = (1.5 + np.sqrt(3) + 1.5) / 3
-    assert HurstExponentTransformer()._calculate_rs(y, lag=4) == pytest.approx(
-        expected
-    )
+    assert HurstExponentTransformer()._calculate_rs(y, lag=4) == pytest.approx(expected)
 
 
 def test_rescaled_range_hurst_estimate():
@@ -27,3 +25,20 @@ def test_rescaled_range_hurst_estimate():
     result = HurstExponentTransformer(method="rs", lags=lags).fit_transform(y)
 
     assert result["hurst_exponent"].iloc[0] == pytest.approx(expected)
+
+
+def test_rescaled_range_across_window_batches():
+    """Include windows in the final partial batch in the average."""
+    lag = 100
+    y = np.repeat([0.0, 1.0, 0.0, 1.0], [900, 800, 1000, 300])
+    expected = []
+    for start in range(len(y) - lag + 1):
+        window = y[start : start + lag]
+        std = window.std(ddof=1)
+        if std > 0:
+            path = np.cumsum(window - window.mean())
+            expected.append((path.max(initial=0) - path.min(initial=0)) / std)
+
+    result = HurstExponentTransformer()._calculate_rs(pd.Series(y), lag)
+
+    assert result == pytest.approx(np.mean(expected))

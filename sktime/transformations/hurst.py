@@ -180,15 +180,25 @@ class HurstExponentTransformer(BaseTransformer):
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
         """Average rescaled range over overlapping windows of the given length."""
+        if lag > len(ts):
+            return np.nan
 
-        def cumulative_range(window):
-            cumulative = np.cumsum(window - window.mean())
-            # Include the zero at the start of the cumulative path.
-            return cumulative.max(initial=0) - cumulative.min(initial=0)
+        values = ts.to_numpy(dtype=float, na_value=np.nan)
+        windows = np.lib.stride_tricks.sliding_window_view(values, lag)
+        ranges = np.empty(len(windows))
+        # Bound the size of the temporary centered windows for large series.
+        batch_size = max(1, 2**18 // lag)
+        for start in range(0, len(windows), batch_size):
+            stop = start + batch_size
+            batch = windows[start:stop]
+            cumulative = batch - batch.mean(axis=1, keepdims=True)
+            np.cumsum(cumulative, axis=1, out=cumulative)
+            # Include the zero at the start of each cumulative path.
+            ranges[start:stop] = cumulative.max(axis=1, initial=0) - cumulative.min(
+                axis=1, initial=0
+            )
 
-        windows = ts.rolling(window=lag)
-        ranges = windows.apply(cumulative_range, raw=True)
-        std = windows.std()
+        std = ts.rolling(window=lag).std().iloc[lag - 1 :]
         return (ranges / std.where(std > 0)).mean()
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
