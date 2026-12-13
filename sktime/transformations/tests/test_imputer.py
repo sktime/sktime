@@ -171,17 +171,28 @@ def test_random_imputer_missing_training_values():
 
 @pytest.mark.skipif(not run_test_for_class(Imputer), reason="run if changed")
 @pytest.mark.parametrize(
-    "train, dtype, expected",
+    "train, dtype, first, expected",
     [
-        ([1.3, 2.6], "Int32", 1.7869021545015713),
-        ([1.3, 1.3], "Int16", 1.3),
-        ([400, 600], "UInt8", 502),
+        ([1.3, 2.6], "Int32", 1, 1.7869021545015713),
+        ([1.3, 1.3], "Int16", 1, 1.3),
+        ([400, 600], "UInt8", 1, 502),
+        ([1.3, 2.6], "UInt64", 2**60 + 1, 1.7869021545015713),
+        ([1.3, 1e40], "float32", 1, 3.745401188473625e39),
+        (
+            [3, 4 * 10**10],
+            "float64",
+            1,
+            np.random.RandomState(42).randint(3, 4 * 10**10, dtype=np.int64),
+        ),
     ],
 )
-def test_random_imputer_nullable_integer(train, dtype, expected):
-    """Allow fitted values outside the range of a nullable integer test column."""
+def test_random_imputer_dtype_promotion(train, dtype, first, expected):
+    """Accommodate the fitted range and preserve the observed values exactly."""
     imputer = Imputer(method="random", random_state=42).fit(pd.Series(train))
-    test = pd.Series([1, pd.NA, 3], dtype=dtype)
+    test = pd.Series([first, np.nan, 3], dtype=dtype)
     result = imputer.transform(test)
-    np.testing.assert_allclose(result, [1, expected, 3])
+    assert int(result.iloc[0]) == first
+    assert np.isfinite(result.iloc[1])
+    assert float(result.iloc[1]) == pytest.approx(expected)
+    assert result.iloc[2] == 3
     assert test.isna().iloc[1]

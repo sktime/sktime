@@ -338,19 +338,29 @@ class Imputer(BaseTransformer):
                 continue
             low, high, discrete = self._random_bounds[col]
 
-            # Nullable integers may be too narrow for the training distribution.
             dtype = X[col].dtype
+            numpy_dtype = getattr(dtype, "numpy_dtype", dtype)
             if pd.api.types.is_integer_dtype(dtype):
-                limits = np.iinfo(getattr(dtype, "numpy_dtype", dtype))
+                limits = np.iinfo(numpy_dtype)
                 if not discrete or low < limits.min or high > limits.max:
+                    # float64 cannot preserve every integer above 2**53.
+                    large = (X[col].abs() > 2**53).any()
+                    X[col] = X[col].astype(object if large else float)
+            elif pd.api.types.is_float_dtype(dtype):
+                limits = np.finfo(numpy_dtype)
+                if low < limits.min or high > limits.max:
                     X[col] = X[col].astype(float)
 
             if low == high:
                 X.loc[isna, col] = low
             else:
                 rng = check_random_state(self.random_state)
-                sample = rng.randint if discrete else rng.uniform
-                draws = sample(low, high, size=n_missing)
+                if discrete:
+                    # The default integer width depends on the platform.
+                    int_type = np.uint64 if low >= 0 else np.int64
+                    draws = rng.randint(low, high, size=n_missing, dtype=int_type)
+                else:
+                    draws = rng.uniform(low, high, size=n_missing)
                 if pd.api.types.is_float_dtype(X[col]):
                     draws = pd.array(draws, dtype=X[col].dtype)
                 X.loc[isna, col] = draws
