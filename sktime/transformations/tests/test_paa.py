@@ -85,3 +85,34 @@ def test_fractional_frames_do_not_overflow_integers():
     X = np.full((5, 1), value, dtype=np.int64)
     result = PAA(frames=2).fit_transform(X)
     np.testing.assert_array_equal(result, np.full((2, 1), float(value)))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "values, dtype, frames",
+    [
+        ([2**54, 1, -(2**55), 0, 0], np.int64, 2),
+        ([2**62, 1, -(2**63), 0, 0], np.int64, 2),
+        ([2**64 - 1, 0, 2**63, 1, 0, 5], np.uint64, 4),
+        ([0, 3, 2, 0, 4, 1], np.uint64, 4),
+        ([-9, 3, -8, 0, -2, 7], np.int16, 4),
+    ],
+)
+def test_fractional_frames_preserve_exact_integer_sums(values, dtype, frames):
+    """Use exact overlap sums for both signed and unsigned inputs."""
+    n = len(values)
+    expected = []
+    for start in range(0, n * frames, n):
+        total = 0
+        for i, value in enumerate(values):
+            overlap = max(0, min(start + n, (i + 1) * frames) - max(start, i * frames))
+            total += overlap * value
+        expected.append(total / n)
+
+    X = np.array(values, dtype=dtype)
+    result = PAA(frames=frames).fit_transform(X)
+    np.testing.assert_array_equal(result, np.array(expected, dtype=np.float64))
+    assert result.dtype == np.float64

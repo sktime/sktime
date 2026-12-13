@@ -113,10 +113,18 @@ class PAA(BaseTransformer):
         split_samples = starts[split_frames]
 
         # Sum whole observations locally, then add the split observations to
-        # both adjacent frames. Accumulate integers in floating point to avoid
-        # overflow, and use at least float64 for the intermediate sums.
-        dtype = np.float64 if X.dtype.kind in "biu" else X.dtype
-        whole = X.astype(np.result_type(dtype, np.float64), copy=True)
+        # both adjacent frames.
+        if X.dtype.kind in "biu":
+            dtype = np.float64
+            # Each frame has total weight n, so n times the largest absolute
+            # observation bounds every partial sum. Use Python integers when
+            # that bound does not fit in int64.
+            max_abs = max(abs(int(X.min())), abs(int(X.max())))
+            accumulator = np.int64 if max_abs <= np.iinfo(np.int64).max // n else object
+        else:
+            dtype = X.dtype
+            accumulator = np.result_type(dtype, np.float64)
+        whole = X.astype(accumulator, copy=True)
         split_values = whole[split_samples]
         whole[split_samples] = 0
         totals = np.add.reduceat(whole, starts, axis=0) * frames
