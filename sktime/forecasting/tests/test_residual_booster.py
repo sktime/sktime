@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.pipeline import make_pipeline
 
 from sktime.forecasting.base import ForecastingHorizon
@@ -219,6 +219,57 @@ def test_step_zero_preserves_instance_order():
         index=pd.MultiIndex.from_tuples([("a", 9), ("b", 7)], names=["store", "t"]),
     )
     pd.testing.assert_frame_equal(model.predict().sort_index(), expected)
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+@pytest.mark.parametrize("pooling", ["local", "global"])
+@pytest.mark.parametrize("train_a,train_b,next_b", [(6, 6, 6), (6, 6, 7), (5, 7, 7)])
+def test_staggered_exogenous_base(fixed, pooling, train_a, train_b, next_b):
+    """Compute observed errors with the fitted regressions and their own predictors."""
+    price = pd.Series(np.arange(10.0), name="price")
+    X = pd.concat({"b": price, "a": price + 10}, names=["store", "t"]).to_frame()
+    y = X.rename(columns={"price": "sales"}) * 2
+    stores = X.index.get_level_values("store")
+    y.loc[stores == "a"] *= -1
+    t = X.index.get_level_values("t")
+    train = t < np.where(stores == "b", train_b, train_a)
+    update = t == np.where(stores == "b", next_b, train_a)
+    future = t >= 8
+    base = YfromX(LinearRegression(), pooling=pooling)
+    if fixed:
+        base = FhPlexForecaster(base)
+    fh = ForecastingHorizon(t[future].unique(), is_relative=False)
+    model = ResidualBoostingForecaster(base, NaiveForecaster())
+    model.fit(y.loc[train], X.loc[train], fh=fh)
+    model.update(y.loc[update], X.loc[update], update_params=False)
+
+    # The two local lines have slopes +2 and -2, so both latest errors are zero.
+    expected = y.loc[future].copy()
+    if pooling == "global":
+        regressor = LinearRegression().fit(X.loc[train], y.loc[train])
+        errors = y.loc[update].to_numpy() - regressor.predict(X.loc[update])
+        expected.iloc[:, :] = regressor.predict(X.loc[future]) + errors.repeat(
+            2, axis=0
+        )
+    actual = model.predict(X=X.loc[future])
+    pd.testing.assert_frame_equal(actual.sort_index(), expected.sort_index())
+
+
+@pytest.mark.parametrize("refit", [True, False])
+def test_panel_predictors_keep_model_order(refit):
+    """Incoming and forecast predictors can have a different group order."""
+    price = pd.Series(np.arange(8.0), name="price")
+    X = pd.concat({"b": price, "a": price + 10}, names=["store", "t"]).to_frame()
+    y = X.rename(columns={"price": "sales"}) * 2
+    y.loc[y.index.get_level_values("store") == "a"] *= -1
+    t = X.index.get_level_values("t")
+    model = ResidualBoostingForecaster(YfromX(LinearRegression()), NaiveForecaster())
+    model.fit(y.loc[t < 4], X.loc[t < 4], fh=[1, 2])
+    rows = (t >= 4) & (t < 6)
+    model.update(y.loc[rows], X.loc[rows].sort_index(), update_params=refit)
+    for future in [X.loc[t >= 6], X.loc[t >= 6].sort_index()]:
+        actual = model.predict(X=future)
+        pd.testing.assert_frame_equal(actual.sort_index(), y.loc[t >= 6].sort_index())
 
 
 def test_refit_keeps_daily_panel_frequency():

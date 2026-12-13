@@ -47,6 +47,10 @@ class ResidualBoostingForecaster(BaseForecaster):
     forecaster receives their errors, keeping fitted parameters fixed.
     If the base fixes its horizon at fit, the booster trains a step-zero
     copy for these updates. Components retain their own pooling settings.
+    For panels, a common in-sample horizon can include dates without a
+    target for a particular series. Only for these unused prediction rows,
+    the booster carries forward the series' previous predictors (or uses its
+    first row before the series starts). Only observed targets create errors.
 
     Probabilistic forecasts are obtained by shifting quantiles of the residuals
     forecast by ``residual_forecaster`` by the point forecast of the
@@ -142,6 +146,9 @@ class ResidualBoostingForecaster(BaseForecaster):
 
     def _fit(self, y, X=None, fh=None):
         """Fit the historical base, the future base and the residual model."""
+        if isinstance(y.index, pd.MultiIndex):
+            self._instances = y.index.droplevel(-1).unique()
+            X = self._align_panel(X)
         self._cur_y = y
         self._cur_X = X
 
@@ -149,7 +156,8 @@ class ResidualBoostingForecaster(BaseForecaster):
         time_idx = y.index.get_level_values(-1).unique()
         insample_fh = ForecastingHorizon(time_idx, is_relative=False)
         self.base_insample_ = clone(self.base_forecaster).fit(y, X, insample_fh)
-        insample_preds = self.base_insample_.predict(fh=insample_fh, X=X)
+        X_pred = self._align_panel(X, time_idx)
+        insample_preds = self.base_insample_.predict(fh=insample_fh, X=X_pred)
 
         # The union of panel dates may include unobserved times for an instance.
         residuals = y - insample_preds.reindex(y.index)
@@ -158,8 +166,6 @@ class ResidualBoostingForecaster(BaseForecaster):
             # Rolling the full training horizon forward would require predictors
             # at unobserved dates if an update skips time steps.
             self.base_update_ = clone(self.base_forecaster).fit(y, X, fh=[0])
-            if isinstance(y.index, pd.MultiIndex):
-                self._update_instances = y.index.droplevel(-1).unique()
 
         self.base_future_ = clone(self.base_forecaster).fit(y, X, fh)
         self.residual_forecaster_ = clone(self.residual_forecaster).fit(
@@ -167,11 +173,42 @@ class ResidualBoostingForecaster(BaseForecaster):
         )
         return self
 
+    def _align_panel(self, frame, times=None):
+        """Keep fitted group order and optionally cover the calibration horizon."""
+        if frame is None or not isinstance(frame.index, pd.MultiIndex):
+            return frame
+
+        # Vectorization matches fitted models and panel groups by position.
+        if times is None:
+            groups = frame.index.droplevel(-1)
+            if groups.unique().equals(self._instances):
+                return frame
+            order = self._instances.get_indexer(groups).argsort(kind="stable")
+            return frame.iloc[order]
+
+        # Panel forecasts use a common horizon, even where a series has no
+        # target. Supply context for these discarded predictions only. Never
+        # add rows to the data used for fitting or updating either component.
+        levels = list(range(frame.index.nlevels - 1))
+        parts = []
+        for instance in self._instances:
+            part = frame.xs(instance, level=levels if len(levels) > 1 else 0)
+            index = part.index.union(times)
+            if len(index) > len(part):
+                positions = part.index.get_indexer(index, method="pad").clip(min=0)
+                part = part.iloc[positions].set_axis(index)
+            parts.append(part)
+        return pd.concat(parts, keys=self._instances, names=frame.index.names)
+
     def _predict_step_zero(self, y, history):
         """Predict each new timestamp with the fixed-horizon base at step zero."""
         levels = list(range(y.index.nlevels - 1))
         if levels:
-            last = history.groupby(level=levels).tail(1)
+            # Keep the pooled cutoff at the current step, even if other
+            # instances already have later observations in their histories.
+            first = y.index.get_level_values(-1).min()
+            past = history.loc[history.index.get_level_values(-1) <= first]
+            last = pd.concat([history, past]).groupby(level=levels).tail(1)
             if self._cur_X is not None:
                 # Some instances already have observations beyond the first
                 # timestamp in the incoming batch.
@@ -184,9 +221,7 @@ class ResidualBoostingForecaster(BaseForecaster):
                 # Vectorized models need all fitted instances at every step.
                 # Keep the last observed row for instances missing this timestamp.
                 last = pd.concat([last, rows]).groupby(level=levels).tail(1)
-                # Vectorization matches each fitted model to its row by position.
-                order = last.index.droplevel(-1).get_indexer(self._update_instances)
-                current = last.iloc[order]
+                current = self._align_panel(last)
             X_seen = self._cur_X
             X_rows = None
             if X_seen is not None:
@@ -196,12 +231,15 @@ class ResidualBoostingForecaster(BaseForecaster):
                 X_seen = X_seen.loc[observed]
                 X_rows = X_seen.loc[current.index]
             self.base_update_.update(y=current, X=X_rows, update_params=False)
-            pred = self.base_update_.predict(X=X_seen)
+            X_pred = self._align_panel(X_seen, pd.Index([time]))
+            pred = self.base_update_.predict(X=X_pred)
             predictions.append(pred.reindex(rows.index))
         return pd.concat(predictions)
 
     def _update(self, y, X=None, update_params=True):
         """Recompute the full residual series on refit, else update with new errors."""
+        y = self._align_panel(y)
+        X = self._align_panel(X)
         if X is not None and self._cur_X is not None:
             X = X.loc[:, self._cur_X.columns]
         history = self._cur_y
@@ -224,7 +262,8 @@ class ResidualBoostingForecaster(BaseForecaster):
             self.base_insample_.update(y=y, X=X, update_params=False)
             times = y.index.get_level_values(-1).unique()
             fh = ForecastingHorizon(times, is_relative=False)
-            preds = self.base_insample_.predict(fh=fh, X=self._cur_X)
+            X_pred = self._align_panel(self._cur_X, times)
+            preds = self.base_insample_.predict(fh=fh, X=X_pred)
 
         residuals = y - preds.reindex(y.index)
         self.base_future_.update(y=y, X=X, update_params=False)
@@ -239,12 +278,14 @@ class ResidualBoostingForecaster(BaseForecaster):
         2. Use residual_forecaster clone to obtain a prediction y_pred_resid
         3. Return y_pred_base + y_pred_resid
         """
+        X = self._align_panel(X)
         y_base = self.base_future_.predict(fh=fh, X=X)
         y_resid = self.residual_forecaster_.predict(fh=fh, X=X)
         return y_base + y_resid
 
     def _predict_interval(self, fh, X=None, coverage=0.9):
         """Combine prediction intervals from base and residual models."""
+        X = self._align_panel(X)
         i_base = self.base_future_.predict(fh=fh, X=X)
         i_res = self.residual_forecaster_.predict_interval(
             fh=fh, X=X, coverage=coverage
@@ -253,12 +294,14 @@ class ResidualBoostingForecaster(BaseForecaster):
 
     def _predict_quantiles(self, fh, X=None, alpha=None):
         """Combine arbitrary quantile forecasts."""
+        X = self._align_panel(X)
         q_base = self.base_future_.predict(fh=fh, X=X)
         q_res = self.residual_forecaster_.predict_quantiles(fh=fh, X=X, alpha=alpha)
         return self._add_det_to_proba(q_res, q_base)
 
     def _predict_var(self, fh, X=None, cov=False):
         """Combine predictive variances (or full covariances)."""
+        X = self._align_panel(X)
         v_res = self.residual_forecaster_.predict_var(fh=fh, X=X, cov=cov)
         return v_res
 
@@ -279,6 +322,7 @@ class ResidualBoostingForecaster(BaseForecaster):
 
         from skpro.distributions import MeanScale
 
+        X = self._align_panel(X)
         y_base = self.base_future_.predict(fh=fh, X=X)
         p_res = self.residual_forecaster_.predict_proba(fh=fh, X=X, marginal=marginal)
 
