@@ -9,6 +9,7 @@ from collections import OrderedDict
 import numpy as np
 import pandas as pd
 
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.base.adapters import _StatsModelsAdapter
 
 
@@ -19,6 +20,13 @@ class VAR(_StatsModelsAdapter):
 
     A VAR model is a generalisation of the univariate autoregressive model
     to multivariate time series, see [1]_.
+
+    Pass numeric exogenous predictors as ``X`` in ``fit`` to include them in
+    each equation. When forecasting, supply the same predictors for every
+    step after the cutoff through the last requested horizon. For example,
+    ``fh=[1, 3]`` requires predictors for steps 1, 2 and 3 because the model
+    forecasts recursively. Prediction intervals condition on these values.
+    For a NumPy array, the first row of the future ``X`` corresponds to step 1.
 
     Parameters
     ----------
@@ -117,7 +125,8 @@ class VAR(_StatsModelsAdapter):
         "capability:multivariate": True,
         "y_inner_mtype": "pd.DataFrame",
         "requires-fh-in-fit": False,
-        "capability:exogenous": False,
+        "capability:exogenous": True,
+        "X_inner_mtype": ["pd.DataFrame", "np.ndarray"],
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
         "capability:random_state": True,
@@ -147,6 +156,12 @@ class VAR(_StatsModelsAdapter):
         self.ic = ic
 
         super().__init__(random_state=random_state)
+
+    def _fit(self, y, X, fh):
+        """Align the predictors before the adapter converts integer indices."""
+        if X is not None:
+            X = pd.DataFrame(X).loc[y.index]
+        return super()._fit(y, X, fh)
 
     def _fit_forecaster(self, y, X=None):
         """Fit forecaster to training data.
@@ -185,7 +200,36 @@ class VAR(_StatsModelsAdapter):
 
         n_lags = self._fitted_forecaster.k_ar
         self._last_n_lags_of_y = y.values[-n_lags:]
+        self._exog_columns = X.columns if X is not None else None
         return self
+
+    def _get_exog_future(self, X, steps):
+        """Select all recursive forecast steps in the fitted predictor order."""
+        if self._exog_columns is None:
+            return None
+        if X is None:
+            raise ValueError("VAR was fitted with X and requires future X to forecast.")
+
+        columns = self._exog_columns
+        if isinstance(X, np.ndarray):
+            n_columns = X.shape[1] if X.ndim == 2 else 1
+            if len(X) < steps or n_columns != len(columns):
+                raise ValueError(
+                    f"Future X needs at least {steps} rows and {len(columns)} columns."
+                )
+            return X[:steps]
+
+        index = ForecastingHorizon(steps).to_absolute_index(self.cutoff)
+        missing_rows = index.difference(X.index)
+        missing_cols = columns.difference(X.columns)
+        if len(missing_rows):
+            raise ValueError(
+                "VAR requires X for every step up to the last forecast. "
+                f"Missing time points: {missing_rows}."
+            )
+        if len(missing_cols):
+            raise ValueError(f"Missing columns in future X: {missing_cols}.")
+        return X.loc[index, columns].to_numpy()
 
     def _predict(self, fh, X):
         """Wrap Statmodel's VAR forecast method.
@@ -196,8 +240,8 @@ class VAR(_StatsModelsAdapter):
             The forecasters horizon with the steps ahead to predict.
             Default is one-step ahead forecast,
             i.e. np.array([1])
-        X : pd.DataFrame, optional (default=None)
-            Exogenous variables are ignored.
+        X : pd.DataFrame or np.ndarray, optional (default=None)
+            Exogenous predictors through the last forecast step.
 
         Returns
         -------
@@ -206,7 +250,6 @@ class VAR(_StatsModelsAdapter):
         """
         y_pred_outsample = None
         y_pred_insample = None
-        exog_future = X.values if X is not None else None
         # fh in stats
         fh_int = fh.to_relative(self.cutoff)
 
@@ -215,7 +258,7 @@ class VAR(_StatsModelsAdapter):
             y_pred_outsample = self._fitted_forecaster.forecast(
                 y=self._last_n_lags_of_y,
                 steps=fh_int[-1],
-                exog_future=exog_future,
+                exog_future=self._get_exog_future(X, fh_int[-1]),
             )
         # in-sample prediction by means of residuals
         if fh_int.min() <= 0:
@@ -236,6 +279,7 @@ class VAR(_StatsModelsAdapter):
             y_pred = y_pred[:, [0]]
 
         ix = fh.get_expected_pred_idx(cutoff=self.cutoff)
+        ix = ix.rename(self._cur_y.index.name)
         cols = self._get_columns()
 
         y_pred = pd.DataFrame(y_pred, index=ix, columns=cols)
@@ -283,6 +327,7 @@ class VAR(_StatsModelsAdapter):
         model = self._fitted_forecaster
         fh_int = fh.to_relative(self.cutoff)
         steps = fh_int[-1]
+        exog_future = self._get_exog_future(X, steps)
 
         y_cols_no_space = [str(col).replace(" ", "") for col in self._get_columns()]
 
@@ -298,7 +343,10 @@ class VAR(_StatsModelsAdapter):
             upper_cols = [f"{col} {alpha} upper" for col in y_cols_no_space]
 
             fcast_interval = model.forecast_interval(
-                self._last_n_lags_of_y, steps=steps, alpha=alpha
+                self._last_n_lags_of_y,
+                steps=steps,
+                alpha=alpha,
+                exog_future=exog_future,
             )
             lower_int, upper_int = fcast_interval[1], fcast_interval[-1]
 
