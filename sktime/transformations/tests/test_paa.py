@@ -178,3 +178,17 @@ def test_fractional_frames_scale_complex_components_independently():
     np.testing.assert_allclose(result.real, [max_value] * 2, rtol=1e-15, atol=0)
     np.testing.assert_array_equal(result.imag, [tiny] * 2)
     assert result.dtype == X.dtype
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("unit, sign", [("s", 1), ("ms", -1)])
+def test_fractional_frames_preserve_timedelta_dtype(unit, sign):
+    """Keep the timedelta unit and round fractional ticks toward zero."""
+    dtype = f"timedelta64[{unit}]"
+    X = (sign * np.arange(5)).astype(dtype)
+    result = PAA(frames=2).fit_transform(X)
+    np.testing.assert_array_equal(result, np.array([0, sign * 3], dtype=dtype))
+    assert result.dtype == X.dtype

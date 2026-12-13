@@ -121,6 +121,8 @@ class PAA(BaseTransformer):
             # that bound does not fit in int64.
             max_abs = max(abs(int(X.min())), abs(int(X.max())))
             accumulator = np.int64 if max_abs <= np.iinfo(np.int64).max // n else object
+        elif X.dtype.kind == "m":
+            dtype = accumulator = X.dtype
         else:
             dtype = X.dtype
             accumulator = np.result_type(dtype, np.float64)
