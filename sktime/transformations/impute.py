@@ -40,9 +40,11 @@ class Imputer(BaseTransformer):
           to use data in transform, wrap this estimator in ``FitInTransform``
         * "backfill" to "bfill" : applies ``pd.Series.bfill`` to all data
         * "pad" or "ffill" : applies ``pd.Series.ffill`` to all data
-        * "random" : random values between pd.Series.min() and .max() of *fit* data
-          if pd.Series dtype is int, sample is uniform discrete
-          if pd.Series dtype is float, sample is uniform continuous
+        * "random" : sample uniformly between the minimum and maximum of each
+          numeric column in ``fit``. Sampling is discrete if all observed values
+          are integer-like, continuous otherwise. Columns without a fitted range
+          are left unchanged. To use data in transform, wrap this estimator
+          in ``FitInTransform``.
         * "forecaster" : use an sktime forecaster, given in param ``forecaster``.
           First, X seed in ``fit`` is filled with ``ffill`` then ``bfill``
           then forecaster is fitted to filled X, and ``predict`` values are queried
@@ -134,7 +136,7 @@ class Imputer(BaseTransformer):
         super().__init__()
 
         # these methods require self._X remembered in _fit and _update
-        if method in ["drift", "forecaster", "random"]:
+        if method in ["drift", "forecaster"]:
             self.set_tags(**{"remember_data": True})
 
         # these methods can be applied to multi-index frames without vectorization or
@@ -203,6 +205,18 @@ class Imputer(BaseTransformer):
                 self._mean = X.mean()
             elif self.method == "median":
                 self._median = X.median()
+            elif self.method == "random":
+                if self.missing_values is not None:
+                    X = X.replace(to_replace=self.missing_values, value=np.nan)
+                self._random_bounds = {}
+                for col in X.columns:
+                    observed = X[col].dropna().infer_objects()
+                    if not observed.empty and pd.api.types.is_numeric_dtype(observed):
+                        self._random_bounds[col] = (
+                            observed.min(),
+                            observed.max(),
+                            (observed % 1 == 0).all(),
+                        )
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
@@ -235,7 +249,19 @@ class Imputer(BaseTransformer):
         if self.method == "random":
             for col in X.columns:
                 isna = X[col].isna()
-                X.loc[isna, col] = self._create_random_distribution(X[col])(isna.sum())
+                n_missing = isna.sum()
+                if not n_missing or col not in self._random_bounds:
+                    continue
+                low, high, discrete = self._random_bounds[col]
+                if low == high:
+                    X.loc[isna, col] = low
+                else:
+                    rng = check_random_state(self.random_state)
+                    sample = rng.randint if discrete else rng.uniform
+                    draws = sample(low, high, size=n_missing)
+                    if pd.api.types.is_float_dtype(X[col]):
+                        draws = pd.array(draws, dtype=X[col].dtype)
+                    X.loc[isna, col] = draws
             return X
         elif self.method == "constant":
             return X.fillna(value=self.value)
@@ -313,31 +339,6 @@ class Imputer(BaseTransformer):
             )
         else:
             pass
-
-    def _create_random_distribution(self, z: pd.Series):
-        """Create uniform distribution function within boundaries of given series.
-
-        The distribution is discrete, if the series contains only int-like values.
-
-        Parameters
-        ----------
-        z : pd.Series
-            A series to create a random distribution from
-
-        Returns
-        -------
-        Callable[[Optional[int]], float]
-            Random (discrete) uniform distribution between min and max of series
-        """
-        rng = check_random_state(self.random_state)
-        if (z.dropna() % 1 == 0).all():
-            return lambda size, low=z.min(), high=z.max(): rng.randint(
-                low=low, high=high, size=size
-            )
-        else:
-            return lambda size, low=z.min(), high=z.max(): rng.uniform(
-                low=low, high=high, size=size
-            )
 
     def _impute_with_forecaster(self, X, y):
         """Use a given forecaster for imputation by in-sample predictions.

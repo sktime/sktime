@@ -3,6 +3,7 @@
 """Unit tests of Imputer functionality."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datatypes import get_examples
@@ -129,3 +130,39 @@ def test_imputer_forecaster_y():
 
     transformer.fit(X=X, y=y)
     transformer.transform(X=X, y=y)
+
+
+@pytest.mark.skipif(not run_test_for_class(Imputer), reason="run if changed")
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_random_imputer_uses_fitted_ranges(dtype):
+    """Held-out values must not determine the distribution of the fills."""
+    train = pd.DataFrame({"a": [10, 12, 18], "b": [-3.25, 0.1, 1.25]})
+    imputer = Imputer(method="random", random_state=42).fit(train)
+    train.iloc[-1] = 1000
+    test = pd.DataFrame(
+        {"b": [34.5, np.nan, 82.1], "a": [100.0, np.nan, 140.0]},
+        index=[3, 4, 5],
+        dtype=dtype,
+    )
+    expected = test.copy()
+    expected.loc[4, "a"] = np.random.RandomState(42).randint(10, 18)
+    expected.loc[4, "b"] = dtype(np.random.RandomState(42).uniform(-3.25, 1.25))
+
+    pd.testing.assert_frame_equal(imputer.transform(test), expected)
+    pd.testing.assert_frame_equal(imputer.transform(test.loc[[4]]), expected.loc[[4]])
+    assert test.loc[4].isna().all()
+
+
+@pytest.mark.skipif(not run_test_for_class(Imputer), reason="run if changed")
+def test_random_imputer_missing_training_values():
+    """Exclude missing codes from the training range, including empty columns."""
+    train = pd.DataFrame(
+        {"a": [-99, 4, 8], "b": [np.nan, -99, np.nan], "label": ["x", "y", "z"]}
+    )
+    test = pd.DataFrame({"a": [-99.0, 50.0], "b": [np.nan, 100.0], "label": ["p", "q"]})
+    imputer = Imputer(method="random", random_state=42, missing_values=-99)
+    result = imputer.fit(train).transform(test)
+
+    expected = test.copy()
+    expected.loc[0, "a"] = 6.0
+    pd.testing.assert_frame_equal(result, expected)
