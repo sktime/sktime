@@ -101,7 +101,12 @@ class SlidingGreedySplitter(BaseSplitter):
             _test_size = test_size
 
         if isinstance(y, pd.MultiIndex):
-            groups = pd.Series(index=y, dtype="float64").groupby(y.names[:-1])
+            # group by level position, not name: names may be None, or integers
+            # that pandas would read as level names, so drop names before grouping
+            y_unnamed = y.set_names([None] * y.nlevels)
+            groups = pd.Series(index=y_unnamed, dtype="float64").groupby(
+                level=list(range(y.nlevels - 1))
+            )
             reverse_idx = groups.transform("size") - groups.cumcount() - 1
         else:
             reverse_idx = np.arange(len(y))[::-1]

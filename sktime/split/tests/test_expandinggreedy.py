@@ -134,3 +134,41 @@ def test_expanding_greedy_splitter_forecast_horizon():
     _ = list(cv_float_test.split(ts))  # Call split to should initialize fh
     assert len(cv_float_test.fh) == 2
     assert all(cv_float_test.fh == np.array([1, 2]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingGreedySplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "hierarchy_levels, names",
+    [
+        ((3,), [None, None]),
+        ((3,), ["instance", 0]),
+        ((3,), [1, 0]),
+        ((2, 3), [None, None, None]),
+        ((2, 3), ["h0", 0, "time"]),
+        ((2, 3), [2, 1, 0]),
+    ],
+)
+def test_expanding_greedy_splitter_unnamed_levels(hierarchy_levels, names):
+    """Test that ExpandingGreedySplitter works for unnamed or integer-named levels.
+
+    Unnamed levels are valid in sktime's hierarchical mtypes. Integer level names
+    must not be confused with level positions. Both must give the same splits as
+    string-named levels.
+    """
+    y_named = _make_hierarchical(
+        hierarchy_levels=hierarchy_levels, min_timepoints=10, max_timepoints=10
+    )
+    y_other = y_named.copy()
+    y_other.index.names = names
+
+    cv = ExpandingGreedySplitter(test_size=2, folds=3)
+    splits_named = list(cv.split(y_named))
+    splits_other = list(cv.split(y_other))
+
+    assert len(splits_other) == len(splits_named) == 3
+    for (trn_n, tst_n), (trn_o, tst_o) in zip(splits_named, splits_other):
+        np.testing.assert_array_equal(trn_n, trn_o)
+        np.testing.assert_array_equal(tst_n, tst_o)
