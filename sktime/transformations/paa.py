@@ -97,17 +97,33 @@ class PAA(BaseTransformer):
 
         First performs validity check and handles trivial cases. If self.frames evenly
         divides X, calculation is easy. Else, values in X are weighed into the frames.
-        Last case corrects and adapts https://vigne.sh/posts/piecewise-aggregate-approx/
         """
-        if self.frames > X.shape[0]:
+        n = X.shape[0]
+        frames = self.frames
+        if frames > n:
             raise ValueError(
                 "Series length cannot be shorter than the desired number of frames."
             )
-        elif not X.shape[0] % self.frames:
-            return X.reshape(self.frames, -1).mean(axis=1).T
+        if not n % frames:
+            return X.reshape(frames, -1).mean(axis=1).T
 
-        indices = np.arange(X.shape[0] * self.frames) // self.frames
-        return X[indices.reshape(self.frames, -1)].sum(axis=1) / X.shape[0]
+        # Measure boundaries in units of 1 / frames to get exact overlap weights.
+        starts, offsets = np.divmod(np.arange(frames, dtype=np.int64) * n, frames)
+        split_frames = np.flatnonzero(offsets)
+        split_samples = starts[split_frames]
+
+        # Sum whole observations locally, then add the split observations to
+        # both adjacent frames. Accumulate integers in floating point to avoid
+        # overflow, and use at least float64 for the intermediate sums.
+        dtype = np.float64 if X.dtype.kind in "biu" else X.dtype
+        whole = X.astype(np.result_type(dtype, np.float64), copy=True)
+        split_values = whole[split_samples]
+        whole[split_samples] = 0
+        totals = np.add.reduceat(whole, starts, axis=0) * frames
+        left_weights = offsets[split_frames].reshape((-1,) + (1,) * (X.ndim - 1))
+        totals[split_frames - 1] += split_values * left_weights
+        totals[split_frames] += split_values * (frames - left_weights)
+        return (totals / n).astype(dtype, copy=False)
 
     def _transform_frame_size(self, X):
         if self.frame_size > X.shape[0]:

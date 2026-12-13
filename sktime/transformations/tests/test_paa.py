@@ -52,3 +52,36 @@ def test_output_of_transformer(frames, frame_size, expected):
     res = paa.fit_transform(X)
     want = np.array(expected, dtype=np.float64).T
     np.testing.assert_array_equal(res, want)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("n, frames", [(10, 4), (7, 6)])
+def test_fractional_frames_match_overlap_weights(n, frames):
+    """Test fractional and exact boundaries against explicit overlap weights."""
+    X = np.arange(n, dtype=np.float32) ** 2
+    expected = []
+    for start in range(0, n * frames, n):
+        weights = [
+            max(0, min(start + n, (i + 1) * frames) - max(start, i * frames))
+            for i in range(n)
+        ]
+        expected.append(np.dot(X, weights) / n)
+
+    result = PAA(frames=frames).fit_transform(X)
+    np.testing.assert_allclose(result, expected)
+    assert result.dtype == X.dtype
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fractional_frames_do_not_overflow_integers():
+    """Compute fractional frame means even when the integer sum exceeds int64."""
+    value = 2_000_000_000_000_000_000
+    X = np.full((5, 1), value, dtype=np.int64)
+    result = PAA(frames=2).fit_transform(X)
+    np.testing.assert_array_equal(result, np.full((2, 1), float(value)))
