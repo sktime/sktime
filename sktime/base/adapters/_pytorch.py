@@ -206,9 +206,11 @@ class _PytorchDeepAdapter:
         self : reference to self
         """
         self._check_pretrained_network(X)
-        y = self._encode_pretrain_y(y)
-        self._train_network(self.pretrained_network_, X, y)
-        self._clear_training_state()
+        try:
+            y = self._encode_pretrain_y(y)
+            self._train_network(self.pretrained_network_, X, y)
+        finally:
+            self._clear_training_state()
 
         self.n_pretrain_instances_ += len(X)
         return self
