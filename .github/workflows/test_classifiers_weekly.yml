@@ -20,12 +20,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
       - name: Install sktime
-        run: pip install .[dev]
+        run: uv pip install .[dev]
+        env:
+          UV_SYSTEM_PYTHON: 1
 
       - name: Get all classifiers and Python versions
         id: get
@@ -70,12 +77,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.classifier.python_version }}
 
       - name: Install sktime
-        run: pip install .[dev]
+        run: uv pip install .[dev]
+        env:
+          UV_SYSTEM_PYTHON: 1
 
       - name: Install soft dependencies
         run: |
@@ -91,8 +105,10 @@ jobs:
           EOF
 
           if [ -f deps.txt ]; then
-            pip install -r deps.txt
+            uv pip install -r deps.txt
           fi
+        env:
+          UV_SYSTEM_PYTHON: 1
         continue-on-error: true
 
       - name: Run targeted test
