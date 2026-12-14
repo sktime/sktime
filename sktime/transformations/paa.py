@@ -114,17 +114,27 @@ class PAA(BaseTransformer):
 
         # Sum whole observations locally, then add the split observations to
         # both adjacent frames.
+        dtype = X.dtype
+        is_timedelta = dtype.kind == "m"
+        missing_frames = None
+        if is_timedelta:
+            # Work in integer ticks so a subtotal cannot become NaT.
+            missing = np.isnat(X)
+            X = X.astype(np.int64)
+            if missing.any():
+                missing_frames = np.logical_or.reduceat(missing, starts, axis=0)
+                missing_frames[split_frames - 1] |= missing[split_samples]
+                X[missing] = 0
+
         if X.dtype.kind in "biu":
-            dtype = np.float64
+            if not is_timedelta:
+                dtype = np.float64
             # Each frame has total weight n, so n times the largest absolute
             # observation bounds every partial sum. Use Python integers when
             # that bound does not fit in int64.
             max_abs = max(abs(int(X.min())), abs(int(X.max())))
             accumulator = np.int64 if max_abs <= np.iinfo(np.int64).max // n else object
-        elif X.dtype.kind == "m":
-            dtype = accumulator = X.dtype
         else:
-            dtype = X.dtype
             accumulator = np.result_type(dtype, np.float64)
             if dtype.kind == "c":
                 limit = np.finfo(accumulator).max / (2 * n)
@@ -172,6 +182,13 @@ class PAA(BaseTransformer):
         totals = np.add.reduceat(whole, starts, axis=0) * whole_weight
         totals[split_frames - 1] += split_values * left_weights
         totals[split_frames] += split_values * right_weights
+        if is_timedelta:
+            # Timedelta division truncates toward zero, unlike floor division.
+            ticks = totals // n + ((totals < 0) & (totals % n != 0))
+            result = ticks.astype(dtype)
+            if missing_frames is not None:
+                result[missing_frames] = np.array("NaT", dtype=dtype)
+            return result
         if scaled is not None:
             # An average of finite observations cannot exceed their dtype limit.
             finite_scaled = scaled & np.isfinite(totals)

@@ -192,3 +192,24 @@ def test_fractional_frames_preserve_timedelta_dtype(unit, sign):
     result = PAA(frames=2).fit_transform(X)
     np.testing.assert_array_equal(result, np.array([0, sign * 3], dtype=dtype))
     assert result.dtype == X.dtype
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([0, 1, -(2**62)], [0, -3074457345618258602]),
+        ([2**63 - 1] * 3, [2**63 - 1] * 2),
+        ([0, "NaT", -4], ["NaT", "NaT"]),
+        (["NaT", 1, -4], ["NaT", -2]),
+    ],
+)
+def test_fractional_frames_accumulate_timedelta_ticks_exactly(values, expected):
+    """Avoid intermediate overflow and propagate only actual missing durations."""
+    dtype = "timedelta64[ns]"
+    result = PAA(frames=2).fit_transform(np.array(values, dtype=dtype))
+    np.testing.assert_array_equal(result, np.array(expected, dtype=dtype))
+    assert result.dtype == np.dtype(dtype)
