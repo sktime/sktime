@@ -164,48 +164,49 @@ class _Pipeline(_HeterogenousMetaEstimator, BaseForecaster):
         y : pd.Series, pd.DataFrame
             Inverse transformed y
         """
-        for _, transformer in reversed(transformers):
-            # skip sktime transformers where inverse transform
-            # is not wanted ur meaningful (e.g. Imputer, HampelFilter)
-            skip_trafo = transformer.get_tag("skip-inverse-transform", False)
-            if not skip_trafo:
-                if mode is None:
-                    y = transformer.inverse_transform(y, X)
-                # if proba, we slice by quantile/coverage combination
-                #   and collect the same quantile/coverage by variable
-                #   then inverse transform, then concatenate
-                elif mode == "proba":
-                    idx = y.columns
-                    n = idx.nlevels
-                    idx_low = idx.droplevel(0).unique()
-                    yt = dict()
-                    for ix in idx_low:
-                        levels = list(range(1, n))
-                        if len(levels) == 1:
-                            levels = levels[0]
-                        yt[ix] = y.xs(ix, level=levels, axis=1)
+        steps = [
+            t
+            for _, t in reversed(transformers)
+            if not t.get_tag("skip-inverse-transform", False)
+        ]
 
-                        yt[ix] = transformer.inverse_transform(yt[ix], X)
+        def invert(frame):
+            for transformer in steps:
+                frame = transformer.inverse_transform(frame, X)
+            return frame
 
-                    y = pd.concat(yt, axis=1)
-                    flipcols = [n - 1] + list(range(n - 1))
-                    y.columns = pd.MultiIndex.from_arrays(
-                        [y.columns.get_level_values(i) for i in flipcols],
-                        names=idx.names,
-                    )
-                    # The inverse may rename, reorder or combine variables.
-                    # Group them in first appearance order, preserving the
-                    # requested probability order within each variable.
-                    groups, _ = pd.factorize(y.columns.codes[0])
-                    y = y.iloc[:, groups.argsort(kind="stable")]
-                else:
-                    raise ValueError('mode arg must be None or "proba"')
+        if mode is None or not steps:
+            return invert(y)
+        if mode != "proba":
+            raise ValueError('mode arg must be None or "proba"')
 
-        if mode == "proba":
-            # An inverse returning an unnamed series gets a default column 0.
-            targets = self._get_varnames()
-            if len(targets) == 1 and y.columns.unique(level=0).equals(pd.RangeIndex(1)):
-                y = y.rename(columns={0: targets[0]}, level=0)
+        # Each inverse needs the full output of the following one, including
+        # any intermediate variable names or column levels.
+        idx = y.columns
+        levels = 1 if idx.nlevels == 2 else list(range(1, idx.nlevels))
+        blocks = {}
+        for key in idx.droplevel(0).unique():
+            block = invert(y.xs(key, level=levels, axis=1))
+            blocks[key] = block.to_frame() if isinstance(block, pd.Series) else block
+
+        # Concatenation puts probability levels first. Treat each inverse
+        # output column, including a tuple, as a single target label.
+        y = pd.concat(blocks, axis=1)
+        prob_levels = list(range(idx.nlevels - 1))
+        variables = y.columns.droplevel(prob_levels).to_flat_index()
+        probabilities = [y.columns.get_level_values(i) for i in prob_levels]
+        y.columns = pd.MultiIndex.from_arrays(
+            [variables, *probabilities], names=idx.names
+        )
+
+        # Group variables in first appearance order and preserve probability order.
+        groups, _ = pd.factorize(y.columns.codes[0])
+        y = y.iloc[:, groups.argsort(kind="stable")]
+
+        # An inverse returning an unnamed series gets a default column 0.
+        targets = self._get_varnames()
+        if len(targets) == 1 and y.columns.unique(level=0).equals(pd.RangeIndex(1)):
+            y = y.rename(columns={0: targets[0]}, level=0)
         return y
 
     @property

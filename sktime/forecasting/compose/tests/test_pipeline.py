@@ -924,3 +924,41 @@ def test_ttf_probability_columns_special_labels(label):
     pd.testing.assert_index_equal(actual.columns, expected.columns)
     pd.testing.assert_index_equal(actual.index, expected.index)
     np.testing.assert_allclose(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TransformedTargetForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["predict_interval", "predict_quantiles"])
+@pytest.mark.parametrize("chained", [False, True])
+def test_ttf_probability_columns_multiindex(method, chained):
+    """Keep each tuple as one variable, and pass all levels between inverses."""
+    from sktime.transformations.func_transform import FunctionTransformer
+
+    flat = pd.DataFrame({"units": [1.0, 2, 5, 4], "price": [200.0, 180, 190, 210]})
+    columns = pd.MultiIndex.from_product([["sales"], flat.columns])
+    y = flat.set_axis(columns, axis=1)
+    steps = []
+    if chained:
+        steps.append(
+            FunctionTransformer(
+                lambda x: x.rename(columns={"sales": "raw"}, level=0),
+                lambda x: x.rename(columns={"raw": "sales"}, level=0),
+            )
+        )
+        columns = pd.MultiIndex.from_product([["raw"], flat.columns])
+
+    steps.append(
+        FunctionTransformer(
+            lambda x: x.droplevel(0, axis=1),
+            lambda x: x.set_axis(columns, axis=1),
+        )
+    )
+    pipe = TransformedTargetForecaster([*steps, NaiveForecaster()])
+    actual = getattr(pipe.fit(y), method)(fh=[1, 3])
+    expected = getattr(NaiveForecaster().fit(flat), method)(fh=[1, 3])
+    expected.columns = pd.MultiIndex.from_tuples(
+        [(("sales", var), *key) for var, *key in expected.columns]
+    )
+    pd.testing.assert_frame_equal(actual, expected)
