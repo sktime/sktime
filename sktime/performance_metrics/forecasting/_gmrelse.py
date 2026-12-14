@@ -46,8 +46,15 @@ def _leave_one_out_sum(values):
         # with a single row there is no remaining sum to form
         return values
 
-    prefix = np.cumsum(values, axis=0)
-    suffix = np.cumsum(values[::-1], axis=0)[::-1]
+    # signed values can overflow in the running sums even when every
+    # leave-one-out total is finite, e.g. [8e307, 8e307, -8e307, -8e307] adds
+    # the two positive entries first and gives an infinite partial sum.
+    # scaling each column by an exact power of two bounds the running sums by
+    # n in magnitude, and scaling the result back is exact again.
+    exponent = _power_of_two_exponent(values)
+    scaled = np.ldexp(values, -exponent)
+    prefix = np.cumsum(scaled, axis=0)
+    suffix = np.cumsum(scaled[::-1], axis=0)[::-1]
     # sum before row t is prefix[t - 1] for t > 0 and zero for t = 0,
     # sum after row t is suffix[t + 1] for t < n - 1 and zero for t = n - 1
     prefix_shifted = np.concatenate(
@@ -56,7 +63,30 @@ def _leave_one_out_sum(values):
     suffix_shifted = np.concatenate(
         [suffix[1:], np.zeros((1, values.shape[1]))], axis=0
     )
-    return prefix_shifted + suffix_shifted
+    return np.ldexp(prefix_shifted + suffix_shifted, exponent)
+
+
+def _power_of_two_exponent(values):
+    """Per-column power of two exponent that maps the largest value below one.
+
+    Parameters
+    ----------
+    values : np.ndarray of shape (n, k)
+        Values to scale, ``k`` may be 1.
+
+    Returns
+    -------
+    np.ndarray of shape (1, k) of int
+        Exponents per column, zero where the column is all zeros.
+    """
+    peak = np.max(np.abs(values), axis=0, keepdims=True)
+    usable = np.isfinite(peak) & (peak > 0.0)
+    peak = np.where(usable, peak, 1.0)
+    # frexp gives x = m * 2**e with 0.5 <= m < 1, so scaling by 2**e is exact
+    # and never overflows, unlike 2**ceil(log2(peak)), which is not
+    # representable for peaks above about 9e307
+    _, exponent = np.frexp(peak)
+    return exponent.astype(np.int64)
 
 
 class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
@@ -210,7 +240,10 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
               index and columns equal to those of y_true;
               i,j-th entry is metric at time i, at variable j.
         """
-        multioutput = self.multioutput
+        # a per-call setting overrides the estimator setting, as it does in
+        # ``evaluate``, where the keyword is forwarded to the functional metric
+        multioutput = kwargs.pop("multioutput", self.multioutput)
+        square_root = kwargs.pop("square_root", self.square_root)
 
         y_pred_benchmark = kwargs.pop("y_pred_benchmark", None)
         if y_pred_benchmark is None:
@@ -238,7 +271,7 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
 
         log_squared = np.log(squared)
         n = squared.shape[0]
-        expon = 0.5 if self.square_root else 1.0
+        expon = 0.5 if square_root else 1.0
 
         horizon_weight = kwargs.get("horizon_weight", None)
         if horizon_weight is None:
@@ -293,7 +326,10 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
             # weight_loo has one column, so broadcast it explicitly over the
             # variables of value_all which has one row
             value_loo = np.exp(expon * log_loo / weight_loo.reshape(-1, 1))
-            raw_values = n * value_all - (n - 1) * value_loo
+            # n * b - (n - 1) * a is written as b + (n - 1) * (b - a), which
+            # keeps the result finite when b is large and b - a is small,
+            # e.g. b = 1e308, a = 2.5e307
+            raw_values = value_all + (n - 1) * (value_all - value_loo)
 
         if isinstance(y_true, pd.DataFrame):
             pseudo_values = pd.DataFrame(
@@ -318,6 +354,11 @@ class GeometricMeanRelativeSquaredError(BaseForecastingErrorMetricFunc):
         if weight_sum == 0.0:
             msg = "Weights sum to zero, can't be normalized"
             raise ZeroDivisionError(msg)
+        # normalize the weights first, so that the dot product does not
+        # overflow on large weights whose normalized values are representable
+        normalized = weights / weight_sum
+        if np.all(np.isfinite(normalized)):
+            return pseudo_values.dot(normalized)
         return pseudo_values.dot(weights) / weight_sum
 
     @classmethod

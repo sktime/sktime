@@ -1099,3 +1099,92 @@ def test_gmrelse_small_positive_output_weight():
         y_true, y_pred, y_pred_benchmark=y_bench
     )
     np.testing.assert_allclose(result, raw[0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_per_call_square_root():
+    """GMRSE evaluate_by_index honors a per-call square_root keyword."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0], "b": [0.0, 0.0]})
+    y_pred = pd.DataFrame({"a": [2.0, 1.0], "b": [1.0, 1.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+
+    default = GeometricMeanRelativeSquaredError()
+    by_index = default.evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench, square_root=True
+    )
+    expected = GeometricMeanRelativeSquaredError(
+        square_root=True
+    ).evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    np.testing.assert_allclose(np.asarray(by_index), np.asarray(expected))
+    assert not np.isclose(np.asarray(by_index)[0], np.asarray(default.evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench
+    ))[0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_large_score_stays_finite():
+    """GMRSE pseudo-values stay finite for a large, unchanged score."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0], "b": [0.0, 0.0]})
+    y_pred = pd.DataFrame({"a": [1e154, 1e154], "b": [1.0, 1.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0], "b": [1.0, 1.0]})
+
+    by_index = GeometricMeanRelativeSquaredError().evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench
+    )
+    values = np.asarray(by_index, dtype="float64")
+    assert np.all(np.isfinite(values))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_signed_weight_sum_does_not_overflow():
+    """GMRSE leave-one-out sums do not overflow for signed horizon_weight."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0, 0.0, 0.0], "b": [0.0, 0.0, 0.0, 0.0]})
+    y_pred = pd.DataFrame({"a": [-1.5] * 4, "b": [-1.5] * 4})
+    y_bench = pd.DataFrame({"a": [1.0] * 4, "b": [1.0] * 4})
+    horizon_weight = np.array([-8.0, -8.0, 9.0, 9.0]) * 1e307
+
+    by_index = GeometricMeanRelativeSquaredError().evaluate_by_index(
+        y_true, y_pred, y_pred_benchmark=y_bench, horizon_weight=horizon_weight
+    )
+    values = np.asarray(by_index, dtype="float64")
+    # constant relative errors give constant pseudo-values, which are 2.25
+    assert np.all(np.isfinite(values))
+    np.testing.assert_allclose(values, 2.25, rtol=1e-12)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_gmrelse_evaluate_by_index_large_output_weights():
+    """GMRSE normalizes large output weights before the dot product."""
+    from sktime.performance_metrics.forecasting import GeometricMeanRelativeSquaredError
+
+    y_true = pd.DataFrame({"a": [0.0, 0.0, 0.0], "b": [0.0, 0.0, 0.0]})
+    y_pred = pd.DataFrame({"a": [-4.0, -2.0, -2.0], "b": [-1.0, -1.0, -1.0]})
+    y_bench = pd.DataFrame({"a": [1.0, 1.0, 1.0], "b": [1.0, 1.0, 1.0]})
+
+    raw = GeometricMeanRelativeSquaredError(multioutput="raw_values")
+    raw_values = raw.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+    weighted = GeometricMeanRelativeSquaredError(multioutput=[2e307, 0.0])
+    by_index = weighted.evaluate_by_index(y_true, y_pred, y_pred_benchmark=y_bench)
+
+    np.testing.assert_allclose(
+        np.asarray(by_index), np.asarray(raw_values)[:, 0], rtol=1e-12
+    )
