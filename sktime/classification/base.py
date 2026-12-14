@@ -558,11 +558,6 @@ class BaseClassifier(BasePanelMixin):
     def _check_fit_classes(self, classes):
         """Check the class labels passed to fit, before any fitting.
 
-        Called in ``fit`` for every fit that is not vectorized, including fits
-        with a single class label, which return before ``_fit`` is called.
-        The default does nothing. Override to reject class labels,
-        e.g., labels not seen in ``pretrain``.
-
         Parameters
         ----------
         classes : 1D np.ndarray
