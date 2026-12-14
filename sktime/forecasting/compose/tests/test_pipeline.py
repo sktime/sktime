@@ -852,3 +852,75 @@ def test_transformed_target_forecaster_predict_proba_dunder():
     quantiles = dist.quantile([0.1, 0.5, 0.9])
     assert not quantiles.isnull().any().any()
     assert quantiles.shape[0] == fh
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TransformedTargetForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("rename", [True, False])
+@pytest.mark.parametrize(
+    "method, kwargs",
+    [
+        ("predict_quantiles", {"alpha": [0.9, 0.2]}),
+        ("predict_interval", {"coverage": [0.85, 0.5]}),
+    ],
+)
+def test_ttf_probability_columns(method, kwargs, rename):
+    """Undo a change of variable names or order for each requested probability."""
+    from sktime.transformations.func_transform import FunctionTransformer
+
+    y = pd.DataFrame({"units": [1.0, 2, 5, 4], "price": [200.0, 180, 190, 210]})
+    names = {"units": "scaled_u", "price": "scaled_p"} if rename else {}
+
+    def forward(X):
+        return (2 * X.iloc[:, ::-1]).rename(columns=names)
+
+    def inverse(X):
+        return (X.iloc[:, ::-1] / 2).rename(columns={v: k for k, v in names.items()})
+
+    pipe = FunctionTransformer(forward, inverse) * NaiveForecaster()
+    actual = getattr(pipe.fit(y), method)(fh=[1, 3], **kwargs)
+    expected = getattr(NaiveForecaster().fit(y), method)(fh=[1, 3], **kwargs)
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TransformedTargetForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["predict_interval", "predict_quantiles"])
+def test_ttf_probability_columns_single_target(method):
+    """Drop an auxiliary variable and recover the single fitted target name."""
+    from sktime.transformations.func_transform import FunctionTransformer
+
+    y = pd.DataFrame({"sales": [1.0, 4, 9, 16]})
+
+    def forward(X):
+        return pd.DataFrame({"scaled": 2 * X["sales"], "aux": X["sales"] + 1})
+
+    def inverse(X):
+        return (X["scaled"] / 2).rename(None).to_frame()
+
+    pipe = FunctionTransformer(forward, inverse) * NaiveForecaster()
+    actual = getattr(pipe.fit(y), method)(fh=[1, 3])
+    expected = getattr(NaiveForecaster().fit(y), method)(fh=[1, 3])
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TransformedTargetForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("label", [True, None])
+def test_ttf_probability_columns_special_labels(label):
+    """Keep Boolean and missing variable labels when grouping by variable."""
+    from sktime.transformations.func_transform import FunctionTransformer
+
+    y = pd.DataFrame([1.0, 4, 9, 16], columns=[label])
+    pipe = FunctionTransformer() * NaiveForecaster()
+    actual = pipe.fit(y).predict_quantiles(fh=[1, 3])
+    expected = NaiveForecaster().fit(y).predict_quantiles(fh=[1, 3])
+    pd.testing.assert_index_equal(actual.columns, expected.columns)
+    pd.testing.assert_index_equal(actual.index, expected.index)
+    np.testing.assert_allclose(actual, expected)

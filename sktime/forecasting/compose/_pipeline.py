@@ -189,10 +189,23 @@ class _Pipeline(_HeterogenousMetaEstimator, BaseForecaster):
 
                     y = pd.concat(yt, axis=1)
                     flipcols = [n - 1] + list(range(n - 1))
-                    y.columns = y.columns.reorder_levels(flipcols)
-                    y = y.loc[:, idx]
+                    y.columns = pd.MultiIndex.from_arrays(
+                        [y.columns.get_level_values(i) for i in flipcols],
+                        names=idx.names,
+                    )
+                    # The inverse may rename, reorder or combine variables.
+                    # Group them in first appearance order, preserving the
+                    # requested probability order within each variable.
+                    groups, _ = pd.factorize(y.columns.codes[0])
+                    y = y.iloc[:, groups.argsort(kind="stable")]
                 else:
                     raise ValueError('mode arg must be None or "proba"')
+
+        if mode == "proba":
+            # An inverse returning an unnamed series gets a default column 0.
+            targets = self._get_varnames()
+            if len(targets) == 1 and y.columns.unique(level=0).equals(pd.RangeIndex(1)):
+                y = y.rename(columns={0: targets[0]}, level=0)
         return y
 
     @property
@@ -791,7 +804,11 @@ class TransformedTargetForecaster(_Pipeline):
         The output of ``tpM`` is returned, or of ``t1.inverse_transform`` if ``M=0``.
 
     ``predict_interval(X, fh)``, ``predict_quantiles(X, fh)`` - as ``predict(X, fh)``,
-        with ``predict_interval`` or ``predict_quantiles`` substituted for ``predict``
+        with ``predict_interval`` or ``predict_quantiles`` substituted for ``predict``.
+        Each interval bound or quantile is inverse transformed separately.
+        This preserves quantiles for increasing transformations of individual
+        variables. Inverses that combine variables, such as adding components,
+        may require a joint forecast to obtain calibrated intervals.
 
     ``predict_var``, ``predict_proba`` - uses base class default to obtain
         crude normal estimates from ``predict_quantiles``.
