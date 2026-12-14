@@ -2,6 +2,8 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Croston's Forecasting Method."""
 
+from numbers import Real
+
 import numpy as np
 import pandas as pd
 
@@ -14,8 +16,9 @@ class Croston(BaseForecaster):
     Implements the method proposed by Croston in [1]_ and described in [2]_.
 
     Croston's method is a modification of (vanilla) exponential smoothing to handle
-    intermittent time series. A time series is considered intermittent if many
-    of its values are zero and the gaps between non-zero entries are not periodic.
+    nonnegative intermittent time series. A time series is considered intermittent
+    if many of its values are zero and the gaps between non-zero entries are not
+    periodic.
 
     Croston's method will predict a constant value for all future times, so
     Croston's method essentially provides another notion for the average value
@@ -36,15 +39,15 @@ class Croston(BaseForecaster):
 
     Example to illustrate the :math:`v` and :math:`z` notation.
 
-    - If the original time series is :math:`0,0,2,7,0,0,0,-5` then:
+    - If the original time series is :math:`0,0,2,7,0,0,0,5` then:
 
-        - The :math:`v`'s are :math:`2,7,-5`
+        - The :math:`v`'s are :math:`2,7,5`
         - The :math:`z`'s are :math:`3,1,4`
 
     Parameters
     ----------
     smoothing : float, default = 0.1
-        Smoothing parameter in exponential smoothing
+        Smoothing parameter in exponential smoothing, in the interval [0, 1].
 
     Examples
     --------
@@ -110,6 +113,10 @@ class Croston(BaseForecaster):
         """
         n_timepoints = len(y)  # Historical period: i.e the input array's length
         smoothing = self.smoothing
+        if not isinstance(smoothing, Real) or not 0 <= smoothing <= 1:
+            raise ValueError(
+                f"smoothing must be a real number in [0, 1], got {smoothing!r}"
+            )
 
         if not isinstance(y, np.ndarray):
             y = y.to_numpy().flatten()  # Transform the input into a numpy array
@@ -261,7 +268,7 @@ class Croston(BaseForecaster):
             {},
             {"smoothing": 0},
             {"smoothing": 0.42},
-            {"smoothing": 2},
+            {"smoothing": 1},
         ]
 
         return params
