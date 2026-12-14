@@ -141,3 +141,25 @@ def test_elbow_class_sum_nested_different_channel_indexes():
     y = np.array([0, 0, 1, 1])
     cs = ElbowClassSum().fit(X, y)
     assert len(cs.channels_selected_idx_) >= 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ElbowClassSum),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_elbow_class_sum_nested_keeps_instance_order():
+    """Nested input with non-sorted instance index keeps positional alignment."""
+    # channel a separates the classes; row order must follow y, not the sorted index
+    X = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([0.0, 1.0, 2.0]) + 10 * c + i
+                for i, c in enumerate([1, 1, 0, 0])
+            ],
+            "b": [pd.Series([5.0, 6.0, 7.0]) + 0.3 * (i % 2) for i in range(4)],
+        },
+        index=[2, 3, 0, 1],
+    )
+    y = np.array([1, 1, 0, 0])
+    cs = ElbowClassSum().fit(X, y)
+    assert cs.channels_selected_idx_ == ["a"]
