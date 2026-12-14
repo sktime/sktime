@@ -10,6 +10,7 @@ import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.datetime import _get_duration, _get_freq
+from sktime.utils.multiindex import underscore_join
 from sktime.utils.seasonality import autocorrelation_seasonality_test
 from sktime.utils.validation.forecasting import check_sp
 
@@ -626,7 +627,8 @@ class STLTransformer(BaseTransformer):
         for col in columns:
             block = X
             if len(columns) > 1:
-                names = {f"{col}__{part}": part for part in components}
+                levels = col if isinstance(col, tuple) else (col,)
+                names = {underscore_join((*levels, part)): part for part in components}
                 present = [name for name in names if name in X.columns]
                 if not present:
                     raise ValueError(f"Missing STL components for variable {col!r}.")

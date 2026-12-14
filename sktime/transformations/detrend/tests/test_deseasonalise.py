@@ -235,3 +235,19 @@ def test_stl_component_forecast(n_columns):
     actual = model.fit(X).predict(fh=[1, 3])
     expected = X.iloc[[-1, -1]].set_axis([24, 26])
     pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(STLTransformer),
+    reason="run only if STLTransformer and its dependencies are available",
+)
+def test_stl_multiindex_columns():
+    """Use the forward flattening convention and restore named column levels."""
+    columns = pd.MultiIndex.from_tuples(
+        [("west__hub", 7), ("east", 4)], names=["site", "product"]
+    )
+    X = pd.DataFrame(np.arange(48.0).reshape(24, 2), columns=columns)
+    transformer = STLTransformer(sp=4, return_components=True)
+    components = transformer.fit_transform(X)
+    actual = transformer.inverse_transform(components.iloc[:, ::-1])
+    pd.testing.assert_frame_equal(actual, X)
