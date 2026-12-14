@@ -25,6 +25,14 @@ class SlopeTransformer(BaseTransformer):
     ----------
     num_intervals : int, number of approx equal segments
                     to split the time series into.
+
+    Example
+    ----------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.transformations.slope import SlopeTransformer
+    >>> y = load_airline()
+    >>> transformer = SlopeTransformer(num_intervals = 5)
+    >>> y_transformed = transformer.fit_transform(y)
     """
 
     _tags = {
