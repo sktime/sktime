@@ -80,3 +80,21 @@ def test_resizing_shortest_column_first():
     assert len(b0) == 4
     assert b0[0] == pytest.approx(10.0)
     assert b0[-1] == pytest.approx(40.0)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TSInterpolator),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_resizing_keeps_instance_order():
+    """Output rows must follow the input instance order (positional alignment)."""
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([0.0, 1.0]) + 100 * i for i in range(4)],
+            "b": [pd.Series([0.0, 1.0, 2.0, 3.0]) + 100 * i for i in range(4)],
+        },
+        index=[2, 0, 3, 1],
+    )
+    Xt = TSInterpolator(length=2).fit_transform(X)
+    assert list(Xt.index) == [2, 0, 3, 1]
+    assert [s.iloc[0] for s in Xt["b"]] == [0.0, 100.0, 200.0, 300.0]
