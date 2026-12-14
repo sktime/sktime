@@ -110,6 +110,19 @@ def test_msm_panel():
     assert_array_equal(EditDist("msm", c=0.5)(X, X2), [[0.5, 25.5], [25.5, 0.5]])
 
 
+def test_repeated_msm_queries():
+    """Query different costs, shapes and bounds without retaining input data."""
+    x = np.array([[1.0, 3.0], [2.0, 4.0]])
+    y = x[:, [0, 0, 1]]
+    assert msm_distance(x, y, c=0.5) == 0.5
+    assert msm_distance(x, y, c=1.0) == 1.0
+    assert msm_distance(x[0], y[0], c=0.5) == 0.5
+    bounds = np.zeros((2, 3))
+    bounds[0, 1] = np.inf
+    assert msm_distance(x, y, c=0.5, bounding_matrix=bounds) > 0.5
+    assert msm_distance(y, x, c=0.5) == 0.5
+
+
 def test_msm_basic_motions():
     """Compare with shortest paths using explicit midpoints and Euclidean radii."""
     X, _ = load_basic_motions(return_type="numpy3D")

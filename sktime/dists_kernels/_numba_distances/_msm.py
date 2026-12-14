@@ -1,6 +1,7 @@
 __author__ = ["chrisholder", "jlines", "TonyBagnall"]
 
 
+from functools import lru_cache
 from math import isfinite
 from numbers import Real
 
@@ -34,6 +35,23 @@ def _msm_bounds(x, y, c, window, itakura_max_slope, bounding_matrix):
     if x.shape[1] != y.shape[1]:
         raise ValueError("Use an explicit bounding_matrix for unequal-length series.")
     return resolve_bounding_matrix(x, y, window, itakura_max_slope)
+
+
+def _make_msm_distance(c, bounds=None):
+    """Compile the two-argument callable required by the distance interface."""
+    from sktime.dists_kernels._numba_distances._msm_numba import _cost_matrix
+    from sktime.utils.numba.njit import njit
+
+    @njit(cache=True)
+    def numba_msm_distance(x, y):
+        return _cost_matrix(x, y, bounds, c)[-1, -1]
+
+    return numba_msm_distance
+
+
+# Repeated unconstrained queries can share one compiled dispatcher per cost.
+# Keep user-supplied arrays out of the cache.
+_unbounded_msm_distance = lru_cache(maxsize=16)(_make_msm_distance)
 
 
 class _MsmDistance(NumbaDistance):
@@ -125,6 +143,7 @@ class _MsmDistance(NumbaDistance):
         _bounding_matrix = _msm_bounds(
             x, y, c, window, itakura_max_slope, bounding_matrix
         )
+        c = float(c)
 
         if return_cost_matrix is True:
 
@@ -199,19 +218,7 @@ class _MsmDistance(NumbaDistance):
             If the sakoe_chiba_window_radius is not an integer.
             If the itakura_max_slope is not a float or int.
         """
-        from sktime.dists_kernels._numba_distances._msm_numba import _cost_matrix
-        from sktime.utils.numba.njit import njit
-
-        _bounding_matrix = _msm_bounds(
-            x, y, c, window, itakura_max_slope, bounding_matrix
-        )
-
-        @njit(cache=True)
-        def numba_msm_distance(
-            _x: np.ndarray,
-            _y: np.ndarray,
-        ) -> float:
-            cost_matrix = _cost_matrix(_x, _y, _bounding_matrix, c)
-            return cost_matrix[-1, -1]
-
-        return numba_msm_distance
+        bounds = _msm_bounds(x, y, c, window, itakura_max_slope, bounding_matrix)
+        if bounds is None:
+            return _unbounded_msm_distance(float(c))
+        return _make_msm_distance(float(c), bounds)
