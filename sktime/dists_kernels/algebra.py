@@ -7,9 +7,9 @@ import numpy as np
 from sktime.base import _HeterogenousMetaEstimator
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-# Prefer numpy3D first so nested public input converts instance-wise
-# (avoids union-of-timestamps reshape errors via pd-multiindex).
-SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
+# df-list first: keeps column labels, instance order and unequal lengths when
+# nested public input is converted (nested_univ dropped, #10716)
+SUPPORTED_MTYPES = ["df-list", "numpy3D", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class CombinedDistance(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel):

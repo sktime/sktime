@@ -17,7 +17,7 @@ def test_combined_distance_drops_nested_univ():
     inner = dist.get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
     assert set(inner) == {"pd-multiindex", "df-list", "numpy3D"}
-    assert inner[0] == "numpy3D"
+    assert inner[0] == "df-list"
 
     X = _make_panel_X(
         n_instances=4, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
@@ -48,3 +48,23 @@ def test_combined_distance_nested_distinct_time_index():
     assert isinstance(mat, np.ndarray)
     assert mat.shape == (2, 2)
     assert np.isfinite(mat).all()
+
+
+def test_combined_distance_nested_keeps_column_names():
+    """Child pipelines selecting a named nested column still find it."""
+    from sktime.dists_kernels.compose import PwTrafoPanelPipeline
+    from sktime.transformations.subset import ColumnSelect
+
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([1.0, 2.0, 3.0]), pd.Series([4.0, 5.0, 7.0])],
+            "b": [pd.Series([9.0, 9.0, 9.0]), pd.Series([1.0, 1.0, 1.0])],
+        }
+    )
+    child = PwTrafoPanelPipeline(
+        pw_trafo=DtwDist(), transformers=[ColumnSelect(columns=["a"])]
+    )
+    mat = CombinedDistance([child], "+").fit(X).transform(X)
+    ref = child.fit(X).transform(X)
+    np.testing.assert_allclose(mat, ref)
+    assert mat[0, 1] > 0
