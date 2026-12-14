@@ -493,7 +493,8 @@ class AutoETS(_StatsModelsAdapter):
         pred_int : pd.DataFrame
             prediction intervals, in the format of ``_StatsModelsAdapter``
         """
-        fh_rel = fh.to_relative(self.cutoff).to_numpy()
+        # integer steps ahead of the cutoff, also if fh holds durations
+        fh_rel = fh.to_absolute_int(self.cutoff[-1], self.cutoff).to_numpy()
 
         # statsmodels simulates the intervals of models without exact ones
         # (e.g., multiplicative error) from the end of the training data, and
