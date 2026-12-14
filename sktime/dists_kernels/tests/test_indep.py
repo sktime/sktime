@@ -7,30 +7,36 @@ import pandas as pd
 
 from sktime.datatypes import convert_to
 from sktime.dists_kernels.dtw import DtwDist
+from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
 from sktime.dists_kernels.indep import IndepDist
 from sktime.utils._testing.panel import _make_panel_X
 
 
 def test_indep_drops_nested_univ():
-    """IndepDist should not list nested_univ; prefer numpy3D."""
-    dist = IndepDist(DtwDist())
-    inner = dist.get_tag("X_inner_mtype")
+    """IndepDist should not list nested_univ; df-list is preferred."""
+    inner = IndepDist(DtwDist()).get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
-    assert set(inner) == {"numpy3D", "pd-multiindex"}
-    assert inner[0] == "numpy3D"
+    assert set(inner) == {"df-list", "pd-multiindex"}
+    assert inner[0] == "df-list"
 
+
+def test_indep_numpy3d_input():
+    """numpy3D public input still works and matches the pd-multiindex result."""
     X = _make_panel_X(
         n_instances=4, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
     )
-    X = convert_to(X, to_type="numpy3D")
     X2 = _make_panel_X(
         n_instances=3, n_columns=2, n_timepoints=5, random_state=1, all_positive=True
     )
-    X2 = convert_to(X2, to_type="numpy3D")
-
-    mat = dist.fit(X).transform(X, X2)
-    assert isinstance(mat, np.ndarray)
-    assert mat.shape == (4, 3)
+    dist = IndepDist(DtwDist())
+    mat_np = dist.transform(
+        convert_to(X, to_type="numpy3D"), convert_to(X2, to_type="numpy3D")
+    )
+    mat_mi = dist.transform(
+        convert_to(X, to_type="pd-multiindex"), convert_to(X2, to_type="pd-multiindex")
+    )
+    assert mat_np.shape == (4, 3)
+    np.testing.assert_allclose(mat_np, mat_mi)
 
 
 def test_indep_nested_distinct_time_index():
@@ -48,20 +54,37 @@ def test_indep_nested_distinct_time_index():
     assert np.isfinite(mat).all()
 
 
-def test_indep_nested_preserves_per_variable_observations():
-    """Variables with different indexes keep all samples via numpy3D path."""
+def test_indep_nested_unequal_length():
+    """Unequal-length input is preserved (ragged df-list representation)."""
+    X = [
+        pd.DataFrame({"a": [1.0, 2.0]}),
+        pd.DataFrame({"a": [3.0, 4.0, 5.0]}),
+    ]
+    mat = IndepDist(ConstantPwTrafoPanel(constant=1.0)).fit(X).transform(X)
+    np.testing.assert_allclose(mat, np.ones((2, 2)))
+
+
+def test_indep_named_variables_aligned_by_label():
+    """Variables are paired by name, so reordering X2's columns changes nothing."""
     X = pd.DataFrame(
         {
-            "a": [
-                pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
-                pd.Series([4.0, 5.0, 6.0], index=[0, 1, 2]),
-            ],
-            "b": [
-                pd.Series([10.0, 20.0, 30.0], index=[1, 2, 3]),
-                pd.Series([40.0, 50.0, 60.0], index=[1, 2, 3]),
-            ],
+            "a": [pd.Series([0.0, 0.0, 0.0]), pd.Series([0.0, 0.0, 0.0])],
+            "b": [pd.Series([10.0, 10.0, 10.0]), pd.Series([10.0, 10.0, 10.0])],
         }
     )
-    mat = IndepDist(DtwDist()).fit(X).transform(X)
-    assert mat.shape == (2, 2)
-    assert np.isfinite(mat).all()
+    dist = IndepDist(DtwDist())
+    mat = dist.transform(X, X[["b", "a"]])
+    np.testing.assert_allclose(mat, np.zeros((2, 2)))
+
+
+def test_indep_mixed_input_representations():
+    """X and X2 may arrive in different mtypes."""
+    X = _make_panel_X(
+        n_instances=3, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
+    )
+    X_mi = convert_to(X, to_type="pd-multiindex")
+    X_np = convert_to(X, to_type="numpy3D")
+    dist = IndepDist(DtwDist())
+    ref = dist.transform(X_mi, X_mi)
+    np.testing.assert_allclose(dist.transform(X_np, X_mi), ref)
+    np.testing.assert_allclose(dist.transform(X_mi, X_np), ref)

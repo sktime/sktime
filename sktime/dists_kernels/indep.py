@@ -6,9 +6,8 @@ import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-# Prefer numpy3D first so nested public input converts instance-wise
-# (preserves per-variable observations; avoids union-of-timestamps reshape errors).
-SUPPORTED_MTYPES = ["numpy3D", "pd-multiindex"]  # drop nested_univ (#10716)
+# df-list (ragged-capable, label preserving) first, nested_univ dropped (#10716)
+SUPPORTED_MTYPES = ["df-list", "pd-multiindex"]
 
 
 class IndepDist(BasePairwiseTransformerPanel):
@@ -126,8 +125,7 @@ class IndepDist(BasePairwiseTransformerPanel):
         Parameters
         ----------
         X: sktime Panel data container
-            ``numpy3D`` ndarray of shape ``(n_instances, n_vars, n_timepoints)``
-            or ``pd-multiindex`` DataFrame
+            ``df-list`` (list of DataFrames) or ``pd-multiindex`` DataFrame
         X2: sktime Panel data container
 
         Returns
@@ -137,24 +135,13 @@ class IndepDist(BasePairwiseTransformerPanel):
         """
         dist = self.dist
         aggfun = self._aggfun
+        X_cols = _variable_names(X)
 
         mats = []
-        if isinstance(X, np.ndarray):
-            # numpy3D: slice each variable independently
-            n_vars = X.shape[1]
-            for i in range(n_vars):
-                X_sub = X[:, i : i + 1, :]
-                X2_sub = None if X2 is None else X2[:, i : i + 1, :]
-                mats.append(dist.transform(X_sub, X2_sub))
-        else:
-            # pd-multiindex DataFrame: subset columns
-            for col in X.columns:
-                X_sub = X.loc[:, [col]]
-                if X2 is None:
-                    X2_sub = None
-                else:
-                    X2_sub = X2.loc[:, [col]]
-                mats.append(dist.transform(X_sub, X2_sub))
+        for col in X_cols:
+            X_sub = _select_variable(X, col)
+            X2_sub = None if X2 is None else _select_variable(X2, col)
+            mats.append(dist.transform(X_sub, X2_sub))
 
         if isinstance(self.aggfun, str) or self.aggfun is None:
             distmat = aggfun(mats, axis=0)
@@ -192,3 +179,17 @@ class IndepDist(BasePairwiseTransformerPanel):
 
 def _testfun(x):
     return np.mean(x, axis=0)
+
+
+def _variable_names(X):
+    """Return variable names of a ``df-list`` or ``pd-multiindex`` panel."""
+    if isinstance(X, list):
+        return list(X[0].columns)
+    return list(X.columns)
+
+
+def _select_variable(X, col):
+    """Select variable ``col`` by name, for ``df-list`` or ``pd-multiindex`` panels."""
+    if isinstance(X, list):
+        return [x[[col]] for x in X]
+    return X.loc[:, [col]]
