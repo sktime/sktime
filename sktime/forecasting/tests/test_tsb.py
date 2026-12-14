@@ -49,4 +49,3 @@ def test_invalid_beta(beta):
 
     with pytest.raises(ValueError, match="beta"):
         TSB(beta=beta).fit(y)
-        
