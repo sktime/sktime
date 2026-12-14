@@ -53,6 +53,10 @@ def test_remember_data(remember_data):
     if remember_data:
         assert model._X is X_fit
         assert model._y is y
+
+        # turning the config off clears the stored data in update, same as in fit
+        model.set_config(remember_data=False).update(X_new)
+        assert not hasattr(model, "_X") and not hasattr(model, "_y")
     else:
         assert not hasattr(model, "_X")
         assert not hasattr(model, "_y")

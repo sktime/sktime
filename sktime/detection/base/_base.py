@@ -128,7 +128,6 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
                 "To keep storing data and refitting on every update "
                 "after the default change, set ``remember_data=True`` explicitly.",
                 FutureWarning,
-                self,
             )
 
         # this block has a double purpose:
@@ -507,6 +506,12 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
                 self._y = y
             elif y is not None:
                 self._y = y.combine_first(self._y)
+        else:
+            # remove data stored earlier, if any, same as in fit
+            if hasattr(self, "_X"):
+                del self._X
+            if hasattr(self, "_y"):
+                del self._y
 
         if _method_has_arg(self._update, "y"):
             self._update(X=X_inner, y=y)
