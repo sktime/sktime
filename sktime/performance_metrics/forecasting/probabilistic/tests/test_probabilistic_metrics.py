@@ -381,6 +381,42 @@ def test_pinball_loss_rejects_canceling_multioutput_weights():
         PinballLoss(multioutput=[1, 1, 1, 1, 1, 1, -6]).evaluate(y_true, y_pred)
 
 
+def test_pinball_loss_handles_canceling_nonzero_weights():
+    """Nearly canceling weights with a small nonzero sum still evaluate accurately."""
+    y_true = pd.DataFrame({"c0": [1.0], "c1": [2.0], "c2": [1.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    result = PinballLoss(multioutput=[3.0, -2e-16, -3.0]).evaluate(y_true, y_pred)
+    assert np.isclose(result, 1.0)
+
+
+def test_pinball_loss_preserves_small_weight_with_huge_companion():
+    """Small weights must not underflow away when paired with huge weights."""
+    y_true = pd.DataFrame({"c0": [0.0], "c1": [10e307]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    result = PinballLoss(multioutput=[1e308, 1e-20]).evaluate(y_true, y_pred)
+    assert np.isclose(result, 5e-21, rtol=1e-12)
+
+
+@pytest.mark.parametrize("score_average", [True, False])
+def test_pinball_loss_handles_subnormal_weight_sum(score_average):
+    """Exact-canceling companions with a subnormal remainder avoid inf normalization."""
+    y_true = pd.DataFrame({"c0": [2.0], "c1": [2.0], "c2": [4.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    result = PinballLoss(
+        multioutput=[1.0, -1.0, 5e-324], score_average=score_average
+    ).evaluate(y_true, y_pred)
+    if score_average:
+        assert np.isclose(result, 2.0)
+    else:
+        assert np.isclose(result[0.5], 2.0)
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
