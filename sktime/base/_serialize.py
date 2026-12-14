@@ -476,6 +476,14 @@ class _SerializationMixin:
         -------
         if ``path`` is None - in-memory serialized self
         if ``path`` is file location - ZipFile with reference to the file
+
+        Notes
+        -----
+        Serialized objects are not guaranteed to be compatible across ``sktime``
+        versions. Pickle restores the saved state without calling ``__init__``,
+        so attributes added or changed in a later version may be missing after
+        loading. ``load`` warns if the ``sktime`` version used for saving differs
+        from the current one.
         """
         import shutil
         from zipfile import ZipFile
@@ -601,6 +609,14 @@ def load(serial):
     -------
     Deserialized self resulting in output `serial`, of `cls.save`
 
+    Warns
+    -----
+    UserWarning
+        If the object was saved with a different ``sktime`` version than the
+        one currently installed. Serialized objects are not guaranteed to be
+        compatible across ``sktime`` versions, and loading may succeed but
+        produce an invalid object.
+
     Examples
     --------
     Example 1: saving an estimator in-memory and loading it back
@@ -684,7 +700,7 @@ def load(serial):
                 f"found, a tuple of size: {len(serial)}"
             )
         cls, stored = serial
-        return cls.load_from_serial(stored)
+        obj = cls.load_from_serial(stored)
 
     elif isinstance(serial, (str, Path)):
         path = Path(serial + ".zip") if isinstance(serial, str) else serial
@@ -693,11 +709,42 @@ def load(serial):
         with ZipFile(path) as file:
             metadata = pickle.loads(file.open("_metadata", "r").read())
         cls = _normalize_metadata(metadata)["class"]
-        return cls.load_from_path(path)
+        obj = cls.load_from_path(path)
     else:
         raise TypeError(
             "serial must either be a serialized in-memory sktime object, "
             "a str, Path or ZipFile pointing to a file which is a serialized sktime "
             "object, created by save of an sktime object; but found serial "
             f"of type {serial}"
+        )
+
+    _warn_version_mismatch(obj)
+    return obj
+
+
+def _warn_version_mismatch(obj):
+    """Warn if ``obj`` was saved with a different sktime version.
+
+    The saved version is read from the dynamic ``sktime_version`` tag, which is
+    part of the serialized object. Objects saved before this tag was dynamic
+    fall back to the class tag, i.e., the current version, and do not warn.
+    """
+    import warnings
+
+    from sktime import __version__ as current_version
+
+    if not hasattr(obj, "get_tag"):
+        return
+
+    saved_version = obj.get_tag(
+        "sktime_version", tag_value_default=None, raise_error=False
+    )
+    if saved_version is not None and saved_version != current_version:
+        warnings.warn(
+            f"Estimator was saved with sktime version {saved_version}, "
+            f"but the current sktime version is {current_version}. "
+            "Estimator dumps are not guaranteed to be compatible across "
+            "sktime versions; the loaded object may be invalid.",
+            UserWarning,
+            stacklevel=3,
         )
