@@ -3,6 +3,7 @@
 __author__ = ["mloning", "fkiraly", "TonyBagnall", "MatthewMiddlehurst", "achieveordie"]
 
 import pickle
+import random
 
 import numpy as np
 import pandas as pd
@@ -571,6 +572,21 @@ def test_deep_classifier_random_state_reproducible():
         for _ in range(2)
     ]
     np.testing.assert_array_equal(probas[0], probas[1])
+
+    # numpy integer seeds must work too, keras itself only accepts python int
+    proba_np_int = (
+        CNNClassifier(random_state=np.int64(42), **params).fit(X, y).predict_proba(X)
+    )
+    np.testing.assert_array_equal(probas[0], proba_np_int)
+
+    # a seeded fit must not reset the caller's global random state
+    py_state = random.getstate()
+    np.random.seed(0)
+    np_expected = np.random.rand()
+    np.random.seed(0)
+    CNNClassifier(random_state=42, **params).fit(X, y)
+    assert np.random.rand() == np_expected
+    assert random.getstate() == py_state
 
     # random_state=None must still fit, without seeding
     CNNClassifier(random_state=None, **params).fit(X, y)

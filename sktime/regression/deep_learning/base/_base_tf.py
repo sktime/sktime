@@ -7,6 +7,7 @@ because we can generalise tags and _predict
 __all__ = ["BaseDeepRegressor"]
 
 import os
+import random
 from abc import abstractmethod
 
 import numpy as np
@@ -70,7 +71,24 @@ class BaseDeepRegressor(BaseRegressor):
         if self.random_state is not None:
             import tensorflow as tf
 
-            tf.keras.utils.set_random_seed(self.random_state)
+            # keras requires a python int, e.g., np.int64 is rejected
+            tf.keras.utils.set_random_seed(int(self.random_state))
+
+    def fit(self, X, y):
+        # _set_seed reseeds the global python and numpy generators. Restore them
+        # after fit, so a seeded fit does not reset the caller's random state.
+        if self.random_state is None:
+            return super().fit(X, y)
+
+        py_state = random.getstate()
+        np_state = np.random.get_state()
+        try:
+            return super().fit(X, y)
+        finally:
+            random.setstate(py_state)
+            np.random.set_state(np_state)
+
+    fit.__doc__ = BaseRegressor.fit.__doc__
 
     def _predict(self, X, **kwargs):
         """Find regression estimate for all cases in X.
