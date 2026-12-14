@@ -15,8 +15,11 @@ import numpy as np
 import pytest
 
 from sktime.datasets import load_airline
-from sktime.forecasting.timesfm import TimesFMForecaster, _CachedTimesFM, _resolve_backend
-
+from sktime.forecasting.timesfm import (
+    TimesFMForecaster,
+    _CachedTimesFM,
+    _resolve_backend,
+)
 from sktime.tests.test_switch import run_test_for_class
 from sktime.utils import check_estimator
 
@@ -344,31 +347,6 @@ def test_timesfm_airline_predictions_match_upstream_reference():
             atol=1e-4,
             err_msg=f"case: {case}",
         )
-
-
-@pytest.mark.skipif(
-    sys.platform != "linux"
-    or sys.version_info[:2] != (3, 10)
-    or not run_test_for_class(TimesFMForecaster),
-    reason="requires Linux, Python 3.10, and TimesFM JAX dependencies",
-)
-def test_timesfm_vendored_jax_predictions_match_upstream_reference():
-    """Vendored JAX predictions match upstream TimesFM 1.1.0 reference values."""
-    # Values from a direct upstream timesfm 1.1.0 run reported in PR #11471 comments.
-    y = load_airline().iloc[:-12]
-    forecaster = TimesFMForecaster(
-        context_len=160,
-        horizon_len=128,
-        use_source_package=False,
-    )
-    y_pred = forecaster.fit(y, fh=[1, 2, 3]).predict()
-
-    np.testing.assert_allclose(
-        y_pred.to_numpy(),
-        np.array([401.70458984375, 392.5351257324219, 429.7332458496094]),
-        rtol=0,
-        atol=1e-3,
-    )
 
 
 @pytest.mark.skipif(

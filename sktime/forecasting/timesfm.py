@@ -177,7 +177,7 @@ class TimesFMForecaster(BaseForecaster):
     _tags = {
         # packaging info
         # --------------
-        "authors": ["rajatsen91", "geetu040"],
+        "authors": ["rajatsen91", "geetu040","saptadeep12"],
         # rajatsen91 for google-research/timesfm
         "maintainers": ["geetu040","saptadeep12"],
         "python_version": ">=3.10,<3.11",
