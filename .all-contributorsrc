@@ -4537,6 +4537,16 @@
       "contributions": [
         "doc"
       ]
+    },
+    {
+      "login": "ParminderSinghGithub",
+      "name": "Parminder Singh",
+      "avatar_url": "https://avatars.githubusercontent.com/ParminderSinghGithub",
+      "profile": "https://github.com/ParminderSinghGithub",
+      "contributions": [
+        "bug",
+        "code"
+      ]
     }
   ]
 }
