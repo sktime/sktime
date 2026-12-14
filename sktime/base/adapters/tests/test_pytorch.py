@@ -541,3 +541,17 @@ def test_classifier_proba_after_pretrain_is_valid(params, outputs, expected):
 
     assert not np.isnan(proba).any()
     np.testing.assert_array_almost_equal(proba, np.tile(expected, (len(X), 1)))
+
+
+@run_test
+def test_classifier_single_unseen_class_after_pretrain_raises():
+    """Test fit with a single label not seen in pretrain raises, as for several."""
+    X, y = _pretrain_data("classifier")
+    est = _make_fcn("classifier").pretrain(X, y)
+
+    with pytest.raises(ValueError, match=r"\['d'\], which were not seen in pretrain"):
+        est.fit(X, np.full(len(y), "d"))
+    assert est.state == "pretrained"
+
+    est.fit(X, np.full(len(y), "a"))
+    assert set(est.predict(X)) == {"a"}

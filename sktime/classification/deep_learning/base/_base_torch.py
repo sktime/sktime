@@ -247,13 +247,18 @@ class BaseDeepClassifierPytorch(_PytorchDeepAdapter, BaseClassifier):
             self._check_classes_pretrained(np.unique(y_inner), "pretrain")
         return X_inner, y_inner
 
+    def _check_fit_classes(self, classes):
+        """Check that the labels passed to fit are among ``pretrain_classes_``."""
+        if hasattr(self, "pretrain_classes_"):
+            self._check_classes_pretrained(classes, "fit")
+
     def _bind_pretrained_network(self):
         """Map the classes seen in fit to the outputs of the pretrained network.
 
         Sets ``_pretrain_class_idx``, the index of the output of the pretrained
-        network, for each class in ``classes_``.
+        network, for each class in ``classes_``. The labels in ``classes_`` are
+        checked to be among ``pretrain_classes_`` in ``_check_fit_classes``.
         """
-        self._check_classes_pretrained(self.classes_, "fit")
         self._pretrain_class_idx = np.searchsorted(
             self.pretrain_classes_, self.classes_
         )
