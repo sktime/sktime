@@ -71,8 +71,8 @@ class ESLD(BaseForecaster):
     Use ``update`` with successive batches to continue the recursion.
     With time labels, only observations after the current cutoff enter the
     recursion. Refit to revise past observations. Each unlabelled NumPy
-    batch continues the fitted index in column order. With a datetime index
-    this requires a known frequency.
+    batch continues the fitted index in item and instance order. With a
+    datetime index this requires a known frequency.
     With ``update_params=False``, the cutoff advances and the batch is
     excluded from the recursion and the history of fitted forecasts.
 
@@ -129,30 +129,60 @@ class ESLD(BaseForecaster):
         self._history = {}
         return self._update(y)
 
+    def _array_index(self, y):
+        """Label positional batches before splitting a panel into series."""
+        panel = y.ndim == 3
+        if self._is_vectorized != panel:
+            raise ValueError("Supply the same series or panel structure as in fit.")
+        if panel:
+            if self._y_schema.is_scitype != "Panel":
+                raise ValueError("Fit on a panel before updating with a NumPy panel.")
+            instances = self.forecasters_.index
+            columns = self._y_schema.X_mi_columns
+            if y.shape[:2] != (len(instances), len(columns)):
+                raise ValueError("Supply the same instances and items as in fit.")
+
+        steps = y.shape[-1] if panel else len(y)
+        last = self.cutoff[0]
+        if isinstance(last, pd.Timestamp):
+            freq = self.cutoff.freq
+            if freq is None:
+                raise ValueError("Supply dated updates for an irregular series.")
+            times = pd.date_range(last, periods=steps + 1, freq=freq)[1:]
+        else:
+            times = last + np.arange(1, steps + 1)
+        if panel:
+            return pd.MultiIndex.from_product(
+                [instances, times], names=self._y_schema.X_mi_index_names
+            )
+        return times
+
     def _check_X_y(self, X=None, y=None, **kwargs):
         """Align updates before the base class advances the cutoff."""
         index = None
-        if self.is_fitted and isinstance(y, np.ndarray) and y.ndim <= 2:
-            last = self.cutoff[0]
-            if isinstance(last, pd.Timestamp):
-                freq = self.cutoff.freq
-                if freq is None:
-                    raise ValueError("Supply dated updates for an irregular series.")
-                index = pd.date_range(last, periods=len(y) + 1, freq=freq)[1:]
-            else:
-                index = last + np.arange(1, len(y) + 1)
-
+        if self.is_fitted and isinstance(y, np.ndarray):
+            index = self._array_index(y)
         X_inner, y_inner, X_schema, y_schema = super()._check_X_y(X=X, y=y, **kwargs)
-        if y_inner is not None and y_schema is None:
-            if self.is_fitted:
-                y_inner = self._new_orders(y_inner, index)
+        if index is not None and y_schema is not None:
+            y_schema = self._y_schema
+            y_inner.index = index
+            y_inner.columns = y_schema.X_mi_columns
+        elif self.is_fitted and y_inner is not None and y_schema is None:
+            y_inner = self._new_orders(y_inner, index)
+
+        if y_inner is not None:
             data = y_inner.to_numpy(dtype=float)
             if not np.isfinite(data).all() or (data < 0).any():
                 raise ValueError("ESLD requires finite, non-negative real demand.")
-            if self.is_fitted and len(y_inner) == 0:
-                # A replay leaves the base class cutoff and remembered data intact.
-                y_inner = None
         return X_inner, y_inner, X_schema, y_schema
+
+    def _update_y_X(self, y, X=None, enforce_index_type=None):
+        """Keep the cutoff and remembered data intact on a replay."""
+        if self.is_fitted and y is not None:
+            times = y.index.get_level_values(-1)
+            if len(times) == 0 or times.max() <= self.cutoff[0]:
+                return
+        super()._update_y_X(y, X, enforce_index_type)
 
     def _new_orders(self, y, index):
         """Continue unlabelled batches and trim overlaps in labelled windows."""
@@ -171,7 +201,7 @@ class ESLD(BaseForecaster):
 
     def _update(self, y, X=None, update_params=True):
         """Continue the recursion on a new batch of demand observations."""
-        if y is None or not update_params:
+        if not update_params:
             return self
 
         data = y.to_numpy(dtype=float)

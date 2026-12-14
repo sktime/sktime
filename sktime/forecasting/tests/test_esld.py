@@ -139,6 +139,45 @@ def test_frozen_array_update():
     np.testing.assert_allclose(model.predict([-5, -4, -1, 0, 1]).ravel(), expected)
 
 
+@pytest.mark.parametrize("combined", [False, True])
+def test_array_panel_update(combined):
+    """Each instance in a NumPy panel receives the new periods."""
+    y = np.array(
+        [[[8, 0, 0, 0, 0], [0, 0, 0, 0, 5]], [[2, 0, 4, 0, 6], [5, 1, 0, 0, 0]]]
+    )
+    model = ESLD(beta=0.5).fit(y[:, :, :-1])
+    fh = [-2, 0, 1, 4]
+    if combined:
+        actual = model.update_predict_single(y[:, :, -1:], fh=fh)
+    else:
+        actual = model.update(y[:, :, -1:]).predict(fh)
+    assert model.cutoff[0] == 4
+    np.testing.assert_allclose(actual, model.clone().fit(y).predict(fh))
+    np.testing.assert_array_equal(actual[0, 0], [6, 2, 0, 0])
+
+
+def test_panel_replay_then_array():
+    """Replaying labelled rows preserves the origin for the next array."""
+    dates = pd.period_range("2022-05", periods=4, freq="M")
+    index = pd.MultiIndex.from_product([["south", "north"], dates])
+    y = pd.DataFrame({"sales": [8, 0, 0, 0, 4, 0, 0, 0]}, index=index)
+    model = ESLD(beta=0.5).fit(y).update(y.iloc[[0, 1, 4, 5]])
+    assert model.cutoff[0] == dates[-1]
+    model.update(np.zeros((2, 1, 1)))
+    assert model.cutoff[0] == dates[-1] + 1
+    np.testing.assert_array_equal(model.predict([1]), 0)
+
+
+@pytest.mark.parametrize("shape", [(2, 1), (1, 1, 2), (2, 3, 2)])
+def test_incompatible_panel_batch(shape):
+    """A mismatched panel must leave the fitted model usable."""
+    model = ESLD().fit(np.ones((2, 1, 4)))
+    expected = model.predict([1])
+    with pytest.raises(ValueError, match="same"):
+        model.update(np.zeros(shape))
+    np.testing.assert_array_equal(model.predict([1]), expected)
+
+
 def test_replay():
     """An entirely old labelled batch preserves the forecast origin."""
     y = pd.Series([8, 0, 0, 0, 0])
