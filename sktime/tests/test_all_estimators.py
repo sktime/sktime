@@ -1203,14 +1203,6 @@ class TestAllEstimators(BaseFixtureGenerator, QuickTester):
         estimator = object_instance
         is_forecaster = scitype(estimator) == "forecaster"
 
-        if is_forecaster:
-            is_univariate_forecaster = not estimator.get_tag("capability:multivariate")
-            scenario_is_multivariate = not scenario.get_tag(
-                "univariate_y", True, raise_error=False
-            )
-            if is_univariate_forecaster and scenario_is_multivariate:
-                return None
-
         # escape predict_proba for forecasters, skpro distributions cannot be pickled
         if is_forecaster and method_nsc == "predict_proba":
             return None
@@ -1253,14 +1245,6 @@ class TestAllEstimators(BaseFixtureGenerator, QuickTester):
         method_nsc = method_nsc_arraylike
         estimator = object_instance
         is_forecaster = scitype(estimator) == "forecaster"
-
-        if is_forecaster:
-            is_univariate_forecaster = not estimator.get_tag("capability:multivariate")
-            scenario_is_multivariate = not scenario.get_tag(
-                "univariate_y", True, raise_error=False
-            )
-            if is_univariate_forecaster and scenario_is_multivariate:
-                return None
 
         # escape predict_proba for forecasters, skpro distributions cannot be pickled
         if is_forecaster and method_nsc == "predict_proba":
