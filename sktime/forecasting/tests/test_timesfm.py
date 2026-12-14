@@ -126,13 +126,15 @@ def test_timesfm_dl_engine_dependency_tags():
     )
 
     jax_forecaster = TimesFMForecaster(use_source_package=True)
-    assert jax_forecaster.get_tag("python_dependencies") == ["timesfm>=1.2.0,<2.0.0"]
+    assert jax_forecaster.get_tag("python_dependencies") == [
+        "timesfm[pax]>=1.2.1,<2.0.0"
+    ]
     assert jax_forecaster.get_tag("python_version") == ">=3.10,<3.11"
     assert jax_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
 
     torch_forecaster = TimesFMForecaster(use_source_package=True, dl_engine="torch")
     assert torch_forecaster.get_tag("python_dependencies") == [
-        "timesfm[torch]>=1.2.0,<2.0.0"
+        "timesfm[torch]>=1.3.0,<2.0.0"
     ]
     assert torch_forecaster.get_tag("python_version") == ">=3.11,<3.12"
     assert torch_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
@@ -175,53 +177,36 @@ def test_timesfm_torch_auto_backend_uses_torch(
     "repo_id,expected_repo_id",
     [
         ("google/timesfm-1.0-200m", "google/timesfm-1.0-200m-pytorch"),
-        ("custom/timesfm-checkpoint", "custom/timesfm-checkpoint"),
+        (
+            "google/timesfm-1.0-200m-pytorch",
+            "google/timesfm-1.0-200m-pytorch",
+        ),
     ],
 )
 def test_timesfm_torch_loads_explicit_class_and_checkpoint(
     monkeypatch, repo_id, expected_repo_id
 ):
-    """Torch selects TimesFmTorch directly and passes the correct repo without IO."""
+    """The source-package Torch loader selects its class and checkpoint settings."""
+    pytest.importorskip("timesfm")
+    pytest.importorskip("torch")
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.utils import LocalEntryNotFoundError
+    from timesfm.timesfm_torch import TimesFmTorch
 
-    class FakeHparams:
-        def __init__(
-            self,
-            context_len=None,
-            horizon_len=None,
-            input_patch_len=None,
-            output_patch_len=None,
-            num_layers=None,
-            model_dims=None,
-            per_core_batch_size=None,
-            backend=None,
-            point_forecast_mode="median",
-        ):
-            self.point_forecast_mode = point_forecast_mode
+    try:
+        snapshot_download(expected_repo_id, local_files_only=True)
+    except LocalEntryNotFoundError:
+        pytest.skip(f"TimesFM checkpoint {expected_repo_id} is not cached")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
 
-    class FakeCheckpoint:
-        def __init__(self, huggingface_repo_id=None, version="jax"):
-            self.huggingface_repo_id = huggingface_repo_id
-            self.version = version
+    loaded_checkpoints = []
+    load_from_checkpoint = TimesFmTorch.load_from_checkpoint
 
-    class UnexpectedAutoFallback:
-        def __init__(self, **kwargs):
-            pytest.fail("the top-level TimesFm auto-fallback class was used")
+    def capture_checkpoint(model, checkpoint):
+        loaded_checkpoints.append(checkpoint)
+        return load_from_checkpoint(model, checkpoint)
 
-    class FakeTimesFmTorch:
-        def __init__(self, hparams, checkpoint):
-            self.hparams = hparams
-            self.checkpoint = checkpoint
-
-    timesfm_package = ModuleType("timesfm")
-    timesfm_package.__path__ = []
-    timesfm_package.TimesFm = UnexpectedAutoFallback
-    timesfm_package.TimesFmHparams = FakeHparams
-    timesfm_package.TimesFmCheckpoint = FakeCheckpoint
-    timesfm_torch_module = ModuleType("timesfm.timesfm_torch")
-    timesfm_torch_module.TimesFmTorch = FakeTimesFmTorch
-
-    monkeypatch.setitem(sys.modules, "timesfm", timesfm_package)
-    monkeypatch.setitem(sys.modules, "timesfm.timesfm_torch", timesfm_torch_module)
+    monkeypatch.setattr(TimesFmTorch, "load_from_checkpoint", capture_checkpoint)
 
     model = _CachedTimesFM(
         key=f"test-torch-{repo_id}",
@@ -241,71 +226,31 @@ def test_timesfm_torch_loads_explicit_class_and_checkpoint(
         dl_engine="torch",
     ).load_from_checkpoint()
 
-    assert isinstance(model, FakeTimesFmTorch)
-    assert model.checkpoint.huggingface_repo_id == expected_repo_id
-    assert model.checkpoint.version == "torch"
+    assert isinstance(model, TimesFmTorch)
+    assert len(loaded_checkpoints) == 1
+    assert loaded_checkpoints[0].huggingface_repo_id == expected_repo_id
+    assert loaded_checkpoints[0].version == "torch"
     assert model.hparams.point_forecast_mode == "mean"
 
 
-def test_timesfm_fork_hparams_api_initializes_random_weights(monkeypatch):
-    """The fork API defaults to mean and initializes random weights without a repo."""
-    import sktime.libs.timesfm.timesfm as timesfm_impl
-    from sktime.libs.timesfm import TimesFm
-
-    random_init_calls = []
-    monkeypatch.setattr(
-        timesfm_impl,
-        "jax",
-        SimpleNamespace(
-            config=SimpleNamespace(update=lambda *args, **kwargs: None),
-            local_device_count=lambda backend: 1,
-            random=SimpleNamespace(
-                PRNGKey=lambda seed: seed,
-                split=lambda key: (1, 2),
-            ),
-        ),
-    )
-    monkeypatch.setattr(timesfm_impl, "Config", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        timesfm_impl,
-        "JaxContext",
-        SimpleNamespace(HParams=lambda **kwargs: kwargs),
-    )
-    monkeypatch.setattr(
-        timesfm_impl.multiprocessing, "set_start_method", lambda *args: None
-    )
-    monkeypatch.setattr(
-        TimesFm,
-        "init_from_random_weights",
-        lambda model: random_init_calls.append(model),
-    )
-    monkeypatch.setattr(
-        TimesFm,
-        "load_from_checkpoint",
-        lambda *args, **kwargs: pytest.fail("unexpected checkpoint load"),
-    )
-
-    model = _CachedTimesFM(
-        key="test-fork-hparams-random-init",
-        timesfm_kwargs={
-            "context_len": 64,
-            "horizon_len": 8,
-            "input_patch_len": 32,
-            "output_patch_len": 32,
-            "num_layers": 1,
-            "model_dims": 16,
-            "per_core_batch_size": 1,
-            "backend": "cpu",
-            "verbose": False,
-        },
-        use_source_package=False,
+@pytest.mark.skipif(
+    not run_test_for_class(TimesFMForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_timesfm_fork_hparams_api_initializes_random_weights():
+    """A tiny real model with random weights defaults to mean point forecasts."""
+    forecaster = TimesFMForecaster(
+        context_len=64,
+        horizon_len=8,
         repo_id=None,
-        dl_engine="jax",
-    ).load_from_checkpoint()
+        output_patch_len=32,
+        num_layers=1,
+        model_dims=16,
+        per_core_batch_size=1,
+    )
+    forecaster.fit(load_airline(), fh=[3])
 
-    assert model.hparams.point_forecast_mode == "mean"
-    assert model._verbose is False
-    assert random_init_calls == [model]
+    assert forecaster.tfm.hparams.point_forecast_mode == "mean"
 
 
 @pytest.mark.skipif(

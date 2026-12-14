@@ -122,7 +122,8 @@ class TimesFMForecaster(BaseForecaster):
         only one multiindex output from ``predict``.
     use_source_package : bool, default=False
         If True, the model will be loaded directly from the source package ``timesfm``.
-        This also enforces a version bound for ``timesfm`` to be >=1.2.0 and <2.0.0.
+        For the JAX engine, this enforces ``timesfm[pax]>=1.2.1,<2.0.0``.
+        For the Torch engine, it enforces ``timesfm[torch]>=1.3.0,<2.0.0``.
         This setting is useful if the latest updates from the source package are needed,
         bypassing the local version of the package.
     ignore_deps : bool, default=False
@@ -133,7 +134,7 @@ class TimesFMForecaster(BaseForecaster):
     dl_engine : str, default="jax"
         Deep learning engine to use: ``"jax"`` or ``"torch"``. ``"torch"`` is
         supported only when ``use_source_package=True`` and requires Python
-        ``>=3.11,<3.12`` with ``timesfm[torch]>=1.2.0,<2.0.0``.
+        ``>=3.11,<3.12`` with ``timesfm[torch]>=1.3.0,<2.0.0``.
 
     References
     ----------
@@ -277,13 +278,13 @@ class TimesFMForecaster(BaseForecaster):
         if not self.ignore_deps:
             if self.dl_engine == "torch":
                 self.set_tags(
-                    python_dependencies=["timesfm[torch]>=1.2.0,<2.0.0"],
+                    python_dependencies=["timesfm[torch]>=1.3.0,<2.0.0"],
                     python_version=">=3.11,<3.12",
                 )
             elif self.use_source_package:
                 # todo 1.4.0: Regularly check whether the timesfm version bound can be
                 # updated; if changed, also update the docstring.
-                self.set_tags(python_dependencies=["timesfm>=1.2.0,<2.0.0"])
+                self.set_tags(python_dependencies=["timesfm[pax]>=1.2.1,<2.0.0"])
         else:
             # Ignore dependencies, leave the dependency set empty
             clear_deps = {
