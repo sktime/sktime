@@ -216,6 +216,15 @@ def test_plot_series_with_change_points():
     plt.close(fig_in)
 
 
+def _patch_x_bounds(patch):
+    """Return (xmin, xmax) for both Matplotlib <3.9 Polygon and >=3.9 Rectangle."""
+    if hasattr(patch, "get_x") and hasattr(patch, "get_width"):
+        x0 = patch.get_x()
+        return x0, x0 + patch.get_width()
+    xs = np.asarray(patch.get_xy())[:, 0]
+    return xs.min(), xs.max()
+
+
 @pytest.mark.skipif(
     not _check_soft_dependencies("matplotlib", severity="none"),
     reason="matplotlib is required for plotting.",
@@ -232,6 +241,18 @@ def test_plot_series_with_anomaly_intervals_gaps_and_ilocs():
     anom_ydata = np.asarray(ax.lines[1].get_ydata(), dtype=float)
     assert np.isnan(anom_ydata[2]) and np.isnan(anom_ydata[3])
     assert not np.isnan(anom_ydata[0]) and not np.isnan(anom_ydata[5])
+    assert len(ax.collections) == 0
+    plt.close(fig)
+
+    # Singleton anomaly runs should remain visible via scatter markers
+    y_single = pd.Series([0.0, 10.0, 0.0, 20.0, 0.0])
+    mask_single = pd.Series([False, True, False, True, False])
+    fig, ax = plot_series_with_anomaly_intervals(y_single, true_anomalies=mask_single)
+    assert len(ax.collections) == 1
+    offsets = ax.collections[0].get_offsets()
+    assert len(offsets) == 2
+    assert np.allclose(offsets[:, 0], [1.0, 3.0])
+    assert np.allclose(offsets[:, 1], [10.0, 20.0])
     plt.close(fig)
 
     # Positional "ilocs" intervals on DatetimeIndex (including right == len(y))
@@ -248,13 +269,12 @@ def test_plot_series_with_anomaly_intervals_gaps_and_ilocs():
     )
     fig, ax = plot_series_with_anomaly_intervals(y_dt, predicted_intervals=ilocs_df)
     assert len(ax.patches) == 2
-    p0, p1 = ax.patches[0], ax.patches[1]
-    assert np.isclose(p0.get_x(), mdates.date2num(dates[2]))
-    assert np.isclose(p0.get_x() + p0.get_width(), mdates.date2num(dates[5]))
-    assert np.isclose(p1.get_x(), mdates.date2num(dates[8]))
-    assert np.isclose(
-        p1.get_x() + p1.get_width(), mdates.date2num(dates[-1] + pd.Timedelta(days=1))
-    )
+    x0_min, x0_max = _patch_x_bounds(ax.patches[0])
+    x1_min, x1_max = _patch_x_bounds(ax.patches[1])
+    assert np.isclose(x0_min, mdates.date2num(dates[2]))
+    assert np.isclose(x0_max, mdates.date2num(dates[5]))
+    assert np.isclose(x1_min, mdates.date2num(dates[8]))
+    assert np.isclose(x1_max, mdates.date2num(dates[-1] + pd.Timedelta(days=1)))
     plt.close(fig)
 
     # Offset integer index: "ilocs" maps positionally, tuples stay direct coordinates
@@ -263,17 +283,52 @@ def test_plot_series_with_anomaly_intervals_gaps_and_ilocs():
         y_off,
         predicted_intervals=pd.DataFrame({"ilocs": [pd.Interval(1, 4, closed="left")]}),
     )
-    p = ax.patches[0]
-    assert np.isclose(p.get_x(), 101)
-    assert np.isclose(p.get_x() + p.get_width(), 104)
+    xmin, xmax = _patch_x_bounds(ax.patches[0])
+    assert np.isclose(xmin, 101)
+    assert np.isclose(xmax, 104)
     plt.close(fig)
 
     fig, ax = plot_series_with_anomaly_intervals(
         y_off, predicted_intervals=[(102, 106)]
     )
-    p = ax.patches[0]
-    assert np.isclose(p.get_x(), 102)
-    assert np.isclose(p.get_x() + p.get_width(), 106)
+    xmin, xmax = _patch_x_bounds(ax.patches[0])
+    assert np.isclose(xmin, 102)
+    assert np.isclose(xmax, 106)
+    plt.close(fig)
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="matplotlib is required for plotting.",
+)
+def test_plot_helpers_period_index():
+    """Verify PeriodIndex series (e.g. load_airline) plot cleanly without mutation."""
+    import matplotlib.pyplot as plt
+
+    periods = pd.period_range("2020-01", periods=6, freq="M")
+    y_per = pd.Series([1.0, 2.0, 10.0, 3.0, 2.0, 1.0], index=periods)
+    mask_per = pd.Series([False, False, True, False, False, False], index=periods)
+
+    fig, ax = plot_series_with_anomalies(y_per, anomalies=mask_per)
+    assert isinstance(y_per.index, pd.PeriodIndex)
+    assert len(ax.collections) == 1
+    plt.close(fig)
+
+    fig, ax = plot_series_with_anomaly_intervals(
+        y_per,
+        true_anomalies=mask_per,
+        predicted_intervals=pd.DataFrame({"ilocs": [pd.Interval(1, 4, closed="left")]}),
+    )
+    assert len(ax.patches) == 1
+    plt.close(fig)
+
+    fig, ax = plot_series_with_change_points(
+        y_per,
+        true_change_points=periods[2],
+        predicted_change_points=pd.DataFrame({"ilocs": [3]}),
+    )
+    assert pd.Timestamp(ax.lines[1].get_xdata()[0]) == periods[2].to_timestamp()
+    assert pd.Timestamp(ax.lines[2].get_xdata()[0]) == periods[3].to_timestamp()
     plt.close(fig)
 
 

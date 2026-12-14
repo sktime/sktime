@@ -204,17 +204,33 @@ def plot_time_series_with_profiles(
     return fig, ax
 
 
+def _normalize_period_index(series):
+    """Convert a PeriodIndex to DatetimeIndex without mutating the input Series."""
+    if isinstance(series.index, pd.PeriodIndex):
+        return pd.Series(
+            series.to_numpy(), index=series.index.to_timestamp(), name=series.name
+        )
+    return series
+
+
+def _normalize_coord(value):
+    """Convert a pandas Period scalar to Timestamp for Matplotlib compatibility."""
+    if isinstance(value, pd.Period):
+        return value.to_timestamp()
+    return value
+
+
 def _coerce_univariate_series(y):
     """Coerce univariate array-like, Series, or single-column DataFrame to Series."""
     if isinstance(y, pd.Series):
-        return y
+        return _normalize_period_index(y)
     if isinstance(y, pd.DataFrame):
         if y.shape[1] != 1:
             raise ValueError(
                 f"Expected univariate series or 1-column DataFrame, got {y.shape[1]} "
                 "columns."
             )
-        return y.iloc[:, 0]
+        return _normalize_period_index(y.iloc[:, 0])
     return pd.Series(np.asarray(y))
 
 
@@ -226,9 +242,9 @@ def _coerce_boolean_mask(anomalies):
                 "Expected 1-column DataFrame for boolean anomaly mask, got "
                 f"{anomalies.shape[1]} columns."
             )
-        return anomalies.iloc[:, 0].astype(bool)
+        return _normalize_period_index(anomalies.iloc[:, 0].astype(bool))
     if isinstance(anomalies, pd.Series):
-        return anomalies.astype(bool)
+        return _normalize_period_index(anomalies.astype(bool))
     return np.asarray(anomalies, dtype=bool)
 
 
@@ -294,7 +310,7 @@ def _extract_interval_bounds(intervals, index=None):
                 left = _resolve_iloc_position(left, index, allow_end=False)
             if _is_int_position(right):
                 right = _resolve_iloc_position(right, index, allow_end=True)
-        bounds.append((left, right))
+        bounds.append((_normalize_coord(left), _normalize_coord(right)))
     return bounds
 
 
@@ -331,12 +347,12 @@ def _coerce_change_points(change_points, index=None):
 
     if is_ilocs and index is not None:
         return [
-            _resolve_iloc_position(cp, index, allow_end=False)
+            _normalize_coord(_resolve_iloc_position(cp, index, allow_end=False))
             if _is_int_position(cp)
-            else cp
+            else _normalize_coord(cp)
             for cp in values
         ]
-    return values
+    return [_normalize_coord(cp) for cp in values]
 
 
 def plot_series_with_anomalies(
@@ -495,7 +511,19 @@ def plot_series_with_anomaly_intervals(
 
     if true_anomalies is not None:
         mask = _coerce_boolean_mask(true_anomalies)
-        ax.plot(y_ser.where(mask), label=label_true)
+        y_anom = y_ser.where(mask)
+        (anom_line,) = ax.plot(y_anom, label=label_true)
+        finite = y_anom.notna().to_numpy()
+        isolated = finite.copy()
+        if len(finite) > 1:
+            isolated[1:] &= ~finite[:-1]
+            isolated[:-1] &= ~finite[1:]
+        if isolated.any():
+            ax.scatter(
+                y_anom.index[isolated],
+                y_anom.iloc[isolated],
+                color=anom_line.get_color(),
+            )
 
     if predicted_intervals is not None:
         for i, (left, right) in enumerate(
