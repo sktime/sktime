@@ -104,3 +104,22 @@ class TestAllForecastingDatasets(ForecastingDatasetFixtureGenerator, QuickTester
         n_columns = 1 if isinstance(y, pd.Series) else y.shape[1]
 
         assert n_columns == 1 if is_univariate else n_columns > 1
+
+    def test_load_default_order(self, object_instance):
+        """Check that default load() returns (y, X) for forecasting datasets."""
+        default_out = object_instance.load()
+        expected_y, expected_X = object_instance.load("y", "X")
+
+        assert isinstance(default_out, tuple)
+        assert len(default_out) == 2
+
+        y, X = default_out
+        for actual, expected in ((y, expected_y), (X, expected_X)):
+            if expected is None:
+                assert actual is None
+            elif isinstance(expected, pd.DataFrame):
+                pd.testing.assert_frame_equal(actual, expected)
+            elif isinstance(expected, pd.Series):
+                pd.testing.assert_series_equal(actual, expected)
+            else:
+                np.testing.assert_array_equal(actual, expected)
