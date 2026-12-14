@@ -8,11 +8,15 @@ Therefore, we call a check_estimator separately.
 
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
+import sys
+from types import ModuleType, SimpleNamespace
+
 import numpy as np
 import pytest
 
 from sktime.datasets import load_airline
-from sktime.forecasting.timesfm import TimesFMForecaster
+from sktime.forecasting.timesfm import TimesFMForecaster, _CachedTimesFM, _resolve_backend
+
 from sktime.tests.test_switch import run_test_for_class
 from sktime.utils import check_estimator
 
@@ -96,6 +100,211 @@ _TIMESFM_REFERENCE_CASES = {
 }
 
 
+def test_timesfm_dl_engine_validation():
+    """The Torch engine requires the source package; unknown engines are rejected."""
+    assert TimesFMForecaster().dl_engine == "jax"
+
+    with pytest.raises(ValueError, match="dl_engine"):
+        TimesFMForecaster(dl_engine="other")
+
+    with pytest.raises(ValueError, match="use_source_package=True"):
+        TimesFMForecaster(dl_engine="torch")
+
+    with pytest.raises(ValueError, match="backend='tpu'"):
+        TimesFMForecaster(use_source_package=True, dl_engine="torch", backend="tpu")
+
+
+def test_timesfm_dl_engine_dependency_tags():
+    """Engine and ignore_deps options resolve to the right dependency tags."""
+    fork_jax_forecaster = TimesFMForecaster()
+    assert (
+        fork_jax_forecaster.get_tag("python_dependencies")
+        == (TimesFMForecaster._tags["python_dependencies"])
+    )
+
+    jax_forecaster = TimesFMForecaster(use_source_package=True)
+    assert jax_forecaster.get_tag("python_dependencies") == ["timesfm>=1.2.0,<2.0.0"]
+    assert jax_forecaster.get_tag("python_version") == ">=3.10,<3.11"
+    assert jax_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
+
+    torch_forecaster = TimesFMForecaster(use_source_package=True, dl_engine="torch")
+    assert torch_forecaster.get_tag("python_dependencies") == [
+        "timesfm[torch]>=1.2.0,<2.0.0"
+    ]
+    assert torch_forecaster.get_tag("python_version") == ">=3.11,<3.12"
+    assert torch_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
+
+
+@pytest.mark.parametrize(
+    "use_source_package,dl_engine",
+    [(False, "jax"), (True, "jax"), (True, "torch")],
+)
+def test_timesfm_dl_engine_tags_with_ignored_deps(use_source_package, dl_engine):
+    """ignore_deps clears dependency-related tags for every supported mode."""
+    forecaster = TimesFMForecaster(
+        use_source_package=use_source_package,
+        dl_engine=dl_engine,
+        ignore_deps=True,
+    )
+    for tag in ("python_dependencies", "python_version", "env_marker"):
+        assert forecaster.get_tag(tag) is None
+
+
+@pytest.mark.parametrize(
+    "torch_has_gpu,jax_backend,expected_backend",
+    [(False, "gpu", "cpu"), (True, "cpu", "gpu")],
+)
+def test_timesfm_torch_auto_backend_uses_torch(
+    monkeypatch, torch_has_gpu, jax_backend, expected_backend
+):
+    """Torch auto backend selection does not consult the JAX installation."""
+    torch_module = ModuleType("torch")
+    torch_module.cuda = SimpleNamespace(is_available=lambda: torch_has_gpu)
+    jax_module = ModuleType("jax")
+    jax_module.default_backend = lambda: jax_backend
+    monkeypatch.setitem(sys.modules, "torch", torch_module)
+    monkeypatch.setitem(sys.modules, "jax", jax_module)
+
+    assert _resolve_backend("auto", "torch") == expected_backend
+
+
+@pytest.mark.parametrize(
+    "repo_id,expected_repo_id",
+    [
+        ("google/timesfm-1.0-200m", "google/timesfm-1.0-200m-pytorch"),
+        ("custom/timesfm-checkpoint", "custom/timesfm-checkpoint"),
+    ],
+)
+def test_timesfm_torch_loads_explicit_class_and_checkpoint(
+    monkeypatch, repo_id, expected_repo_id
+):
+    """Torch selects TimesFmTorch directly and passes the correct repo without IO."""
+
+    class FakeHparams:
+        def __init__(
+            self,
+            context_len=None,
+            horizon_len=None,
+            input_patch_len=None,
+            output_patch_len=None,
+            num_layers=None,
+            model_dims=None,
+            per_core_batch_size=None,
+            backend=None,
+            point_forecast_mode="median",
+        ):
+            self.point_forecast_mode = point_forecast_mode
+
+    class FakeCheckpoint:
+        def __init__(self, huggingface_repo_id=None, version="jax"):
+            self.huggingface_repo_id = huggingface_repo_id
+            self.version = version
+
+    class UnexpectedAutoFallback:
+        def __init__(self, **kwargs):
+            pytest.fail("the top-level TimesFm auto-fallback class was used")
+
+    class FakeTimesFmTorch:
+        def __init__(self, hparams, checkpoint):
+            self.hparams = hparams
+            self.checkpoint = checkpoint
+
+    timesfm_package = ModuleType("timesfm")
+    timesfm_package.__path__ = []
+    timesfm_package.TimesFm = UnexpectedAutoFallback
+    timesfm_package.TimesFmHparams = FakeHparams
+    timesfm_package.TimesFmCheckpoint = FakeCheckpoint
+    timesfm_torch_module = ModuleType("timesfm.timesfm_torch")
+    timesfm_torch_module.TimesFmTorch = FakeTimesFmTorch
+
+    monkeypatch.setitem(sys.modules, "timesfm", timesfm_package)
+    monkeypatch.setitem(sys.modules, "timesfm.timesfm_torch", timesfm_torch_module)
+
+    model = _CachedTimesFM(
+        key=f"test-torch-{repo_id}",
+        timesfm_kwargs={
+            "context_len": 160,
+            "horizon_len": 128,
+            "input_patch_len": 32,
+            "output_patch_len": 128,
+            "num_layers": 20,
+            "model_dims": 1280,
+            "per_core_batch_size": 32,
+            "backend": "cpu",
+            "verbose": False,
+        },
+        use_source_package=True,
+        repo_id=repo_id,
+        dl_engine="torch",
+    ).load_from_checkpoint()
+
+    assert isinstance(model, FakeTimesFmTorch)
+    assert model.checkpoint.huggingface_repo_id == expected_repo_id
+    assert model.checkpoint.version == "torch"
+    assert model.hparams.point_forecast_mode == "mean"
+
+
+def test_timesfm_fork_hparams_api_initializes_random_weights(monkeypatch):
+    """The fork API defaults to mean and initializes random weights without a repo."""
+    import sktime.libs.timesfm.timesfm as timesfm_impl
+    from sktime.libs.timesfm import TimesFm
+
+    random_init_calls = []
+    monkeypatch.setattr(
+        timesfm_impl,
+        "jax",
+        SimpleNamespace(
+            config=SimpleNamespace(update=lambda *args, **kwargs: None),
+            local_device_count=lambda backend: 1,
+            random=SimpleNamespace(
+                PRNGKey=lambda seed: seed,
+                split=lambda key: (1, 2),
+            ),
+        ),
+    )
+    monkeypatch.setattr(timesfm_impl, "Config", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        timesfm_impl,
+        "JaxContext",
+        SimpleNamespace(HParams=lambda **kwargs: kwargs),
+    )
+    monkeypatch.setattr(
+        timesfm_impl.multiprocessing, "set_start_method", lambda *args: None
+    )
+    monkeypatch.setattr(
+        TimesFm,
+        "init_from_random_weights",
+        lambda model: random_init_calls.append(model),
+    )
+    monkeypatch.setattr(
+        TimesFm,
+        "load_from_checkpoint",
+        lambda *args, **kwargs: pytest.fail("unexpected checkpoint load"),
+    )
+
+    model = _CachedTimesFM(
+        key="test-fork-hparams-random-init",
+        timesfm_kwargs={
+            "context_len": 64,
+            "horizon_len": 8,
+            "input_patch_len": 32,
+            "output_patch_len": 32,
+            "num_layers": 1,
+            "model_dims": 16,
+            "per_core_batch_size": 1,
+            "backend": "cpu",
+            "verbose": False,
+        },
+        use_source_package=False,
+        repo_id=None,
+        dl_engine="jax",
+    ).load_from_checkpoint()
+
+    assert model.hparams.point_forecast_mode == "mean"
+    assert model._verbose is False
+    assert random_init_calls == [model]
+
+
 @pytest.mark.skipif(
     not run_test_for_class(TimesFMForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
@@ -135,6 +344,31 @@ def test_timesfm_airline_predictions_match_upstream_reference():
             atol=1e-4,
             err_msg=f"case: {case}",
         )
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux"
+    or sys.version_info[:2] != (3, 10)
+    or not run_test_for_class(TimesFMForecaster),
+    reason="requires Linux, Python 3.10, and TimesFM JAX dependencies",
+)
+def test_timesfm_vendored_jax_predictions_match_upstream_reference():
+    """Vendored JAX predictions match upstream TimesFM 1.1.0 reference values."""
+    # Values from a direct upstream timesfm 1.1.0 run reported in PR #11471 comments.
+    y = load_airline().iloc[:-12]
+    forecaster = TimesFMForecaster(
+        context_len=160,
+        horizon_len=128,
+        use_source_package=False,
+    )
+    y_pred = forecaster.fit(y, fh=[1, 2, 3]).predict()
+
+    np.testing.assert_allclose(
+        y_pred.to_numpy(),
+        np.array([401.70458984375, 392.5351257324219, 429.7332458496094]),
+        rtol=0,
+        atol=1e-3,
+    )
 
 
 @pytest.mark.skipif(
