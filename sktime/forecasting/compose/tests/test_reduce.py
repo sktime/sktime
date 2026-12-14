@@ -887,3 +887,32 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.split"]),
+    reason="run test only if forecasting or split module has changed",
+)
+def test_recursive_reduction_unnamed_multiindex():
+    """Test recursive reduction on a MultiIndex with unnamed levels.
+
+    Unnamed levels made ``predict`` raise ``TypeError``, because it grouped
+    by level names. Predictions must match those for named levels.
+    """
+    idx = pd.MultiIndex.from_product([["a", "b"], pd.RangeIndex(20)])
+    y = pd.DataFrame({"v": np.arange(40.0)}, index=idx)
+    y_named = y.copy()
+    y_named.index.names = ["instance", "time"]
+
+    def _predict(y):
+        forecaster = make_reduction(
+            LinearRegression(), strategy="recursive", window_length=3, pooling="global"
+        )
+        return forecaster.fit(y, fh=[1, 2, 3]).predict()
+
+    y_pred = _predict(y)
+    y_pred_named = _predict(y_named)
+
+    assert y_pred.index.names == [None, None]
+    np.testing.assert_array_equal(y_pred.values, y_pred_named.values)
+    assert y_pred.index.equals(y_pred_named.index)
