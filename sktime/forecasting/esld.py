@@ -69,10 +69,12 @@ class ESLD(BaseForecaster):
     In-sample predictions use the forecast made before observing each value.
     Historical timestamps outside the fitted observations return NaN.
     Use ``update`` with successive batches to continue the recursion.
-    With time labels, only observations after the current cutoff enter the
-    recursion. Refit to revise past observations. Each unlabelled NumPy
-    batch continues the fitted index in item and instance order. With a
-    datetime index this requires a known frequency.
+    With time labels, only observations after each instance's own cutoff
+    enter the recursion. Refit to revise past observations. NumPy batches
+    supply new observations in fitted item and instance order. A 3D array
+    has one shared time axis starting after the panel cutoff. Use labelled
+    updates for different dates per instance. Continuing a datetime index
+    with an array requires a known frequency.
     With ``update_params=False``, the cutoff advances and the batch is
     excluded from the recursion and the history of fitted forecasts.
 
@@ -134,28 +136,34 @@ class ESLD(BaseForecaster):
         panel = y.ndim == 3
         if self._is_vectorized != panel:
             raise ValueError("Supply the same series or panel structure as in fit.")
-        if panel:
-            if self._y_schema.is_scitype != "Panel":
-                raise ValueError("Fit on a panel before updating with a NumPy panel.")
-            instances = self.forecasters_.index
-            columns = self._y_schema.X_mi_columns
-            if y.shape[:2] != (len(instances), len(columns)):
-                raise ValueError("Supply the same instances and items as in fit.")
+        if not panel:
+            return self._next_index(len(y))
+        if self._y_schema.is_scitype != "Panel":
+            raise ValueError("Fit on a panel before updating with a NumPy panel.")
+        children = self.forecasters_.iloc[:, 0]
+        columns = self._y_schema.X_mi_columns
+        if y.shape[:2] != (len(children), len(columns)):
+            raise ValueError("Supply the same instances and items as in fit.")
 
-        steps = y.shape[-1] if panel else len(y)
+        return pd.MultiIndex.from_product(
+            [children.index, self._next_index(y.shape[-1])],
+            names=self._y_schema.X_mi_index_names,
+        )
+
+    def _next_index(self, steps):
+        """Continue the current series for a positional batch."""
         last = self.cutoff[0]
         if isinstance(last, pd.Timestamp):
             freq = self.cutoff.freq
+            if freq is None and self._is_vectorized:
+                # Combining dated panels can drop a shared frequency.
+                freqs = {child.cutoff.freq for child in self.forecasters_.iloc[:, 0]}
+                if len(freqs) == 1:
+                    freq = freqs.pop()
             if freq is None:
                 raise ValueError("Supply dated updates for an irregular series.")
-            times = pd.date_range(last, periods=steps + 1, freq=freq)[1:]
-        else:
-            times = last + np.arange(1, steps + 1)
-        if panel:
-            return pd.MultiIndex.from_product(
-                [instances, times], names=self._y_schema.X_mi_index_names
-            )
-        return times
+            return pd.date_range(last, periods=steps + 1, freq=freq)[1:]
+        return pd.Index(last + np.arange(1, steps + 1))
 
     def _check_X_y(self, X=None, y=None, **kwargs):
         """Align updates before the base class advances the cutoff."""
@@ -163,11 +171,12 @@ class ESLD(BaseForecaster):
         if self.is_fitted and isinstance(y, np.ndarray):
             index = self._array_index(y)
         X_inner, y_inner, X_schema, y_schema = super()._check_X_y(X=X, y=y, **kwargs)
-        if index is not None and y_schema is not None:
-            y_schema = self._y_schema
-            y_inner.index = index
-            y_inner.columns = y_schema.X_mi_columns
-        elif self.is_fitted and y_inner is not None and y_schema is None:
+        if self.is_fitted and y_inner is not None:
+            if self._is_vectorized != (y_schema is not None):
+                raise ValueError("Supply the same series or panel structure as in fit.")
+            if self._is_vectorized:
+                # A labelled batch must not redefine positional panel order.
+                y_schema = self._y_schema
             y_inner = self._new_orders(y_inner, index)
 
         if y_inner is not None:
@@ -177,27 +186,57 @@ class ESLD(BaseForecaster):
         return X_inner, y_inner, X_schema, y_schema
 
     def _update_y_X(self, y, X=None, enforce_index_type=None):
-        """Keep the cutoff and remembered data intact on a replay."""
-        if self.is_fitted and y is not None:
-            times = y.index.get_level_values(-1)
-            if len(times) == 0 or times.max() <= self.cutoff[0]:
-                return
+        """Remember new rows using each instance's own endpoint."""
+        previous = self.cutoff if self.is_fitted else None
+        if previous is not None and self._is_vectorized:
+            # The children filter their own inputs. Apply the same rule to
+            # the rows stored by the parent, even for unequal histories.
+            children = self.forecasters_.iloc[:, 0]
+            ends = pd.Index([child.cutoff[0] for child in children])
+            rows = children.index.get_indexer(y.index.droplevel(-1))
+            y = y.loc[y.index.get_level_values(-1) > ends.take(rows)]
+        if previous is not None and len(y) == 0:
+            return
         super()._update_y_X(y, X, enforce_index_type)
+        if previous is not None and self.cutoff[0] < previous[0]:
+            self._set_cutoff(previous)
 
     def _new_orders(self, y, index):
         """Continue unlabelled batches and trim overlaps in labelled windows."""
-        if y.shape[1] != len(self._columns):
+        columns = self._y_schema.X_mi_columns if self._is_vectorized else self._columns
+        if y.shape[1] != len(columns):
             raise ValueError("Supply the same number of items as in fit.")
 
         if index is not None:
-            return pd.DataFrame(y.to_numpy(), index=index, columns=self._columns)
+            return pd.DataFrame(y.to_numpy(), index=index, columns=columns)
 
-        if not y.columns.equals(self._columns):
-            if not self._columns.isin(y.columns).all():
+        if not y.columns.equals(columns):
+            if not columns.isin(y.columns).all():
                 raise ValueError("Supply the same item labels as in fit.")
-            y = y.loc[:, self._columns]
+            y = y.loc[:, columns]
+        if self._is_vectorized:
+            instances = self.forecasters_.index
+            groups = y.index.droplevel(-1)
+            keys = groups.unique()
+            if not keys.equals(instances):
+                if len(keys) != len(instances) or not keys.isin(instances).all():
+                    raise ValueError("Supply the same instances as in fit.")
+                order = instances.get_indexer(groups)
+                y = y.iloc[np.argsort(order, kind="stable")]
+            return y
         # Expanding windows in evaluate can include the entire fitted prefix.
-        return y.iloc[y.index.searchsorted(self.cutoff[0], side="right") :]
+        y = y.iloc[y.index.searchsorted(self.cutoff[0], side="right") :]
+        # A short slice of an unequal panel can lose its datetime frequency.
+        if (
+            isinstance(y.index, pd.DatetimeIndex)
+            and y.index.freq is None
+            and self.cutoff.freq is not None
+            and 0 < len(y) < 3
+        ):
+            expected = self._next_index(len(y))
+            if y.index.equals(expected):
+                y = y.set_axis(expected.rename(y.index.name))
+        return y
 
     def _update(self, y, X=None, update_params=True):
         """Continue the recursion on a new batch of demand observations."""

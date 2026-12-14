@@ -168,6 +168,40 @@ def test_panel_replay_then_array():
     np.testing.assert_array_equal(model.predict([1]), 0)
 
 
+def test_panel_order_after_replay():
+    """A replay cannot redefine the instance or item order of later arrays."""
+    index = pd.MultiIndex.from_product([["south", "north"], range(3)])
+    y = pd.DataFrame({"x": [1] * 6, "y": [2] * 6}, index=index)
+    model = ESLD(alpha=1, beta=1).fit(y)
+    model.update(y.iloc[[3, 4, 5, 0, 1, 2], ::-1])
+    batch = np.array([[[10], [20]], [[30], [40]]])
+    model.update(batch)
+    np.testing.assert_array_equal(model.predict([1]), batch)
+    assert list(model.forecasters_.index) == ["south", "north"]
+
+
+@pytest.mark.parametrize("replay", [1, 4])
+def test_unequal_panel_history(replay):
+    """The shorter series can advance while the panel endpoint stays fixed."""
+    index = pd.MultiIndex.from_tuples(
+        [("a", i) for i in range(5)] + [("b", i) for i in range(3)]
+    )
+    y = pd.DataFrame({"demand": np.ones(8)}, index=index)
+    model = ESLD(alpha=1, beta=1).set_config(remember_data=True).fit(y)
+    new_index = pd.MultiIndex.from_tuples([("a", replay), ("b", 3)])
+    model.update(pd.DataFrame({"demand": [99.0, 3.0]}, index=new_index))
+    assert model.cutoff[0] == 4
+    assert model._y.loc[("a", replay), "demand"] == 1
+    assert model._y.loc[("b", 3), "demand"] == 3
+    np.testing.assert_array_equal(model.predict([1])["demand"], [1, 3])
+    # A positional panel shares a single time axis after the latest cutoff.
+    batch = np.array([[[5]], [[6]]])
+    model.update(batch)
+    assert model._y.loc[("a", 5), "demand"] == 5
+    assert model._y.loc[("b", 5), "demand"] == 6
+    np.testing.assert_array_equal(model.predict([1]), batch)
+
+
 @pytest.mark.parametrize("shape", [(2, 1), (1, 1, 2), (2, 3, 2)])
 def test_incompatible_panel_batch(shape):
     """A mismatched panel must leave the fitted model usable."""
@@ -176,6 +210,17 @@ def test_incompatible_panel_batch(shape):
     with pytest.raises(ValueError, match="same"):
         model.update(np.zeros(shape))
     np.testing.assert_array_equal(model.predict([1]), expected)
+
+
+def test_unequal_panel_calendar():
+    """Short positional batches retain the common datetime frequency."""
+    dates = pd.date_range("2022-01-01", periods=8, freq="D")
+    index = pd.MultiIndex.from_product([["a", "b"], dates[:6]])[:-2]
+    model = ESLD().fit(pd.DataFrame({"orders": 1}, index=index))
+    for _ in range(2):
+        model.update(np.ones((2, 1, 1)))
+    assert model.forecasters_.loc["a"].iloc[0].cutoff[0] == dates[7]
+    assert model.forecasters_.loc["b"].iloc[0].cutoff[0] == dates[7]
 
 
 def test_replay():
