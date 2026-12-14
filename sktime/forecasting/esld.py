@@ -69,10 +69,10 @@ class ESLD(BaseForecaster):
     In-sample predictions use the forecast made before observing each value.
     Historical timestamps outside the fitted observations return NaN.
     Use ``update`` with successive batches to continue the recursion.
-    With time labels, only observations after the last fitted timestamp
-    enter the recursion. Refit to revise past observations. Each unlabelled
-    NumPy batch supplies new observations in column order. Its history
-    is indexed by position across the fitted batches.
+    With time labels, only observations after the current cutoff enter the
+    recursion. Refit to revise past observations. Each unlabelled NumPy
+    batch continues the fitted index in column order. With a datetime index
+    this requires a known frequency.
     With ``update_params=False``, the cutoff advances and the batch is
     excluded from the recursion and the history of fitted forecasts.
 
@@ -129,33 +129,54 @@ class ESLD(BaseForecaster):
         self._history = {}
         return self._update(y)
 
-    def _update(self, y, X=None, update_params=True):
-        """Continue the recursion on a new batch of demand observations."""
-        if not update_params:
-            return self
+    def _check_X_y(self, X=None, y=None, **kwargs):
+        """Align updates before the base class advances the cutoff."""
+        index = None
+        if self.is_fitted and isinstance(y, np.ndarray) and y.ndim <= 2:
+            last = self.cutoff[0]
+            if isinstance(last, pd.Timestamp):
+                freq = self.cutoff.freq
+                if freq is None:
+                    raise ValueError("Supply dated updates for an irregular series.")
+                index = pd.date_range(last, periods=len(y) + 1, freq=freq)[1:]
+            else:
+                index = last + np.arange(1, len(y) + 1)
 
+        X_inner, y_inner, X_schema, y_schema = super()._check_X_y(X=X, y=y, **kwargs)
+        if y_inner is not None and y_schema is None:
+            if self.is_fitted:
+                y_inner = self._new_orders(y_inner, index)
+            data = y_inner.to_numpy(dtype=float)
+            if not np.isfinite(data).all() or (data < 0).any():
+                raise ValueError("ESLD requires finite, non-negative real demand.")
+            if self.is_fitted and len(y_inner) == 0:
+                # A replay leaves the base class cutoff and remembered data intact.
+                y_inner = None
+        return X_inner, y_inner, X_schema, y_schema
+
+    def _new_orders(self, y, index):
+        """Continue unlabelled batches and trim overlaps in labelled windows."""
         if y.shape[1] != len(self._columns):
             raise ValueError("Supply the same number of items as in fit.")
-        if self._y_mtype_last_seen == "np.ndarray":
-            # Array batches arrive with a fresh RangeIndex.
-            times = range(len(self._history), len(self._history) + len(y))
-        else:
-            if not y.columns.equals(self._columns):
-                if not self._columns.isin(y.columns).all():
-                    raise ValueError("Supply the same item labels as in fit.")
-                y = y.loc[:, self._columns]
-            # Expanding windows in evaluate can include the entire fitted prefix.
-            if self._history:
-                last = next(reversed(self._history))
-                y = y.iloc[y.index.searchsorted(last, side="right") :]
-            times = y.index
+
+        if index is not None:
+            return pd.DataFrame(y.to_numpy(), index=index, columns=self._columns)
+
+        if not y.columns.equals(self._columns):
+            if not self._columns.isin(y.columns).all():
+                raise ValueError("Supply the same item labels as in fit.")
+            y = y.loc[:, self._columns]
+        # Expanding windows in evaluate can include the entire fitted prefix.
+        return y.iloc[y.index.searchsorted(self.cutoff[0], side="right") :]
+
+    def _update(self, y, X=None, update_params=True):
+        """Continue the recursion on a new batch of demand observations."""
+        if y is None or not update_params:
+            return self
 
         data = y.to_numpy(dtype=float)
-        if not np.isfinite(data).all() or (data < 0).any():
-            raise ValueError("ESLD requires finite, non-negative real demand.")
-
         alpha, beta = float(self.alpha), float(self.beta)
-        for time, orders in zip(times, data):
+        for time, orders in zip(y.index, data):
             self._history[time] = self._level
             self.elapsed_ += 1
             positive = orders > 0
@@ -180,20 +201,18 @@ class ESLD(BaseForecaster):
         return self
 
     def _update_predict_single(self, y, fh, X=None, update_params=True):
-        """Update once, preserving whether the batch had explicit time labels."""
+        """Process the aligned batch once, then forecast from the new cutoff."""
         self._update(y, update_params=update_params)
         return self._predict(fh, X)
 
     def _predict(self, fh, X):
         """Select historical one-step forecasts and repeat the current level."""
-        cutoff = self.cutoff
-        if self._y_mtype_last_seen == "np.ndarray":
-            cutoff = pd.Index([len(self._history) - 1])
-        index = fh.to_absolute_index(cutoff)
+        index = fh.to_absolute_index(self.cutoff)
+        cutoff = self.cutoff[0]
         values = np.empty((len(index), len(self._columns)))
         for i, time in enumerate(index):
             values[i] = (
-                self._history.get(time, np.nan) if time <= cutoff[0] else self._level
+                self._history.get(time, np.nan) if time <= cutoff else self._level
             )
         return pd.DataFrame(values, index=index, columns=self._columns)
 

@@ -113,6 +113,75 @@ def test_array_update(multivariate, combined):
     np.testing.assert_allclose(actual, ESLD().fit(y).predict(fh))
 
 
+@pytest.mark.parametrize("combined", [False, True])
+def test_array_cutoff(combined):
+    """Relative and absolute horizons share one origin across array batches."""
+    model = ESLD(beta=0.5).fit(np.array([8, 0, 0, 0]))
+    if combined:
+        actual = model.update_predict_single(np.array([0]), fh=[1])
+    else:
+        actual = model.update(np.array([0])).predict([1])
+    assert model.cutoff[0] == 4
+    absolute = ForecastingHorizon(model.cutoff + 1, is_relative=False)
+    np.testing.assert_array_equal(actual, 0)
+    np.testing.assert_array_equal(actual, model.predict(absolute))
+
+
+def test_frozen_array_update():
+    """Frozen rows advance the origin and keep their positions in history."""
+    model = ESLD(beta=0.5).fit(np.array([8, 0]))
+    model.update(np.zeros(4), update_params=False)
+    assert model.cutoff[0] == 5
+    np.testing.assert_allclose(model.predict([0, 1]).ravel(), [np.nan, 6])
+    model.update(np.array([0]))
+    assert model.cutoff[0] == 6
+    expected = [8, np.nan, np.nan, 6, 4]
+    np.testing.assert_allclose(model.predict([-5, -4, -1, 0, 1]).ravel(), expected)
+
+
+def test_replay():
+    """An entirely old labelled batch preserves the forecast origin."""
+    y = pd.Series([8, 0, 0, 0, 0])
+    model = ESLD(beta=0.5).set_config(remember_data=True).fit(y)
+    model.update(y.iloc[:2])
+    assert model.cutoff[0] == 4
+    pd.testing.assert_frame_equal(model._y, y.to_frame())
+    fh = ForecastingHorizon([2, 5], is_relative=False)
+    np.testing.assert_array_equal(model.predict(fh), [6, 0])
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.period_range("2021-01", periods=5, freq="M"),
+        pd.date_range("2021-01", periods=5, freq="D"),
+        pd.RangeIndex(31, 36),
+    ],
+)
+def test_mixed_updates(index):
+    """NumPy batches continue the fitted calendar before labelled updates resume."""
+    y = pd.Series([8, 0, 0, 0, 4], index=index, name="demand")
+    model = ESLD(beta=0.5).fit(y.iloc[:2])
+    model.update(y.iloc[2:3].to_numpy())
+    fh = ForecastingHorizon(index, is_relative=False)
+    np.testing.assert_array_equal(model.predict(fh).ravel(), [0, 8, 6, 4, 4])
+    model.update(y.iloc[3:])
+    pd.testing.assert_series_equal(model.predict(fh), model.clone().fit(y).predict(fh))
+
+
+def test_irregular_dates_require_labels():
+    """Reject positional updates when the next date is ambiguous."""
+    index = pd.to_datetime(["2021-01-01", "2021-01-04", "2021-02-12"])
+    y = pd.Series([8, 0, 0], index=index)
+    model = ESLD().fit(y)
+    fh = ForecastingHorizon(index)
+    expected = model.predict(fh)
+    with pytest.raises(ValueError, match="dated updates"):
+        model.update(np.array([1]))
+    assert model.cutoff[0] == index[-1]
+    pd.testing.assert_series_equal(model.predict(fh), expected)
+
+
 def test_multiple_items():
     """Order intervals and sizes are specific to each item."""
     y = pd.DataFrame({"spare": [0, 0, 9], "kit": [8, 0, 0], "other": [0, 0, 0]})
