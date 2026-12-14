@@ -450,7 +450,7 @@ class ARARForecaster(BaseForecaster):
     >>> plot_series(
     ...     y_train, y_test, y_pred, labels=["Train", "Test", "Forecast"],
     ...     title= "Forecast from Arar",
-    ...     pred_int=pred_int
+    ...     pred_interval=pred_int
     ... )  # doctest: +SKIP
     >>>
     >>> # Print model information
