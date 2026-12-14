@@ -565,15 +565,17 @@ class AutoResearchForecaster(BaseForecaster):
         description_method="basic",
         estimator_info="names",
     ):
-        assert estimator_info in {"names", "signatures", "docstrings"}, (
-            f"estimator_info must be one of 'names', 'signatures', or 'docstrings', "
-            f"got {estimator_info!r}"
-        )
+        if estimator_info not in {"names", "signatures", "docstrings"}:
+            raise ValueError(
+                f"estimator_info must be one of 'names', 'signatures', or 'docstrings', "
+                f"got {estimator_info!r}"
+            )
         # Validate description method
-        assert description_method in {"basic", "described_plot", "image"}, (
-            f"description_method must be one of 'basic', 'described_plot', or 'image', "
-            f"got {description_method!r}"
-        )
+        if description_method not in {"basic", "described_plot", "image"}:
+            raise ValueError(
+                f"description_method must be one of 'basic', 'described_plot', or 'image', "
+                f"got {description_method!r}"
+            )
         # Warn if litellm does not recognise the model as vision-capable.
         # The check can produce false-negatives for newer/custom models, so we
         # treat it as a warning rather than a hard error.
