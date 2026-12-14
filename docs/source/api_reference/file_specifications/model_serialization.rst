@@ -223,8 +223,10 @@ estimator retains all attributes after ``save`` returns. An attribute can be
 listed in only one of the two tags; listing it in both raises a
 ``ValueError`` in ``save``.
 
-Only attributes of the object on which ``save`` is called are selected.
-Native-artifact discovery does not inspect nested objects.
+Native artifacts are stored only for the object on which ``save`` is called.
+Objects nested in it, for example a forecaster inside a pipeline, are stored in
+``_obj`` as part of the pickled state. Skipped attributes are left out of nested
+objects as well, and also by plain ``pickle`` and by ``copy.deepcopy``.
 
 .. code-block:: python
 
@@ -246,7 +248,8 @@ Native-artifact discovery does not inspect nested objects.
     zero-shot estimator can, for example, reload a cached model from its
     configured model identifier when prediction is requested. Skipped
     attributes are removed, not set to ``None``, so they are missing after
-    loading.
+    loading or copying. Estimators that define their own ``__getstate__``
+    are responsible for leaving these attributes out themselves.
 
 Trainable estimators should use native artifacts for fitted weights. A
 zero-shot estimator may instead skip a cached model when it can reproduce that

@@ -320,6 +320,23 @@ class CINNForecaster(BaseDeepNetworkPyTorch):
             raise ValueError(f"Unknown torch artifact {name!r}.")
         return self._build_network(None)
 
+    def __getstate__(self):
+        """Return state with the network as state dict, FrEIA cannot be pickled."""
+        state = super().__getstate__()
+        network = state.pop("network", None)
+        if network is not None:
+            state["_state_dict"] = network.state_dict()
+        return state
+
+    def __setstate__(self, state):
+        """Restore state and rebuild the network from its state dict."""
+        state = dict(state)
+        state_dict = state.pop("_state_dict", None)
+        self.__dict__.update(state)
+        if state_dict is not None:
+            self.network = self._create_torch_artifact("network")
+            self.network.load_state_dict(state_dict)
+
     def _prepare_pretrain_series_data(self, series):
         """Prepare dataset from a single series for pretraining.
 

@@ -347,6 +347,17 @@ class _NativeArtifactStore:
 class _SerializationMixin:
     """Mixin containing serialization API for sktime base objects."""
 
+    def __getstate__(self):
+        """Return state for pickle and deepcopy, without skipped attributes.
+
+        ``save`` removes attributes tagged ``serialization:skip`` only from the object
+        it is called on. This method also removes them from objects nested in it,
+        e.g., a forecaster inside a pipeline. Constructor parameters are kept,
+        as ``get_params`` and ``clone`` need them.
+        """
+        skip = set(self.get_tag("serialization:skip", ())) - set(self.get_param_names())
+        return {k: v for k, v in self.__dict__.items() if k not in skip}
+
     def _validate_serialization_tags(self):
         """Raise if the serialization tags of self are inconsistent."""
         skip = self.get_tag("serialization:skip", ())

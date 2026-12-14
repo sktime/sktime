@@ -5,9 +5,11 @@ __author__ = ["geetu040"]
 
 import json
 import pickle
+from copy import deepcopy
 from io import BytesIO
 from zipfile import ZipFile, is_zipfile
 
+import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
@@ -19,6 +21,9 @@ from sktime.base._serialize import (
     _PretrainedArtifactBackend,
     _TorchStateDictArtifactBackend,
 )
+from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.compose import TransformedTargetForecaster
+from sktime.transformations.series.exponent import ExponentTransformer
 
 
 # test fixtures
@@ -91,6 +96,62 @@ class _ObjectWithConflictingTags(BaseObject):
 
     def __init__(self):
         self.model_ = "fitted"
+        super().__init__()
+
+
+class _ForecasterWithSkippedModel(BaseForecaster):
+    """Forecaster with a model that cannot be pickled and is rebuilt on demand.
+
+    The model is a generator, which neither pickle nor cloudpickle can serialize.
+    """
+
+    _tags = {
+        "y_inner_mtype": "pd.Series",
+        "capability:multivariate": False,
+        "requires-fh-in-fit": False,
+        "serialization:skip": ("model_",),
+    }
+
+    def _load_model(self):
+        """Return the model, and build it if it is missing."""
+        if not hasattr(self, "model_"):
+            self.model_ = (x for x in ())
+        return self.model_
+
+    def _fit(self, y, X, fh):
+        self._load_model()
+        self.last_value_ = y.iloc[-1]
+        self.name_ = y.name
+        return self
+
+    def _predict(self, fh, X):
+        self._load_model()
+        index = fh.to_absolute_index(self.cutoff)
+        return pd.Series(self.last_value_, index=index, name=self.name_)
+
+
+class _ForecasterWithOwnGetstate(_ForecasterWithSkippedModel):
+    """Forecaster that defines its own ``__getstate__`` and sets the model to None."""
+
+    def _load_model(self):
+        """Return the model, and build it if it is None."""
+        if getattr(self, "model_", None) is None:
+            self.model_ = (x for x in ())
+        return self.model_
+
+    def __getstate__(self):
+        """Return state with the model set to None."""
+        return {**self.__dict__, "model_": None}
+
+
+class _ObjectWithSkippedParameter(BaseObject):
+    """Object whose skip tag lists a constructor parameter and an attribute."""
+
+    _tags = {"serialization:skip": ("optimizer", "cache_")}
+
+    def __init__(self, optimizer=None):
+        self.optimizer = optimizer
+        self.cache_ = "cache"
         super().__init__()
 
 
@@ -298,6 +359,92 @@ def test_attribute_in_both_tags_raises(storage, tmp_path):
         _roundtrip(obj, storage, tmp_path)
 
     assert obj.model_ == "fitted"
+
+
+# nested objects, plain pickle and deepcopy
+NESTED_FORECASTERS = [_ForecasterWithSkippedModel, _ForecasterWithOwnGetstate]
+
+
+def _y_univariate():
+    """Return a small series."""
+    return pd.Series([1.0, 2.0, 3.0, 4.0], name="a")
+
+
+def _y_two_columns():
+    """Return a small data frame with two columns."""
+    return pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0], "b": [4.0, 3.0, 2.0, 1.0]})
+
+
+@pytest.mark.parametrize("forecaster_class", NESTED_FORECASTERS)
+@pytest.mark.parametrize("storage", ["memory", "file"])
+def test_skipped_attribute_in_pipeline(storage, forecaster_class, tmp_path):
+    """A forecaster with a skipped model can be saved inside a pipeline."""
+    pipe = TransformedTargetForecaster(
+        [("transform", ExponentTransformer()), ("forecast", forecaster_class())]
+    )
+    pipe.fit(_y_univariate(), fh=[1, 2])
+    expected = pipe.predict()
+
+    loaded = _roundtrip(pipe, storage, tmp_path)
+
+    inner = loaded.steps_[-1][1]
+    assert getattr(inner, "model_", None) is None
+    pd.testing.assert_series_equal(loaded.predict(), expected)
+    # the original keeps its model
+    assert pipe.steps_[-1][1].model_ is not None
+
+
+@pytest.mark.parametrize("forecaster_class", NESTED_FORECASTERS)
+@pytest.mark.parametrize("storage", ["memory", "file"])
+def test_skipped_attribute_multivariate_y(storage, forecaster_class, tmp_path):
+    """Column copies of a forecaster with a skipped model can be saved."""
+    forecaster = forecaster_class().fit(_y_two_columns(), fh=[1, 2])
+    expected = forecaster.predict()
+    assert forecaster.forecasters_.shape == (1, 2)
+
+    loaded = _roundtrip(forecaster, storage, tmp_path)
+
+    for inner in loaded.forecasters_.iloc[0]:
+        assert getattr(inner, "model_", None) is None
+    pd.testing.assert_frame_equal(loaded.predict(), expected)
+
+
+@pytest.mark.parametrize("forecaster_class", NESTED_FORECASTERS)
+@pytest.mark.parametrize(
+    "copy_function",
+    [lambda x: pickle.loads(pickle.dumps(x)), deepcopy],
+    ids=["pickle", "deepcopy"],
+)
+def test_skipped_attribute_plain_pickle_and_deepcopy(copy_function, forecaster_class):
+    """Skipped attributes are left out by plain pickle and by deepcopy."""
+    forecaster = forecaster_class().fit(_y_univariate(), fh=[1, 2])
+    expected = forecaster.predict()
+    model = forecaster.model_
+
+    copied = copy_function(forecaster)
+
+    assert getattr(copied, "model_", None) is None
+    pd.testing.assert_series_equal(copied.predict(), expected)
+    assert forecaster.model_ is model
+
+
+def test_skipped_constructor_parameter_is_kept_by_pickle():
+    """Plain pickle keeps constructor parameters, also if they are tagged as skip."""
+    obj = _ObjectWithSkippedParameter(optimizer="adam")
+
+    loaded = pickle.loads(pickle.dumps(obj))
+
+    assert loaded.get_params() == {"optimizer": "adam"}
+    assert loaded.clone().optimizer == "adam"
+    assert not hasattr(loaded, "cache_")
+
+
+def test_native_artifact_is_kept_by_pickle():
+    """Plain pickle and deepcopy keep native artifacts, only save moves them."""
+    obj = _ObjectWithNativeArtifact(value="model weights")
+
+    assert pickle.loads(pickle.dumps(obj)).model_.value == "model weights"
+    assert deepcopy(obj).model_.value == "model weights"
 
 
 # input validation tests
