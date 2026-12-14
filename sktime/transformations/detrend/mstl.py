@@ -9,6 +9,7 @@ from collections.abc import Sequence
 import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
+from sktime.transformations.detrend._deseasonalize import _combine_stl_history
 
 
 class MSTL(BaseTransformer):
@@ -25,6 +26,7 @@ class MSTL(BaseTransformer):
     ``transform`` uses the fitted observations as context. It decomposes the
     combined history when supplied values change or extend it, and returns
     only the requested time points. The fitted components remain unchanged.
+    At repeated timestamps, observations are matched in occurrence order.
     With ``periods=None``, later calls use the period inferred during fit.
     The decomposition treats consecutive rows as consecutive observations.
 
@@ -269,14 +271,13 @@ class MSTL(BaseTransformer):
         -------
         transformed version of X
         """
-        same_index = X.index.equals(self._X.index)
-        X_full = X if same_index else X.combine_first(self._X)
+        X_full, rows = _combine_stl_history(X, self._X)
         mstl = self.mstl_
         if not X_full.equals(self._X):
             mstl = self._make_mstl(X_full, self._periods).fit()
         ret_obj = self._make_return_object(X_full, mstl)
-        if not same_index:
-            return ret_obj.reindex(X.index)
+        if rows is not None:
+            return ret_obj.iloc[rows].set_axis(X.index)
         return ret_obj
 
     def _inverse_transform(self, X, y=None):

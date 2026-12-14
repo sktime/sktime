@@ -93,3 +93,27 @@ def test_stl_panel_transform(cls, params):
     expected = cls(**params).fit_transform(full).reindex(request.index)
     actual = cls(**params).fit(train).transform(request)
     pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    "cls, params", [(STLTransformer, {"sp": 7}), (MSTL, {"periods": [3, 7]})]
+)
+@pytest.mark.parametrize("components", [False, True])
+def test_stl_duplicate_timestamps(cls, params, components):
+    """Match observations in occurrence order at a repeated timestamp."""
+    index = pd.Index(np.repeat(np.arange(24), 2), name="time")
+    x = pd.Series(np.arange(48.0), index=index, name="load")
+    t = cls(**params, return_components=components)
+    fitted = t.fit_transform(x)
+    compare = (
+        pd.testing.assert_frame_equal if components else pd.testing.assert_series_equal
+    )
+    compare(t.transform(x.iloc[[4]]), fitted.iloc[[4]])
+
+    # Replace only the first observation at time 2 and both at time 3.
+    rows = [4, 6, 7]
+    request = (x.iloc[rows] + 10).rename_axis("requested")
+    updated = x.copy()
+    updated.iloc[rows] += 10
+    expected = t.clone().fit_transform(updated).iloc[rows]
+    compare(t.transform(request), expected.rename_axis("requested"))
