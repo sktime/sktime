@@ -6,9 +6,9 @@ import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-# numpy3D first so nested public input converts instance-wise
-# (avoids union-of-timestamps reshape errors via pd-multiindex); nested_univ dropped
-SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]
+# df-list first: keeps column labels, instance order and unequal lengths when
+# nested public input is converted (nested_univ dropped, #10716)
+SUPPORTED_MTYPES = ["df-list", "numpy3D", "pd-multiindex"]
 
 
 def _trafo_diag(fun):

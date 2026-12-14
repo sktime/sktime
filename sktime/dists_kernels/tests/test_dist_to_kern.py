@@ -19,7 +19,7 @@ def test_drops_nested_univ(cls):
     inner = est.get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
     assert set(inner) == {"numpy3D", "df-list", "pd-multiindex"}
-    assert inner[0] == "numpy3D"
+    assert inner[0] == "df-list"
 
     X = convert_to(
         _make_panel_X(n_instances=4, n_columns=2, n_timepoints=5, random_state=0),
@@ -44,7 +44,17 @@ def test_nested_distinct_time_index(cls):
             ]
         }
     )
-    est = cls(DtwDist()) if cls is KernelFromDist else cls(DtwDist())
+    est = cls(DtwDist())
     mat = est.fit(X).transform(X)
     assert mat.shape == (2, 2)
-    assert np.isfinite(np.nan_to_num(mat, nan=0.0)).all()
+    assert np.isfinite(mat).all()
+
+
+@pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
+def test_nested_unequal_length(cls):
+    """Nested unequal-length input still works via a ragged representation."""
+    from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
+
+    X = pd.DataFrame({"a": [pd.Series([1.0, 2.0]), pd.Series([3.0, 4.0, 5.0])]})
+    mat = cls(ConstantPwTrafoPanel(constant=1.0)).fit(X).transform(X)
+    assert mat.shape == (2, 2)
