@@ -31,3 +31,22 @@ def test_TSB(alpha, beta, fh, expected_forecast):
     np.testing.assert_almost_equal(
         y_pred, np.full(len(fh), expected_forecast), decimal=5
     )
+
+
+@pytest.mark.parametrize("alpha", [-0.1, 1.1, np.nan])
+def test_invalid_alpha(alpha):
+    """Test that invalid alpha raises ValueError."""
+    y = load_PBS_dataset()
+
+    with pytest.raises(ValueError, match="alpha"):
+        TSB(alpha=alpha).fit(y)
+
+
+@pytest.mark.parametrize("beta", [-0.1, 1.1, np.nan])
+def test_invalid_beta(beta):
+    """Test that invalid beta raises ValueError."""
+    y = load_PBS_dataset()
+
+    with pytest.raises(ValueError, match="beta"):
+        TSB(beta=beta).fit(y)
+        
