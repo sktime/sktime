@@ -232,11 +232,44 @@ def _coerce_boolean_mask(anomalies):
     return np.asarray(anomalies, dtype=bool)
 
 
-def _extract_interval_bounds(intervals):
-    """Extract (left, right) pairs from interval DataFrames, Series, or iterables."""
+def _is_int_position(value):
+    """Return True if value is a non-boolean integer scalar."""
+    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+
+
+def _resolve_iloc_position(pos, index, allow_end=False):
+    """Map an integer iloc position onto an index coordinate.
+
+    When ``allow_end=True``, an exclusive right endpoint equal to ``len(index)``
+    is extrapolated one step past ``index[-1]`` if the index supports addition
+    and subtraction (falling back to ``index[-1]`` otherwise).
+    """
+    n = len(index)
+    if n == 0:
+        raise ValueError("Cannot map iloc positions onto an empty series.")
+    pos_int = int(pos)
+    if allow_end and pos_int == n:
+        if n >= 2:
+            try:
+                return index[-1] + (index[-1] - index[-2])
+            except TypeError:
+                return index[-1]
+        return index[-1]
+    return index[pos_int]
+
+
+def _extract_interval_bounds(intervals, index=None):
+    """Extract (left, right) pairs from interval DataFrames, Series, or iterables.
+
+    When ``intervals`` is a DataFrame with an ``"ilocs"`` column or a Series named
+    ``"ilocs"`` (the standard output of sktime detectors), integer interval bounds
+    are treated as positional indices and mapped onto ``index`` if provided.
+    """
+    is_ilocs = False
     if isinstance(intervals, pd.DataFrame):
         if "ilocs" in intervals.columns:
             raw = intervals["ilocs"]
+            is_ilocs = True
         elif intervals.shape[1] == 1:
             raw = intervals.iloc[:, 0]
         else:
@@ -244,28 +277,66 @@ def _extract_interval_bounds(intervals):
                 "Expected intervals DataFrame with an 'ilocs' column or a single "
                 f"interval column, got columns {list(intervals.columns)}."
             )
+    elif isinstance(intervals, pd.Series):
+        raw = intervals
+        is_ilocs = intervals.name == "ilocs"
     else:
         raw = intervals
 
     bounds = []
     for interval in raw:
         if hasattr(interval, "left") and hasattr(interval, "right"):
-            bounds.append((interval.left, interval.right))
+            left, right = interval.left, interval.right
         else:
             left, right = interval
-            bounds.append((left, right))
+        if is_ilocs and index is not None:
+            if _is_int_position(left):
+                left = _resolve_iloc_position(left, index, allow_end=False)
+            if _is_int_position(right):
+                right = _resolve_iloc_position(right, index, allow_end=True)
+        bounds.append((left, right))
     return bounds
 
 
-def _coerce_change_points(change_points):
-    """Coerce scalar, Series, DataFrame, or sequence of change points to a list."""
+def _coerce_change_points(change_points, index=None):
+    """Coerce scalar, Series, DataFrame, or sequence of change points to a list.
+
+    When ``change_points`` is a DataFrame with an ``"ilocs"`` column or a Series
+    named ``"ilocs"`` (the standard output of sktime change point detectors),
+    integer values are treated as positional indices and mapped onto ``index``
+    if provided.
+    """
     if change_points is None:
         return []
-    if isinstance(change_points, (pd.DataFrame, pd.Series)):
-        return list(change_points.values.flatten())
-    if isinstance(change_points, (list, tuple, np.ndarray, pd.Index)):
-        return list(change_points)
-    return [change_points]
+
+    is_ilocs = False
+    if isinstance(change_points, pd.DataFrame):
+        if "ilocs" in change_points.columns:
+            values = list(change_points["ilocs"])
+            is_ilocs = True
+        elif change_points.shape[1] == 1:
+            values = list(change_points.iloc[:, 0])
+        else:
+            raise ValueError(
+                "Expected change points DataFrame with an 'ilocs' column or a single "
+                f"column, got columns {list(change_points.columns)}."
+            )
+    elif isinstance(change_points, pd.Series):
+        values = list(change_points)
+        is_ilocs = change_points.name == "ilocs"
+    elif isinstance(change_points, (list, tuple, np.ndarray, pd.Index)):
+        values = list(change_points)
+    else:
+        values = [change_points]
+
+    if is_ilocs and index is not None:
+        return [
+            _resolve_iloc_position(cp, index, allow_end=False)
+            if _is_int_position(cp)
+            else cp
+            for cp in values
+        ]
+    return values
 
 
 def plot_series_with_anomalies(
@@ -377,8 +448,9 @@ def plot_series_with_anomaly_intervals(
     predicted_intervals : pd.DataFrame, pd.Series, pd.IntervalIndex, or iterable,
         optional
         Predicted anomaly intervals, e.g., the DataFrame returned by ``CAPA.predict``
-        (with an ``"ilocs"`` column of ``pd.Interval`` objects) or an iterable of
-        ``pd.Interval`` / ``(left, right)`` pairs.
+        (with an ``"ilocs"`` column of positional integer ``pd.Interval`` objects,
+        which are mapped onto ``y.index``) or an iterable of ``pd.Interval`` /
+        ``(left, right)`` pairs in ``y.index`` coordinates.
     title : str, optional (default=None)
         Title to set on the axes.
     xlabel : str, optional (default=None)
@@ -423,11 +495,11 @@ def plot_series_with_anomaly_intervals(
 
     if true_anomalies is not None:
         mask = _coerce_boolean_mask(true_anomalies)
-        ax.plot(y_ser.loc[mask], label=label_true)
+        ax.plot(y_ser.where(mask), label=label_true)
 
     if predicted_intervals is not None:
         for i, (left, right) in enumerate(
-            _extract_interval_bounds(predicted_intervals)
+            _extract_interval_bounds(predicted_intervals, index=y_ser.index)
         ):
             label = label_predicted if i == 0 else None
             ax.axvspan(
@@ -476,8 +548,9 @@ def plot_series_with_change_points(
         Ground-truth change point location(s) matching ``y.index`` (e.g., timestamps
         or integer positions).
     predicted_change_points : scalar, sequence, pd.Series, or pd.DataFrame, optional
-        Predicted change point location(s), e.g., output of
-        ``BinarySegmentation.fit_predict``.
+        Predicted change point location(s), e.g., the DataFrame with an ``"ilocs"``
+        column returned by ``BinarySegmentation.fit_predict`` (positional integers
+        are mapped onto ``y.index``) or explicit ``y.index`` coordinates.
     title : str, optional (default=None)
         Title to set on the axes.
     xlabel : str, optional (default=None)
@@ -520,11 +593,15 @@ def plot_series_with_change_points(
 
     ax.plot(y_ser)
 
-    for i, cp in enumerate(_coerce_change_points(true_change_points)):
+    for i, cp in enumerate(
+        _coerce_change_points(true_change_points, index=y_ser.index)
+    ):
         label = label_true if i == 0 else None
         ax.axvline(cp, color=true_color, linestyle=linestyle, label=label)
 
-    for i, cp in enumerate(_coerce_change_points(predicted_change_points)):
+    for i, cp in enumerate(
+        _coerce_change_points(predicted_change_points, index=y_ser.index)
+    ):
         label = label_predicted if i == 0 else None
         ax.axvline(cp, color=predicted_color, linestyle=linestyle, label=label)
 
@@ -534,9 +611,7 @@ def plot_series_with_change_points(
         ax.set_xlabel(xlabel)
     if ylabel is not None:
         ax.set_ylabel(ylabel)
-    if legend and (
-        true_change_points is not None or predicted_change_points is not None
-    ):
+    if legend and ax.get_legend_handles_labels()[0]:
         ax.legend()
 
     return fig, ax

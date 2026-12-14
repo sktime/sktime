@@ -214,3 +214,108 @@ def test_plot_series_with_change_points():
     assert fig_out is fig_in
     assert ax_out is ax_in
     plt.close(fig_in)
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="matplotlib is required for plotting.",
+)
+def test_plot_series_with_anomaly_intervals_gaps_and_ilocs():
+    """Verify separated true anomalies keep NaN gaps and ilocs map onto y.index."""
+    import matplotlib.dates as mdates
+    import matplotlib.pyplot as plt
+
+    # Separated true anomaly runs should preserve NaN gaps instead of connecting
+    y_gap = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    mask = pd.Series([True, True, False, False, True, True])
+    fig, ax = plot_series_with_anomaly_intervals(y_gap, true_anomalies=mask)
+    anom_ydata = np.asarray(ax.lines[1].get_ydata(), dtype=float)
+    assert np.isnan(anom_ydata[2]) and np.isnan(anom_ydata[3])
+    assert not np.isnan(anom_ydata[0]) and not np.isnan(anom_ydata[5])
+    plt.close(fig)
+
+    # Positional "ilocs" intervals on DatetimeIndex (including right == len(y))
+    dates = pd.date_range("2020-01-01", periods=10, freq="D")
+    y_dt = pd.Series(np.arange(10, dtype=float), index=dates)
+    ilocs_df = pd.DataFrame(
+        {
+            "ilocs": [
+                pd.Interval(2, 5, closed="left"),
+                pd.Interval(8, 10, closed="left"),
+            ],
+            "labels": [1, 1],
+        }
+    )
+    fig, ax = plot_series_with_anomaly_intervals(y_dt, predicted_intervals=ilocs_df)
+    assert len(ax.patches) == 2
+    p0, p1 = ax.patches[0], ax.patches[1]
+    assert np.isclose(p0.get_x(), mdates.date2num(dates[2]))
+    assert np.isclose(p0.get_x() + p0.get_width(), mdates.date2num(dates[5]))
+    assert np.isclose(p1.get_x(), mdates.date2num(dates[8]))
+    assert np.isclose(
+        p1.get_x() + p1.get_width(), mdates.date2num(dates[-1] + pd.Timedelta(days=1))
+    )
+    plt.close(fig)
+
+    # Offset integer index: "ilocs" maps positionally, tuples stay direct coordinates
+    y_off = pd.Series(np.arange(10, dtype=float), index=range(100, 110))
+    fig, ax = plot_series_with_anomaly_intervals(
+        y_off,
+        predicted_intervals=pd.DataFrame({"ilocs": [pd.Interval(1, 4, closed="left")]}),
+    )
+    p = ax.patches[0]
+    assert np.isclose(p.get_x(), 101)
+    assert np.isclose(p.get_x() + p.get_width(), 104)
+    plt.close(fig)
+
+    fig, ax = plot_series_with_anomaly_intervals(
+        y_off, predicted_intervals=[(102, 106)]
+    )
+    p = ax.patches[0]
+    assert np.isclose(p.get_x(), 102)
+    assert np.isclose(p.get_x() + p.get_width(), 106)
+    plt.close(fig)
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="matplotlib is required for plotting.",
+)
+def test_plot_series_with_change_points_ilocs_mapping():
+    """Verify positional ilocs map onto DatetimeIndex and offset indices."""
+    import matplotlib.pyplot as plt
+
+    dates = pd.date_range("1980-01-01", periods=60, freq="MS")
+    y = pd.Series(np.arange(60, dtype=float), index=dates, name="KSI")
+    actual_cp = datetime.datetime(1983, 2, 1)
+    # Standard BaseDetector.predict() format with integer positional "ilocs"
+    predicted_ilocs = pd.DataFrame({"ilocs": [12, 36], "labels": [1, 2]})
+
+    fig, ax = plot_series_with_change_points(
+        y,
+        true_change_points=actual_cp,
+        predicted_change_points=predicted_ilocs,
+    )
+    # lines[0] is series, lines[1] is actual_cp, lines[2..3] are predicted_ilocs
+    assert len(ax.lines) == 4
+    assert pd.Timestamp(ax.lines[1].get_xdata()[0]) == pd.Timestamp(actual_cp)
+    assert pd.Timestamp(ax.lines[2].get_xdata()[0]) == dates[12]
+    assert pd.Timestamp(ax.lines[3].get_xdata()[0]) == dates[36]
+    plt.close(fig)
+
+    # Empty ilocs DataFrame should plot cleanly without legend warnings
+    empty_ilocs = pd.DataFrame({"ilocs": pd.array([], dtype="int64")})
+    fig, ax = plot_series_with_change_points(y, predicted_change_points=empty_ilocs)
+    assert len(ax.lines) == 1
+    plt.close(fig)
+
+    # Offset integer index: "ilocs" maps positionally, plain list stays coordinate
+    y_off = pd.Series(np.arange(10, dtype=float), index=range(100, 110))
+    fig, ax = plot_series_with_change_points(
+        y_off,
+        true_change_points=[103],
+        predicted_change_points=pd.DataFrame({"ilocs": [6]}),
+    )
+    assert np.isclose(ax.lines[1].get_xdata()[0], 103)
+    assert np.isclose(ax.lines[2].get_xdata()[0], 106)
+    plt.close(fig)
