@@ -37,6 +37,21 @@ class TwoSampleTTest(BaseBenchmarkAnalyzer):
     pandas.DataFrame
         Columns ``["estimator_1", "estimator_2", "statistic", "p_val"]``, plus a
         boolean ``"significant"`` column when ``correction="bonferroni"``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.benchmarking.analysis import TwoSampleTTest
+    >>> results = pd.DataFrame(
+    ...     {
+    ...         "validation_id": ["ds1", "ds2", "ds3", "ds4", "ds5"] * 2,
+    ...         "model_id": ["m1"] * 5 + ["m2"] * 5,
+    ...         "mse_mean": [0.11, 0.16, 0.13, 0.15, 0.12]
+    ...         + [0.29, 0.24, 0.33, 0.27, 0.31],
+    ...     }
+    ... )
+    >>> test = TwoSampleTTest(correction="bonferroni", alpha=0.05)
+    >>> res = test.evaluate(results)
     """
 
     _tags = {"property:analyzer_type": "pairwise"}

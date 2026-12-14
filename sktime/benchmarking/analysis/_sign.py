@@ -21,6 +21,20 @@ class SignTest(BaseBenchmarkAnalyzer):
     -------
     pandas.DataFrame
         Columns ``["estimator_1", "estimator_2", "p_val"]``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.benchmarking.analysis import SignTest
+    >>> results = pd.DataFrame(
+    ...     {
+    ...         "validation_id": ["t1", "t2", "t3", "t4", "t5"] * 2,
+    ...         "model_id": ["forecaster_a"] * 5 + ["forecaster_b"] * 5,
+    ...         "mape_mean": [0.08, 0.11, 0.09, 0.13, 0.10]
+    ...         + [0.15, 0.14, 0.18, 0.16, 0.19],
+    ...     }
+    ... )
+    >>> res = SignTest().evaluate(results)
     """
 
     _tags = {"property:analyzer_type": "pairwise"}
