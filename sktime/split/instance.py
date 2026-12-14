@@ -18,27 +18,48 @@ from sktime.utils.multiindex import apply_split
 class InstanceSplitter(BaseSplitter):
     r"""Splitter that applies an sklearn instance splitter to a panel of time series.
 
-    For splitter ``cv``, applies ``cv`` to the instance index of ``y``.
-    The instance index are all levels of a hierarchical or panel index,
-    except the last, temporal one.
+    For a panel or hierarchical index, the instance key of a row is the tuple
+    of all its index levels except the last (time) level. Let
+    :math:`(i_0, \ldots, i_{m-1})` be the distinct instance keys, in the order
+    in which they first appear in ``y``. The splitter ``cv`` operates on this
+    sequence of instance keys.
 
-    Returned split iloc and loc indices are in reference to the original ``y``,
-    not the instance index.
+    If ``cv`` returns ordered training and test instance positions
+    :math:`A_k` and :math:`B_k` for fold :math:`k`, the corresponding training
+    and test folds concatenate all rows of instance :math:`i_j` for each
+    :math:`j` in :math:`A_k` and :math:`B_k`, respectively. Rows within each
+    instance retain their order in ``y``. Instances may have different lengths
+    and irregular time indices, since each selected instance contributes all
+    its observed rows. The split indices refer to the original ``y``.
+
+    The number of folds is determined by ``cv.get_n_splits(instance_index)``.
 
     Parameters
     ----------
-    cv : sklearn splitter
-        splitter for the instance index
+    cv : scikit-learn compatible splitter
+        Splitter for the instance index. Its ``split`` and ``get_n_splits``
+        methods must accept that index without additional target or group inputs.
 
     Examples
     --------
-    >>> from sktime.split import InstanceSplitter
-    >>> from sktime.utils._testing.hierarchical import _make_hierarchical
+    The rows below interleave instances. The first test fold holds out every
+    row of instance ``c``, the first key encountered in the index.
+
+    >>> import pandas as pd
     >>> from sklearn.model_selection import KFold
+    >>> from sktime.split import InstanceSplitter
     >>>
-    >>> y = _make_hierarchical()
+    >>> index = pd.MultiIndex.from_tuples(
+    ...     [("c", 1), ("a", 2), ("c", 4), ("b", 3), ("a", 7), ("c", 9)],
+    ...     names=["instance", "time"],
+    ... )
     >>> splitter = InstanceSplitter(KFold(n_splits=3))
-    >>> list(splitter.split(y))  # doctest: +SKIP
+    >>> splitter.get_n_splits(index)
+    3
+    >>> [(train.tolist(), test.tolist()) for train, test in splitter.split(index)]
+    [([1, 4, 3], [0, 2, 5]), ([0, 2, 5, 3], [1, 4]), ([0, 2, 5, 1, 4], [3])]
+    >>> next(splitter.split_loc(index))[1].tolist()
+    [('c', 1), ('c', 4), ('c', 9)]
     """
 
     _tags = {
@@ -69,13 +90,13 @@ class InstanceSplitter(BaseSplitter):
     def get_n_splits(self, y=None) -> int:
         """Return the number of splits.
 
-        This will always be equal to the number of splits
-        of ``self.cv`` on ``self.y_template``.
+        Delegates to ``cv.get_n_splits`` on the distinct instance keys of ``y``.
 
         Parameters
         ----------
-        y : pd.Series or pd.Index, optional (default=None)
-            Time series to split
+        y : pd.Series, pd.DataFrame or pd.MultiIndex, default=None
+            Panel or hierarchical data, or its index, used to derive the
+            instance keys. Must be provided to determine the number of folds.
 
         Returns
         -------
