@@ -9,6 +9,15 @@ from sktime.forecasting.croston import Croston
 from sktime.tests.test_switch import run_test_for_class
 
 
+@pytest.mark.parametrize("smoothing", [-0.1, 2.0, np.nan, np.inf])
+def test_croston_rejects_invalid_smoothing(smoothing):
+    """Reject invalid smoothing before forecasting nonnegative demand."""
+    y = pd.Series([10, 0, 5, 0, 8, 0, 0, 3])
+
+    with pytest.raises(ValueError, match=r"smoothing.*\[0, 1\]"):
+        Croston(smoothing=smoothing).fit(y)
+
+
 @pytest.mark.skipif(
     not run_test_for_class(Croston),
     reason="run test only if softdeps are present and incrementally (if requested)",
