@@ -22,6 +22,12 @@ class MSTL(BaseTransformer):
     ``fit`` stores the decomposed values in self.trend_, self.seasonal_, and
     self.resid_.
 
+    ``transform`` uses the fitted observations as context. It decomposes the
+    combined history when supplied values change or extend it, and returns
+    only the requested time points. The fitted components remain unchanged.
+    With ``periods=None``, later calls use the period inferred during fit.
+    The decomposition treats consecutive rows as consecutive observations.
+
     If ``return_components=False``, then ``transform`` returns a pd.Series of the
     deseasonalized values, i.e., trend plus residual component.
     The individual seasonal and residual components can be found in
@@ -221,20 +227,25 @@ class MSTL(BaseTransformer):
 
         super().__init__()
 
-    def _fit(self, X, y=None):
+    def _make_mstl(self, X, periods):
+        """Keep the pandas index and pass fresh options to statsmodels."""
         from statsmodels.tsa.seasonal import MSTL as _MSTL
 
-        self._X = X
-
-        self.mstl_ = _MSTL(
+        return _MSTL(
             X,
-            periods=self.periods,
+            periods=periods,
             windows=self.windows,
             lmbda=self.lmbda,
             iterate=self.iterate,
-            stl_kwargs=self.stl_kwargs,
-        ).fit()
+            # statsmodels pops iteration options from this dictionary.
+            stl_kwargs=None if self.stl_kwargs is None else self.stl_kwargs.copy(),
+        )
 
+    def _fit(self, X, y=None):
+        self._X = X.copy()
+        model = self._make_mstl(self._X, self.periods)
+        self._periods = model.periods if self.periods is None else self.periods
+        self.mstl_ = model.fit()
         self.seasonal_ = _coerce_to_df(self.mstl_.seasonal)
         self.resid_ = pd.Series(self.mstl_.resid, index=X.index)
         self.trend_ = pd.Series(self.mstl_.trend, index=X.index)
@@ -258,24 +269,14 @@ class MSTL(BaseTransformer):
         -------
         transformed version of X
         """
-        from statsmodels.tsa.seasonal import MSTL as _MSTL
-
-        # fit again if indices not seen, but don't store anything
-        if not X.index.equals(self._X.index):
-            X_full = X.combine_first(self._X)
-            new_mstl = _MSTL(
-                X_full.values,
-                periods=self.periods,
-                windows=self.windows,
-                lmbda=self.lmbda,
-                iterate=self.iterate,
-                stl_kwargs=self.stl_kwargs,
-            ).fit()
-
-            ret_obj = self._make_return_object(X_full, new_mstl)
-        else:
-            ret_obj = self._make_return_object(X, self.mstl_)
-
+        same_index = X.index.equals(self._X.index)
+        X_full = X if same_index else X.combine_first(self._X)
+        mstl = self.mstl_
+        if not X_full.equals(self._X):
+            mstl = self._make_mstl(X_full, self._periods).fit()
+        ret_obj = self._make_return_object(X_full, mstl)
+        if not same_index:
+            return ret_obj.reindex(X.index)
         return ret_obj
 
     def _inverse_transform(self, X, y=None):
