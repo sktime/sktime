@@ -75,14 +75,18 @@ class PlateauFinder(BaseTransformer):
         """
         # get column name
         column_name = X.columns[0]
-        instances = X.index.get_level_values(0).unique()
 
         self._starts = []
         self._lengths = []
+        instances = []
 
         # find plateaus (segments of the same value)
         # keep input dtype (avoid float casting that collapses large int64 values)
-        for _, series in X[column_name].groupby(level=0, sort=False):
+        # observed=True: skip unused categorical levels; dropna=False: keep NaN labels
+        # record group key so results stay paired with labels (ordered categoricals)
+        for inst, series in X[column_name].groupby(
+            level=0, sort=False, observed=True, dropna=False
+        ):
             x = np.asarray(series)
 
             # find indices of transition
@@ -107,10 +111,11 @@ class PlateauFinder(BaseTransformer):
             starts = starts[lengths >= self.min_length]
             lengths = lengths[lengths >= self.min_length]
 
+            instances.append(inst)
             self._starts.append(starts)
             self._lengths.append(lengths)
 
-        # put into dataframe; keep instance labels from the panel index
+        # put into dataframe; index from group keys (aligned with results)
         column_prefix = "{}_{}".format(
             column_name,
             "nan" if np.isnan(self.value) else str(self.value),
