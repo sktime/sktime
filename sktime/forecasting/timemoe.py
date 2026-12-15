@@ -377,6 +377,14 @@ class TimeMoEForecaster(BaseForecaster):
         """
         self._cur_y = y
         self._cur_X = X
+        # a refit after pretrain resets the tags but keeps the fine-tuned model_
+        if self.state == "pretrained":
+            self.set_tags(
+                **{
+                    "serialization:native_artifacts": ("model_",),
+                    "serialization:skip": (),
+                }
+            )
         config = self._config
         if isinstance(y, pd.DataFrame) and y.shape[1] > 1:
             config["input_size"] = y.shape[1]

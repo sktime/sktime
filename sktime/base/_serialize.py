@@ -218,9 +218,17 @@ class _LightningCheckpointArtifactBackend(_NativeArtifactBackend):
 
     def load(self, path, record, *, estimator, name):
         """Load a Lightning model checkpoint."""
+        import inspect
+
         cls = self._load_class(record)
         checkpoint_path = path / "model.ckpt"
-        return cls.load_from_checkpoint(checkpoint_path)
+        # hyperparameters can hold any object, e.g. functools.partial, which
+        # torch>=2.6 refuses by default. The checkpoint comes from the same
+        # archive as the pickled estimator, so it is trusted just as much.
+        kwargs = {}
+        if "weights_only" in inspect.signature(cls.load_from_checkpoint).parameters:
+            kwargs["weights_only"] = False
+        return cls.load_from_checkpoint(checkpoint_path, **kwargs)
 
 
 class _TorchStateDictArtifactBackend(_NativeArtifactBackend):

@@ -235,6 +235,19 @@ class BaseDeepNetworkPyTorch(BaseForecaster):
 
         return self._build_network(pred_len)
 
+    def _load_native_artifacts(self, path):
+        """Load native artifacts, then point the optimizer at the loaded network.
+
+        The pickled optimizer holds copies of the network weights, so a later
+        ``pretrain`` would train those copies instead of ``network``.
+        """
+        super()._load_native_artifacts(path)
+
+        optimizer = getattr(self, "_optimizer", None)
+        if optimizer is not None and getattr(self, "network", None) is not None:
+            self._optimizer = self._instantiate_optimizer()
+            self._optimizer.load_state_dict(optimizer.state_dict())
+
     def _pretrain_update(self, y, X=None, fh=None):
         """Update pretrained network with additional panel data.
 

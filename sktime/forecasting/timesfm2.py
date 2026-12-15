@@ -30,8 +30,6 @@ from sktime.forecasting.base import BaseForecaster
 from sktime.split import temporal_train_test_split
 from sktime.utils.singleton import _multiton
 
-_DEFAULT_PEFT_CONFIG = object()
-
 
 class TimesFM2Forecaster(BaseForecaster):
     """TimesFM-2.x forecaster via Hugging Face ``transformers``.
@@ -526,6 +524,14 @@ class TimesFM2Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
+        # a refit after pretrain resets the tags but keeps the fine-tuned model_
+        if self.state == "pretrained":
+            self.set_tags(
+                **{
+                    "serialization:native_artifacts": ("model_",),
+                    "serialization:skip": (),
+                }
+            )
         self.model_ = self._load_model()
         self.context_ = y
 
@@ -760,9 +766,13 @@ class TimesFM2Forecaster(BaseForecaster):
         return self.model_
 
     def _load_base_model_for_peft(self):
-        """Load the base TimesFM model needed to restore a PEFT adapter."""
-        return _CachedTimesFM2(
-            key=self._get_unique_key(peft_config=None),
+        """Load the base TimesFM model needed to restore a PEFT adapter.
+
+        Not taken from the cache: PEFT injects the adapter into this model, which
+        would change the cached model that other forecasters share.
+        """
+        return _TimesFM2Loader(
+            key=None,
             model_path=self.model_path,
             config=self.config,
             device_map=self.device_map,
@@ -781,7 +791,7 @@ class TimesFM2Forecaster(BaseForecaster):
             return {"model": self._load_base_model_for_peft()}
         return {}
 
-    def _get_unique_key(self, peft_config=_DEFAULT_PEFT_CONFIG):
+    def _get_unique_key(self):
         """Build cache key for the multiton model loader.
 
         Returns
@@ -796,9 +806,7 @@ class TimesFM2Forecaster(BaseForecaster):
             "device_map": self.device_map,
             "dtype": self.dtype,
             "quantization_config": self.quantization_config,
-            "peft_config": (
-                self.peft_config if peft_config is _DEFAULT_PEFT_CONFIG else peft_config
-            ),
+            "peft_config": self.peft_config,
         }
         return str(sorted(key.items()))
 
@@ -870,13 +878,12 @@ class TimesFM2Forecaster(BaseForecaster):
         ]
 
 
-@_multiton
-class _CachedTimesFM2:
-    """Multiton-backed cache wrapper for a loaded TimesFM model.
+class _TimesFM2Loader:
+    """Loader for a TimesFM model, cached version is ``_CachedTimesFM2``.
 
-    Instances are keyed externally (via :class:`TimesFM2Forecaster`) so that
-    repeated forecasters with equivalent loading parameters can share a single
-    model instance in memory.
+    In ``_CachedTimesFM2``, instances are keyed externally (via
+    :class:`TimesFM2Forecaster`) so that repeated forecasters with equivalent
+    loading parameters can share a single model instance in memory.
 
     Parameters
     ----------
@@ -1001,6 +1008,9 @@ class _CachedTimesFM2:
             model = model.to(dtype=self.dtype)
 
         return model
+
+
+_CachedTimesFM2 = _multiton(_TimesFM2Loader)
 
 
 def _get_timesfm_model_class(config):

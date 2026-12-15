@@ -872,8 +872,12 @@ class LagLlamaForecaster(BaseForecaster):
                 "in-sample forecasting is not supported by LagLlamaForecaster"
             )
 
-        # If already pretrained, predictor_ exists - just return
-        # (pretrain sets up the model, fit just sets context)
+        # If already pretrained, use the fine-tuned network and just return
+        # (pretrain sets up the model, fit just sets context).
+        # save and deepcopy drop predictor_, it is rebuilt from prediction_net_
+        if getattr(self, "prediction_net_", None) is not None:
+            self._ensure_predictor_loaded(fh)
+            return self
         if hasattr(self, "predictor_") and self.predictor_ is not None:
             return self
 

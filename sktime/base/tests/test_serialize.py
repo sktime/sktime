@@ -622,6 +622,30 @@ def test_lightning_artifact_backend(tmp_path):
     _assert_torch_state_equal(model, loaded)
 
 
+@pytest.mark.skipif(not LIGHTNING_AVAILABLE, reason="requires lightning and torch")
+def test_lightning_artifact_backend_object_hparams(tmp_path):
+    """Lightning checkpoints load when hyperparameters hold non-data objects."""
+    from functools import partial
+
+    from lightning.pytorch.demos.boring_classes import BoringModel
+
+    model = BoringModel()
+    model.save_hyperparameters({"activation": partial(max, 0)})
+    backend = _LightningCheckpointArtifactBackend()
+    path = tmp_path / "lightning"
+    path.mkdir()
+
+    backend.save(model, path, estimator=None, name="model")
+    loaded = backend.load(
+        path,
+        _artifact_record(model),
+        estimator=None,
+        name="model",
+    )
+
+    _assert_torch_state_equal(model, loaded)
+
+
 @pytest.mark.skipif(not TORCH_AVAILABLE, reason="requires torch")
 def test_torch_state_dict_artifact_backend(tmp_path):
     """Torch modules are rebuilt and loaded from CPU state dictionaries."""
@@ -650,3 +674,33 @@ def test_torch_state_dict_artifact_backend(tmp_path):
 
     assert (path / "state_dict.pt").exists()
     _assert_torch_state_equal(model, loaded)
+
+
+@pytest.mark.skipif(not TORCH_AVAILABLE, reason="requires torch")
+def test_torch_forecaster_pretrain_after_load():
+    """A second pretrain after load trains the loaded network, as without saving."""
+    import torch
+
+    from sktime.forecasting.ltsf import LTSFLinearForecaster
+    from sktime.utils._testing.hierarchical import _make_hierarchical
+
+    y = _make_hierarchical(
+        hierarchy_levels=(3,), min_timepoints=30, max_timepoints=30, random_state=0
+    )
+    forecaster = LTSFLinearForecaster(seq_len=8, pred_len=3, num_epochs=2, lr=0.05)
+    forecaster.pretrain(y)
+
+    loaded = load(forecaster.save())
+    not_saved = deepcopy(forecaster)
+    for estimator in (loaded, not_saved):
+        torch.manual_seed(0)
+        estimator.pretrain(y)
+
+    params = zip(
+        forecaster.network.parameters(),
+        loaded.network.parameters(),
+        not_saved.network.parameters(),
+    )
+    for before, after_load, after_no_save in params:
+        assert not torch.equal(before, after_load)
+        assert torch.equal(after_load, after_no_save)
