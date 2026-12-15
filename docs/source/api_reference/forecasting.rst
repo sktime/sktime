@@ -665,6 +665,14 @@ Domain agnostic foundation models
 
     Chronos2Forecaster
 
+.. currentmodule:: sktime.forecasting.chronos3
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    Chronos3Forecaster
+
 .. currentmodule:: sktime.forecasting.cisco_tsm
 
 .. autosummary::
