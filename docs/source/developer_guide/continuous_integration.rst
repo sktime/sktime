@@ -105,7 +105,7 @@ Full test suite runs via ``pytest``
 The full test suite can be run locally via `pytest <https://docs.pytest.org/en/latest/>`__,
 which ``sktime`` uses for its testing framework.
 
-To run all tests via the console via `make <https://www.gnu.org/software/make/>`_ (only unix based OS):
+To run the tests via the console via `make <https://www.gnu.org/software/make/>`_ (only unix based OS):
 
    .. code:: bash
 
