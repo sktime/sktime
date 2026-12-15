@@ -398,7 +398,27 @@ def test_pinball_loss_preserves_small_weight_with_huge_companion():
     y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
 
     result = PinballLoss(multioutput=[1e308, 1e-20]).evaluate(y_true, y_pred)
-    assert np.isclose(result, 5e-21, rtol=1e-12)
+    assert np.isclose(result, 5e-21, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize(
+    "y_true_val, multioutput, expected",
+    [
+        (1.7e308, [1.0, -0.6], np.inf),
+        (1.7e308, [1.0, -1.2], -np.inf),
+    ],
+)
+def test_pinball_loss_overflowing_exact_quotient_returns_signed_inf(
+    y_true_val, multioutput, expected
+):
+    """Exact fallback converts overflowing rational quotients to signed infinity."""
+    y_true = pd.DataFrame({"c0": [y_true_val], "c1": [0.0]})
+    columns = pd.MultiIndex.from_product([y_true.columns, [0.5]])
+    y_pred = pd.DataFrame(0.0, index=y_true.index, columns=columns)
+
+    metric = PinballLoss(multioutput=multioutput)
+    assert metric.evaluate(y_true, y_pred) == expected
+    assert metric.evaluate_by_index(y_true, y_pred).iloc[0] == expected
 
 
 @pytest.mark.parametrize("score_average", [True, False])

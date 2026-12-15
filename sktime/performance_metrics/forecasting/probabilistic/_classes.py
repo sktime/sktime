@@ -464,7 +464,11 @@ def _weighted_dot(df, weights):
             weighted_sum = sum(
                 Fraction(float(v)) * fw for v, fw in zip(row_vals, frac_weights)
             )
-            results.append(float(weighted_sum / total_frac_weight))
+            quotient = weighted_sum / total_frac_weight
+            try:
+                results.append(float(quotient))
+            except OverflowError:
+                results.append(float("inf") if quotient > 0 else float("-inf"))
         else:
             with np.errstate(over="ignore", invalid="ignore"):
                 results.append(float(np.dot(row_vals, norm_weights)))
