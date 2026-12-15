@@ -150,14 +150,6 @@ class TotoForecaster(BaseForecaster):
         # -----------------
         "capability:pretrain": True,
         "tests:vm": True,  # run tests on own VM?
-        # relevant issue: https://github.com/sktime/sktime/issues/10491
-        # deepcopy fails during `update_predict(..., reset_forecaster=False)`
-        "tests:skip_by_name": [
-            "test_deepcopy_fitted",
-            "test_deepcopy_fitted_predict",
-            "test_fit_idempotent",
-            "test_update_predict_predicted_index",
-        ],
         "tests:specific": ["sktime.forecasting.tests.test_toto"],
     }
 
@@ -493,6 +485,8 @@ class TotoForecaster(BaseForecaster):
             device=self._device,
         )
         cached.forecaster = _TotoInference(lightning_module.model)
+        # fit may have set forecaster_ already, point it to the fine-tuned model
+        self.forecaster_ = cached.forecaster
 
         # Record the device as a picklable pretrained attribute
         self.pretrain_device_ = self._device

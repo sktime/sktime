@@ -101,21 +101,35 @@ class _CachedMomentFMPipeline:
         MOMENTPipeline
             The initialised pipeline, ready for fine-tuning.
         """
-        from sktime.libs.momentfm import MOMENTPipeline
-
         if self._pipeline is None:
-            self._pipeline = MOMENTPipeline.from_pretrained(
-                self.pretrained_model_name_or_path,
-                model_kwargs={
-                    "task_name": "classification",
-                    "n_channels": self.n_channels,
-                    "num_class": self.num_class,
-                    "dropout": self.dropout,
-                    "device": self.device,
-                },
+            self._pipeline = _load_momentfm_pipeline(
+                pretrained_model_name_or_path=self.pretrained_model_name_or_path,
+                n_channels=self.n_channels,
+                num_class=self.num_class,
+                dropout=self.dropout,
+                device=self.device,
             )
-            self._pipeline.init()
         return self._pipeline
+
+
+def _load_momentfm_pipeline(
+    pretrained_model_name_or_path, n_channels, num_class, dropout, device
+):
+    """Load a new MOMENTPipeline from a checkpoint, with a new classification head."""
+    from sktime.libs.momentfm import MOMENTPipeline
+
+    pipeline = MOMENTPipeline.from_pretrained(
+        pretrained_model_name_or_path,
+        model_kwargs={
+            "task_name": "classification",
+            "n_channels": n_channels,
+            "num_class": num_class,
+            "dropout": dropout,
+            "device": device,
+        },
+    )
+    pipeline.init()
+    return pipeline
 
 
 class MomentFMClassifier(BaseClassifier):
@@ -237,6 +251,9 @@ class MomentFMClassifier(BaseClassifier):
         # ---------------------
         "tests:vm": True,
         "tests:libs": ["sktime.libs.momentfm"],
+        "tests:specific": [
+            "sktime.classification.foundation_models.tests.test_momentfm"
+        ],
         "tests:skip_by_name": [
             # see 8253
             "test_fit_idempotent",
@@ -298,17 +315,27 @@ class MomentFMClassifier(BaseClassifier):
         ``MOMENTPipeline`` inherits from ``PreTrainedModel``, which registers
         a local closure (``make_inputs_require_grads``) as a forward hook when
         gradient-checkpointing is enabled.  Local closures are not picklable,
-        so we strip ``self.model`` from the serialised state.  It will be
-        reloaded from the multiton cache on the first ``_predict`` call after
-        unpickling.
+        so we strip ``self.model`` from the serialised state.
+
+        The fitted weights are kept in the state instead, since a reload from
+        the checkpoint would lose the fine-tuning. On unpickling they are
+        loaded into a new model that is not shared with other estimators.
         """
-        state = self.__dict__.copy()
+        state = super().__getstate__()
+        model = state.get("model")
         state["model"] = None
+        if model is not None:
+            state["_model_state_dict"] = model.state_dict()
         return state
 
     def __setstate__(self, state):
         """Restore state from an unpickled state dictionary."""
+        state = dict(state)
+        model_state_dict = state.pop("_model_state_dict", None)
         self.__dict__.update(state)
+        if model_state_dict is not None:
+            self.model = self._load_model(use_cache=False)
+            self.model.load_state_dict(model_state_dict)
 
     def _get_momentfm_cache_key(self):
         """Build a unique cache key for the current model configuration.
@@ -331,13 +358,18 @@ class MomentFMClassifier(BaseClassifier):
             device=self._device,
         )
 
-    def _load_model(self):
+    def _load_model(self, use_cache=True):
         """Lazily load (or retrieve cached) MOMENTPipeline.
 
         Uses the multiton pattern via :class:`_CachedMomentFMPipeline` so that
         the expensive ``MOMENTPipeline.from_pretrained()`` call is executed at
         most once per unique combination of model path, number of channels,
         number of classes, dropout, and device.
+
+        Parameters
+        ----------
+        use_cache : bool, default=True
+            If False, load a new pipeline that is not shared with other estimators.
 
         Returns
         -------
@@ -359,15 +391,18 @@ class MomentFMClassifier(BaseClassifier):
             model.init()
             return model
 
+        kwargs = {
+            "pretrained_model_name_or_path": self._pretrained_model_name_or_path,
+            "n_channels": self._n_channels,
+            "num_class": self.n_classes_,
+            "dropout": self._config.get("head_dropout", self.head_dropout),
+            "device": self._device,
+        }
+        if not use_cache:
+            return _load_momentfm_pipeline(**kwargs)
+
         key = self._get_momentfm_cache_key()
-        return _CachedMomentFMPipeline(
-            key=key,
-            pretrained_model_name_or_path=self._pretrained_model_name_or_path,
-            n_channels=self._n_channels,
-            num_class=self.n_classes_,
-            dropout=self._config.get("head_dropout", self.head_dropout),
-            device=self._device,
-        ).load()
+        return _CachedMomentFMPipeline(key=key, **kwargs).load()
 
     def _fit(self, X, y):
         """MomentFMClassifier fit method.

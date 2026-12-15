@@ -111,11 +111,10 @@ default="full"
         # CI and testing tags
         # -------------------
         "tests:vm": True,
-        "tests:skip_by_name": [
-            "test_deepcopy_fitted",
-            "test_deepcopy_fitted_predict",
-        ],
     }
+
+    # torch modules kept as weights in pickle and deepcopy, in rebuild order
+    _MANTIS_MODULES = ("_network_", "_fine_tuned_model_")
 
     def __init__(
         self,
@@ -378,6 +377,31 @@ default="full"
             return trainer.fine_tuned_model
 
         raise ValueError(f"Unknown torch artifact {name!r}.")
+
+    def __getstate__(self):
+        """Return state with Mantis modules replaced by their weights.
+
+        The Mantis modules hold a ``staticmethod``, so pickle and ``deepcopy``
+        cannot handle them directly. ``save`` removes them before this runs.
+        """
+        state = super().__getstate__()
+        for name in self._MANTIS_MODULES:
+            module = state.pop(name, None)
+            if module is not None:
+                state[f"{name}state_dict"] = module.state_dict()
+        return state
+
+    def __setstate__(self, state):
+        """Restore state and rebuild Mantis modules from their weights."""
+        state = dict(state)
+        weights = {n: state.pop(f"{n}state_dict", None) for n in self._MANTIS_MODULES}
+        self.__dict__.update(state)
+        # _network_ first, the fine-tuned model is built around it
+        for name in self._MANTIS_MODULES:
+            if weights[name] is not None:
+                module = self._create_torch_artifact(name)
+                module.load_state_dict(weights[name])
+                setattr(self, name, module)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
