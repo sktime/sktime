@@ -106,6 +106,8 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
             This reduces serialization size when using save,
             but the default ``update`` will not refit to all data seen,
             and will warn.
+            Switching ``remember_data`` off and on again on a fitted detector
+            means the next ``update`` refits on the new data only.
         """,
     }
 
