@@ -131,15 +131,26 @@ class UpdateRefitsEveryDetector(BaseDetector):
 def _append_X(X_old, X_new):
     """Append the rows of ``X_new`` after the rows of ``X_old``.
 
-    If the index of ``X_new`` restarts or overlaps the stored index,
-    the result gets a new ``RangeIndex``.
+    If the index of ``X_new`` restarts, overlaps or goes back before the stored
+    index, an integer index is replaced by a new ``RangeIndex``.
+    Other indexes, e.g., dates, raise a ``ValueError`` in this case,
+    since a new ``RangeIndex`` would not match the dates seen in ``predict``.
     """
     if X_old is None:
         return X_new
     X_all = pd.concat([X_old, X_new])
-    if not X_all.index.is_unique:
-        X_all = X_all.reset_index(drop=True)
-    return X_all
+    index = X_all.index
+    if index.is_unique and index.is_monotonic_increasing:
+        return X_all
+    if pd.api.types.is_integer_dtype(index.dtype):
+        return X_all.reset_index(drop=True)
+    raise ValueError(
+        "UpdateRefitsEveryDetector.update: the index of the new data must come "
+        "after the index of the data seen so far, but some index values repeat "
+        f"or go back. Last stored index value: {X_old.index[-1]!r}, "
+        f"first new index value: {X_new.index[0]!r}. "
+        "To start again from new data, call fit instead of update."
+    )
 
 
 def _append_y(y_old, y_new, offset):

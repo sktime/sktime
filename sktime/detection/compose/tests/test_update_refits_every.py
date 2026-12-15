@@ -48,3 +48,42 @@ def test_update_appends_chunks_with_restarting_index():
     y_pred = detector.predict(X)
     y_expected = DummyRegularAnomalies().fit(X).predict(X)
     pd.testing.assert_frame_equal(y_pred, y_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_update_appends_chunks_with_index_going_back():
+    """An integer index that is unique but goes back gets a new RangeIndex."""
+    X0 = pd.DataFrame({"a": range(10)}, index=range(10, 20), dtype=float)
+    X1 = pd.DataFrame({"a": range(10, 15)}, index=range(5), dtype=float)
+    X = pd.concat([X0, X1], ignore_index=True)
+
+    detector = UpdateRefitsEveryDetector(DummyRegularAnomalies())
+    detector.fit(X0)
+    detector.update(X1)
+
+    pd.testing.assert_frame_equal(detector._X_pool, X)
+
+    y_pred = detector.predict(X)
+    y_expected = DummyRegularAnomalies().fit(X).predict(X)
+    pd.testing.assert_frame_equal(y_pred, y_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_update_with_repeated_dates_raises():
+    """Dates that come twice raise a clear error, continuing dates are appended."""
+    dates = pd.date_range("2020-01-01", periods=6, freq="D")
+    X = pd.DataFrame({"a": range(6)}, index=dates, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(DummyRegularAnomalies())
+    detector.fit(X.iloc[:3])
+    detector.update(X.iloc[3:])
+    pd.testing.assert_frame_equal(detector._X_pool, X)
+
+    with pytest.raises(ValueError, match="repeat or go back"):
+        detector.update(X.iloc[3:])
