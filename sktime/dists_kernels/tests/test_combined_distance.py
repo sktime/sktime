@@ -34,13 +34,17 @@ def test_combined_distance_drops_nested_univ():
 
 
 def test_combined_distance_nested_distinct_time_index():
-    """Nested equal-length panels with distinct time indexes still transform."""
+    """Nested columns with different time indexes keep positional values."""
     X = pd.DataFrame(
         {
             "a": [
                 pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
-                pd.Series([4.0, 5.0, 6.0], index=[3, 4, 5]),
-            ]
+                pd.Series([4.0, 5.0, 6.0], index=[0, 1, 2]),
+            ],
+            "b": [
+                pd.Series([10.0, 20.0, 30.0], index=[3, 4, 5]),
+                pd.Series([40.0, 50.0, 60.0], index=[3, 4, 5]),
+            ],
         }
     )
     dist = CombinedDistance([DtwDist()], "+")
@@ -48,6 +52,7 @@ def test_combined_distance_nested_distinct_time_index():
     assert isinstance(mat, np.ndarray)
     assert mat.shape == (2, 2)
     assert np.isfinite(mat).all()
+    assert mat[0, 0] == 0.0
 
 
 def test_combined_distance_nested_keeps_column_names():
