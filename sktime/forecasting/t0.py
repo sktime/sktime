@@ -479,6 +479,9 @@ class T0Forecaster(BaseForecaster):
                 torch.manual_seed(self._random_state)
             out = self.model_.predict(context, horizon=horizon, **predict_kwargs)
 
+        out.median = out.median.detach().cpu().numpy() # cuda device mismatch
+        out.quantiles = out.quantiles.detach().cpu().numpy()
+
         index = (
             ForecastingHorizon(range(1, horizon + 1)).to_absolute(self._cutoff)._values
         )
