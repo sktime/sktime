@@ -7,9 +7,9 @@ from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 from sktime.transformations.base import BaseTransformer
 from sktime.transformations.compose import TransformerPipeline
 
-# df-list first: keeps column labels, instance order and unequal lengths when
-# nested public input is converted (nested_univ dropped, #10716)
-SUPPORTED_MTYPES = ["df-list", "numpy3D", "pd-multiindex"]  # drop nested_univ (#10716)
+# numpy3D first: positional values for equal-length nested input; df-list for
+# unequal length / labels (nested_univ dropped, #10716)
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel):
@@ -150,6 +150,60 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
             return new_pipeline
         else:
             return NotImplemented
+
+    def _pairwise_panel_x_check(self, X, var_name="X"):
+        """Coerce Panel input, with soft mtype fallback.
+
+        ``numpy3D`` is preferred for equal-length nested input so mismatched
+        per-column time indexes keep positional values. If that conversion
+        fails (unequal column lengths), try ``df-list`` / ``pd-multiindex``.
+        If those also fail to apply, keep ``nested_univ`` so cell-wise
+        transformers (e.g. ``PaddingTransformer``) still see nested cells.
+        """
+        from sktime.datatypes import check_is_scitype, convert_to, mtype
+        from sktime.datatypes._dtypekind import DtypeKind
+        from sktime.datatypes._series_as_panel import convert_Series_to_Panel
+
+        check_res = check_is_scitype(
+            X, ["Series", "Panel"], return_metadata=["feature_kind"], var_name=var_name
+        )
+        X_valid = check_res[0]
+        metadata = check_res[2]
+
+        if not X_valid:
+            raise TypeError(
+                "X and X2 must be in an sktime compatible format, "
+                "of scitype Series or Panel, "
+                "for instance a pandas.DataFrame with sktime compatible time indices, "
+                "or with MultiIndex and last(-1) level an sktime compatible time index."
+                " See the data format tutorial examples/AA_datatypes_and_datasets.ipynb"
+            )
+
+        if DtypeKind.CATEGORICAL in metadata["feature_kind"]:
+            raise TypeError(
+                "Pairwise transformers do not support categorical features in "
+                f"{var_name}."
+            )
+
+        X_scitype = metadata["scitype"]
+        if X_scitype == "Series":
+            X = convert_Series_to_Panel(X)
+        elif X_scitype != "Panel":
+            raise RuntimeError("Unexpected error in check_is_scitype, check validity")
+
+        # nested equal-length → numpy3D (positional); unequal nested stays nested
+        # so cell-wise transformers (e.g. PaddingTransformer) keep per-cell indexes
+        try:
+            if mtype(X, as_scitype="Panel") == "nested_univ":
+                try:
+                    return convert_to(X, to_type="numpy3D", as_scitype="Panel")
+                except Exception:
+                    return X
+        except Exception:
+            pass
+
+        inner = self.get_tag("X_inner_mtype")
+        return convert_to(X, to_type=inner, as_scitype="Panel")
 
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.

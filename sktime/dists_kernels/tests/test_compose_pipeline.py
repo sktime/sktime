@@ -21,7 +21,7 @@ def test_pwtrafo_panel_pipeline_drops_nested_univ():
     inner = pipe.get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
     assert set(inner) == {"pd-multiindex", "df-list", "numpy3D"}
-    assert inner[0] == "df-list"
+    assert inner[0] == "numpy3D"
 
     X = _make_panel_X(
         n_instances=4, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
@@ -38,13 +38,17 @@ def test_pwtrafo_panel_pipeline_drops_nested_univ():
 
 
 def test_pwtrafo_panel_pipeline_nested_distinct_time_index():
-    """Nested equal-length panels with distinct time indexes still transform."""
+    """Nested columns with different time indexes keep positional values."""
     X = pd.DataFrame(
         {
             "a": [
                 pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
-                pd.Series([4.0, 5.0, 6.0], index=[10, 11, 12]),
-            ]
+                pd.Series([4.0, 5.0, 6.0], index=[0, 1, 2]),
+            ],
+            "b": [
+                pd.Series([10.0, 20.0, 30.0], index=[3, 4, 5]),
+                pd.Series([40.0, 50.0, 60.0], index=[3, 4, 5]),
+            ],
         }
     )
     pipe = PwTrafoPanelPipeline(
@@ -55,6 +59,27 @@ def test_pwtrafo_panel_pipeline_nested_distinct_time_index():
     assert isinstance(mat, np.ndarray)
     assert mat.shape == (2, 2)
     assert np.isfinite(mat).all()
+    assert mat[0, 0] == 0.0
+
+
+def test_pwtrafo_panel_pipeline_nested_unequal_column_lengths():
+    """Unequal nested column lengths keep values through padding."""
+    from sktime.transformations.panel.padder import PaddingTransformer
+
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([0.0, 0.0]), pd.Series([0.0, 0.0])],
+            "b": [pd.Series([0.0, 0.0, 10.0]), pd.Series([0.0, 0.0, 20.0])],
+        }
+    )
+    pipe = PwTrafoPanelPipeline(
+        pw_trafo=DtwDist(),
+        transformers=[PaddingTransformer(pad_length=3)],
+    )
+    mat = pipe.fit(X).transform(X)
+    assert mat.shape == (2, 2)
+    assert np.isfinite(mat).all()
+    assert mat[0, 1] > 0
 
 
 def test_pwtrafo_panel_pipeline_nested_keeps_column_names():
