@@ -368,7 +368,7 @@ class T0Forecaster(BaseForecaster):
         out, index, pred_out = self._run_forecast(fh, X, quantiles=[0.5])
 
         # median point forecast, shape (n_series, horizon)
-        point_forecast = np.asarray(out.median)
+        point_forecast = np.asarray(out.median.detach().cpu().numpy())
 
         pred_df = pd.DataFrame(
             point_forecast.T,
@@ -417,7 +417,7 @@ class T0Forecaster(BaseForecaster):
         out, index, pred_out = self._run_forecast(fh, X, quantiles=quantile_levels)
 
         # quantiles array shape (n_series, horizon, n_quantile_levels)
-        q_values = np.asarray(out.quantiles)
+        q_values = np.asarray(out.quantiles.detach().cpu().numpy())
         var_names = self._get_varnames()
 
         columns = pd.MultiIndex.from_product([var_names, alpha])
@@ -478,9 +478,6 @@ class T0Forecaster(BaseForecaster):
             if self._random_state is not None:
                 torch.manual_seed(self._random_state)
             out = self.model_.predict(context, horizon=horizon, **predict_kwargs)
-
-        out.median = out.median.detach().cpu().numpy() # cuda device mismatch
-        out.quantiles = out.quantiles.detach().cpu().numpy()
 
         index = (
             ForecastingHorizon(range(1, horizon + 1)).to_absolute(self._cutoff)._values
