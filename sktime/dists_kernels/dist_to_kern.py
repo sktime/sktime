@@ -6,9 +6,58 @@ import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-# df-list first: keeps column labels, instance order and unequal lengths when
-# nested public input is converted (nested_univ dropped, #10716)
-SUPPORTED_MTYPES = ["df-list", "numpy3D", "pd-multiindex"]
+# numpy3D first: positional values for equal-length nested input; df-list for
+# unequal length / labels (nested_univ dropped, #10716)
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]
+
+def _coerce_panel_soft(X, inner_mtypes, var_name="X"):
+    """Validate and convert Panel input, trying mtypes in order.
+
+    ``numpy3D`` is preferred for equal-length nested input; unequal-length
+    panels fall through to ``df-list`` / ``pd-multiindex``.
+    """
+    from sktime.datatypes import check_is_scitype, convert_to
+    from sktime.datatypes._dtypekind import DtypeKind
+    from sktime.datatypes._series_as_panel import convert_Series_to_Panel
+
+    check_res = check_is_scitype(
+        X, ["Series", "Panel"], return_metadata=["feature_kind"], var_name=var_name
+    )
+    X_valid = check_res[0]
+    metadata = check_res[2]
+
+    if not X_valid:
+        raise TypeError(
+            "X and X2 must be in an sktime compatible format, "
+            "of scitype Series or Panel, "
+            "for instance a pandas.DataFrame with sktime compatible time indices, "
+            "or with MultiIndex and last(-1) level an sktime compatible time index."
+            " See the data format tutorial examples/AA_datatypes_and_datasets.ipynb"
+        )
+
+    if DtypeKind.CATEGORICAL in metadata["feature_kind"]:
+        raise TypeError(
+            "Pairwise transformers do not support categorical features in "
+            f"{var_name}."
+        )
+
+    X_scitype = metadata["scitype"]
+    if X_scitype == "Series":
+        X = convert_Series_to_Panel(X)
+    elif X_scitype != "Panel":
+        raise RuntimeError("Unexpected error in check_is_scitype, check validity")
+
+    if isinstance(inner_mtypes, str):
+        inner_mtypes = [inner_mtypes]
+    errors = []
+    for mt in inner_mtypes:
+        try:
+            return convert_to(X, to_type=mt, as_scitype="Panel")
+        except Exception as err:
+            errors.append(err)
+    raise errors[-1]
+
+
 
 
 def _trafo_diag(fun):
@@ -81,6 +130,10 @@ class KernelFromDist(BasePairwiseTransformerPanel):
         }
 
         self.set_tags(**tag_dict)
+
+    def _pairwise_panel_x_check(self, X, var_name="X"):
+        """Coerce Panel input with soft mtype fallback."""
+        return _coerce_panel_soft(X, self.get_tag("X_inner_mtype"), var_name=var_name)
 
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
@@ -210,6 +263,10 @@ class DistFromKernel(BasePairwiseTransformerPanel):
 
         if isinstance(kernel, BasePairwiseTransformerPanel):
             self.clone_tags(kernel, tags_to_clone)
+
+    def _pairwise_panel_x_check(self, X, var_name="X"):
+        """Coerce Panel input with soft mtype fallback."""
+        return _coerce_panel_soft(X, self.get_tag("X_inner_mtype"), var_name=var_name)
 
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.

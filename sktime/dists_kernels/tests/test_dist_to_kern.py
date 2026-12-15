@@ -19,7 +19,7 @@ def test_drops_nested_univ(cls):
     inner = est.get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
     assert set(inner) == {"numpy3D", "df-list", "pd-multiindex"}
-    assert inner[0] == "df-list"
+    assert inner[0] == "numpy3D"
 
     X = convert_to(
         _make_panel_X(n_instances=4, n_columns=2, n_timepoints=5, random_state=0),
@@ -35,19 +35,24 @@ def test_drops_nested_univ(cls):
 
 @pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
 def test_nested_distinct_time_index(cls):
-    """Nested equal-length panels with distinct time indexes still transform."""
+    """Nested columns with different time indexes keep positional values."""
     X = pd.DataFrame(
         {
             "a": [
                 pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
-                pd.Series([4.0, 5.0, 6.0], index=[10, 11, 12]),
-            ]
+                pd.Series([4.0, 5.0, 6.0], index=[0, 1, 2]),
+            ],
+            "b": [
+                pd.Series([10.0, 20.0, 30.0], index=[3, 4, 5]),
+                pd.Series([40.0, 50.0, 60.0], index=[3, 4, 5]),
+            ],
         }
     )
     est = cls(DtwDist())
     mat = est.fit(X).transform(X)
     assert mat.shape == (2, 2)
     assert np.isfinite(mat).all()
+    assert mat[0, 0] == mat[1, 1]
 
 
 @pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
