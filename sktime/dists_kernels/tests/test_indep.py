@@ -40,15 +40,24 @@ def test_indep_numpy3d_input():
 
 
 def test_indep_nested_distinct_time_index():
-    """Nested equal-length panels with distinct time indexes still transform."""
+    """Nested panels keep values when columns use different time indexes."""
     X = pd.DataFrame(
         {
             "a": [
                 pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
-                pd.Series([4.0, 5.0, 6.0], index=[10, 11, 12]),
-            ]
+                pd.Series([4.0, 5.0, 6.0], index=[0, 1, 2]),
+            ],
+            "b": [
+                pd.Series([10.0, 20.0, 30.0], index=[1, 2, 3]),
+                pd.Series([40.0, 50.0, 60.0], index=[1, 2, 3]),
+            ],
         }
     )
+    # conversion must not drop column-b observations
+    X_list = convert_to(X, to_type="df-list")
+    assert X_list[0]["b"].dropna().tolist() == [10.0, 20.0, 30.0]
+    assert X_list[1]["b"].dropna().tolist() == [40.0, 50.0, 60.0]
+
     mat = IndepDist(DtwDist()).fit(X).transform(X)
     assert mat.shape == (2, 2)
     assert np.isfinite(mat).all()

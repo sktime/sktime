@@ -189,7 +189,12 @@ def _variable_names(X):
 
 
 def _select_variable(X, col):
-    """Select variable ``col`` by name, for ``df-list`` or ``pd-multiindex`` panels."""
+    """Select variable ``col`` by name, for ``df-list`` or ``pd-multiindex`` panels.
+
+    Drop missing rows after selection so panel conversion that outer-joins
+    mismatched per-variable time indexes does not inject NaNs into univariate
+    series passed to the wrapped distance.
+    """
     if isinstance(X, list):
-        return [x[[col]] for x in X]
-    return X.loc[:, [col]]
+        return [x[[col]].dropna() for x in X]
+    return X.loc[:, [col]].dropna()
