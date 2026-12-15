@@ -31,7 +31,11 @@ def interval_squared_deviations(X, starts, ends, mean=None):
 
     # Recompute intervals where cancellation may affect accuracy.
     tolerance = np.sqrt(np.finfo(np.float64).eps)
-    unstable = result <= tolerance * scale
+    unstable = (
+        ~np.isfinite(result)
+        | ~np.isfinite(scale)
+        | ((scale > 0) & (result <= tolerance * scale))
+    )
 
     for i in np.flatnonzero(np.any(unstable, axis=1)):
         segment = X[starts[i] : ends[i]]

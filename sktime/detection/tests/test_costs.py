@@ -107,3 +107,29 @@ def test_cost_mixed_levels(cost, expected, large_level_first):
     actual = cost.evaluate(X, cuts)
 
     np.testing.assert_allclose(actual, [[expected]], rtol=1e-7, atol=1e-7)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+@pytest.mark.parametrize("cost_class", [GaussianCost, L2Cost])
+@pytest.mark.parametrize("large_first", [False, True])
+def test_cost_overflow_in_unrelated_interval(cost_class, large_first):
+    """Test that overflow outside an interval does not corrupt its cost."""
+    small = np.array([0.0, 1.0, 0.0, 1.0])
+    large = np.full(4, 1e200)
+
+    if large_first:
+        X = np.concatenate([large, small])[:, None]
+        cuts = [[4, 8]]
+    else:
+        X = np.concatenate([small, large])[:, None]
+        cuts = [[0, 4]]
+
+    expected = cost_class().evaluate(small[:, None], [[0, 4]])
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        actual = cost_class().evaluate(X, cuts)
+
+    np.testing.assert_allclose(actual, expected)
