@@ -1064,13 +1064,48 @@ class LogLoss(_BaseDistrForecastingMetric):
           the log-loss is computed for entire row, results one score per row
         * if False, is univariate log-loss:
           the log-loss is computed per variable marginal, results in many scores per row
-    """
 
-    _tags = {
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
-    }
+    Notes
+    -----
+    Lower is better. For continuous distributions the log-loss can be negative,
+    since a density can take values larger than 1.
+
+    The log-loss rewards forecasts that are both accurate and appropriately
+    confident: a predictive distribution that is too wide is penalized,
+    as well as one that is too narrow around a wrong value.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.base._proba._normal import Normal
+    >>> from sktime.performance_metrics.forecasting.probabilistic import LogLoss
+    >>> y_true = pd.DataFrame({"a": [3.0, 1.0, 2.5]})
+    >>> y_pred = Normal(
+    ...     mu=[[3.0], [0.0], [2.0]],
+    ...     sigma=1.0,
+    ...     index=y_true.index,
+    ...     columns=y_true.columns,
+    ... )
+    >>> loss = LogLoss()
+    >>> loss(y_true, y_pred)
+    np.float64(1.127271866538006)
+    >>> loss.evaluate_by_index(y_true, y_pred)
+              a
+    0  0.918939
+    1  1.418939
+    2  1.043939
+
+    A wider predictive distribution with the same means gets a higher loss:
+
+    >>> y_pred_wide = Normal(
+    ...     mu=[[3.0], [0.0], [2.0]],
+    ...     sigma=3.0,
+    ...     index=y_true.index,
+    ...     columns=y_true.columns,
+    ... )
+    >>> loss(y_true, y_pred_wide)
+    np.float64(2.04069897002093)
+    """
 
     def __init__(self, multioutput="uniform_average", multivariate=False):
         self.multivariate = multivariate
