@@ -565,13 +565,13 @@ class AutoResearchForecaster(BaseForecaster):
         description_method="basic",
         estimator_info="names",
     ):
-        if estimator_info not in {"names", "signatures", "docstrings"}:
+        if estimator_info not in ("names", "signatures", "docstrings"):
             raise ValueError(
                 f"estimator_info must be one of 'names', 'signatures', or 'docstrings', "
                 f"got {estimator_info!r}"
             )
         # Validate description method
-        if description_method not in {"basic", "described_plot", "image"}:
+        if description_method not in ("basic", "described_plot", "image"):
             raise ValueError(
                 f"description_method must be one of 'basic', 'described_plot', or 'image', "
                 f"got {description_method!r}"
