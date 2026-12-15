@@ -844,11 +844,19 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
     if frames:
         X_mi = pd.concat(frames, axis=1, join="outer")
         # keep the instance order of X, sort time labels only within instances
-        inst_pos = {inst: pos for pos, inst in enumerate(X.index)}
-        inst_key = [inst_pos[i] for i in X_mi.index.get_level_values(0)]
-        order = pd.MultiIndex.from_arrays(
-            [inst_key, X_mi.index.get_level_values(1)]
-        ).argsort()
+        # null-aware: NaN/None instance labels cannot be used as dict keys
+        _null = object()
+        inst_pos = {}
+        for pos, inst in enumerate(X.index):
+            key = _null if pd.isna(inst) else inst
+            if key not in inst_pos:
+                inst_pos[key] = pos
+        inst_level = X_mi.index.get_level_values(0)
+        time_level = X_mi.index.get_level_values(1)
+        order_key = [
+            inst_pos[_null if pd.isna(i) else i] for i in inst_level
+        ]
+        order = pd.MultiIndex.from_arrays([order_key, time_level]).argsort()
         X_mi = X_mi.iloc[order]
     else:
         X_mi = pd.DataFrame()
