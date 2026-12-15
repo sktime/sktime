@@ -17,7 +17,7 @@ def test_combined_distance_drops_nested_univ():
     inner = dist.get_tag("X_inner_mtype")
     assert "nested_univ" not in inner
     assert set(inner) == {"pd-multiindex", "df-list", "numpy3D"}
-    assert inner[0] == "df-list"
+    assert inner[0] == "numpy3D"
 
     X = _make_panel_X(
         n_instances=4, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
