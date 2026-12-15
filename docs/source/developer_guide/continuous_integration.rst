@@ -117,6 +117,9 @@ or, from a console with ``pytest`` in the path, from the repository root:
 
       pytest ./sktime
 
+``make test`` skips the tests that download datasets from the internet
+(marked ``datadownload``). To run all tests, including those, use ``make full_test``.
+
 Further, developer IDEs such as PyCharm or VS Code will automatically recognize
 the tests via ``pytest``, refer to the documentation of the IDEs for testing
 via the embedded graphical user interface.
