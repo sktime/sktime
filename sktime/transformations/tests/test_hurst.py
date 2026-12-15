@@ -38,6 +38,14 @@ def test_rs_simple_window():
     assert rs == pytest.approx(expected, rel=1e-9)
 
 
+def test_rs_centers_windows_with_large_offsets():
+    """Small differences survive centering around a large offset."""
+    X = pd.Series([1e16, 1e16 + 2])
+    model = HurstExponentTransformer()
+
+    assert model._calculate_rs(X, 2) == pytest.approx(1 / np.sqrt(2))
+
+
 def test_rs_preserves_lags_when_a_scale_has_no_valid_windows():
     """Fit each finite R/S value against the lag that produced it."""
     X = pd.Series([0.0] * 14 + [1.0])
@@ -49,7 +57,12 @@ def test_rs_preserves_lags_when_a_scale_has_no_valid_windows():
     rs_5 = 4 / np.sqrt(5)
     expected = np.log(rs_5 / rs_3) / np.log(5 / 3)
 
-    assert model.fit(X).hurst_estimate_ == pytest.approx(expected)
+    result = model.fit_transform(X)
+
+    assert result.loc[0, "hurst_exponent"] == pytest.approx(expected)
+    assert np.isnan(model.confidence_interval_).all()
+    assert np.isnan(result.loc[0, "confidence_interval_lower"])
+    assert np.isnan(result.loc[0, "confidence_interval_upper"])
 
 
 @pytest.mark.parametrize("lags", [[2, 3], [2, 2]])
@@ -105,3 +118,22 @@ def test_plot_log_log_requires_valid_measurements():
 
     with pytest.raises(ValueError, match="Need positive finite values"):
         model.plot_log_log(pd.Series(np.ones(12)))
+
+
+@pytest.mark.parametrize(
+    ("lags", "expected_lags"), [(None, [2, 3, 4]), ([2, 3, 8], [2, 3])]
+)
+def test_plot_log_log_uses_effective_lags(lags, expected_lags, monkeypatch):
+    """Plot the same effective lags as fit for default and explicit settings."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    monkeypatch.setattr(plt, "show", lambda: None)
+    length = 4 if lags is None else 8
+    X = pd.Series(np.arange(length, dtype=float))
+    model = HurstExponentTransformer(lags=lags).fit(X)
+
+    try:
+        model.plot_log_log(X)
+        (line,) = plt.gca().get_lines()
+        np.testing.assert_allclose(line.get_xdata(), np.log(expected_lags))
+    finally:
+        plt.close()

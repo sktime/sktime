@@ -38,7 +38,8 @@ class HurstExponentTransformer(BaseTransformer):
     hurst_estimate_ : float
         The estimated Hurst exponent.
     confidence_interval_ : tuple
-        The confidence interval for the Hurst exponent estimate.
+        The confidence interval for the Hurst exponent estimate. Both bounds are
+        NaN when there are no residual degrees of freedom.
 
     Examples
     --------
@@ -198,28 +199,23 @@ class HurstExponentTransformer(BaseTransformer):
         are valid.
         """
         values = ts.to_numpy(dtype=float)
-        n = len(values)
-        n_windows = n // lag
+        n_windows = len(values) // lag
         if n_windows == 0:
             return np.nan
-        rs_values = []
-        for i in range(n_windows):
-            window = values[i * lag : (i + 1) * lag]
-            # A rounded mean can otherwise give a constant window nonzero variance.
-            if np.all(window == window[0]):
-                continue
-            mean = window.mean()
-            centered = window - mean
-            cumulative = np.cumsum(centered)
-            # include origin so the path starts at 0 (classical definition)
-            path = np.concatenate(([0.0], cumulative))
-            R = np.ptp(path)
-            S = window.std(ddof=1)
-            if S > 0:
-                rs_values.append(R / S)
-        if not rs_values:
+
+        windows = values[: n_windows * lag].reshape(n_windows, lag)
+        # Remove the offset before averaging to preserve small deviations.
+        deviations = windows - windows[:, :1]
+        std = deviations.std(axis=1, ddof=1)
+        valid = std > 0
+        if not valid.any():
             return np.nan
-        return float(np.mean(rs_values))
+
+        deviations -= deviations.mean(axis=1, keepdims=True)
+        path = np.cumsum(deviations, axis=1)
+        # Include the starting point of each cumulative path.
+        ranges = path.max(axis=1, initial=0.0) - path.min(axis=1, initial=0.0)
+        return float(np.mean(ranges[valid] / std[valid]))
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
@@ -252,6 +248,10 @@ class HurstExponentTransformer(BaseTransformer):
     def _calculate_confidence_interval(self, slope, std_err, n):
         """Calculate confidence interval for the Hurst exponent."""
         df = n - 2
+        if df <= 0:
+            self.confidence_interval_ = (np.nan, np.nan)
+            return
+
         t_value = stats.t.ppf((1 + self.confidence_level) / 2, df)
         margin_of_error = t_value * std_err
 
@@ -268,7 +268,7 @@ class HurstExponentTransformer(BaseTransformer):
             # If matplotlib is not installed, we'll just return without plotting
             return
 
-        lags = self.lags or range(self.min_lag, min(self.max_lag, len(ts) // 2))
+        lags = self._get_effective_lags(len(ts))
         if self.method == "rs":
             tau = [self._calculate_rs(ts, lag) for lag in lags]
             y_label = "log(R/S)"
