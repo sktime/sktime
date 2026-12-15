@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sktime.forecasting.base import BaseForecaster
 from sktime.forecasting.compose import GroupbyCategoryForecaster
 from sktime.forecasting.naive import NaiveForecaster
 
@@ -121,3 +122,111 @@ def test_series_without_panel_level():
     y_pred = forecaster.predict(X=X, fh=3)
 
     assert y_pred.index.nlevels == 1
+
+
+@pytest.mark.parametrize(
+    "forecasters",
+    [
+        {0: NaiveForecaster(strategy="mean"), 1: NaiveForecaster(strategy="drift")},
+        {"smooth": NaiveForecaster(strategy="mean")},
+        {1: NaiveForecaster(strategy="mean"), "1": NaiveForecaster(strategy="drift")},
+    ],
+)
+def test_get_params_str_step_names(forecasters):
+    """Category forecasters are exposed as steps with unique str names."""
+    forecaster = GroupbyCategoryForecaster(forecasters=forecasters)
+    params = forecaster.get_params()
+
+    # all parameter names are str, also for non-str categories
+    assert all(isinstance(name, str) for name in params)
+
+    # one step per category forecaster, the str name of the category is used
+    step_names = [
+        name for name, value in params.items() if isinstance(value, BaseForecaster)
+    ]
+    assert len(step_names) == len(forecasters)
+
+    # deep parameters of the category forecasters are reachable via the step name
+    for name in step_names:
+        assert f"{name}__strategy" in params
+
+
+def test_set_params_deep_parameters():
+    """Deep parameters of category forecasters can be set via set_params."""
+    forecaster = GroupbyCategoryForecaster(
+        forecasters={
+            0: NaiveForecaster(strategy="mean"),
+            1: NaiveForecaster(strategy="drift"),
+        }
+    )
+
+    # setting a deep parameter via the step name
+    forecaster.set_params(**{"0__strategy": "drift"})
+    assert forecaster.forecasters[0].strategy == "drift"
+
+    # setting a deep parameter via the forecasters parameter
+    forecaster.set_params(**{"forecasters__1__strategy": "last"})
+    assert forecaster.forecasters[1].strategy == "last"
+
+    # replacing a category forecaster
+    replacement = NaiveForecaster(strategy="mean")
+    forecaster.set_params(**{"1": replacement})
+    assert forecaster.forecasters[1] is replacement
+
+    # replacing the entire forecasters dict
+    new_forecasters = {2: NaiveForecaster(strategy="mean")}
+    forecaster.set_params(forecasters=new_forecasters)
+    assert list(forecaster.forecasters) == [2]
+
+
+def test_get_fitted_params(timeseries, categories):
+    """get_fitted_params returns str keys and only fitted category forecasters."""
+    categorizer = _PredefinedCategory()(transform_output=categories)
+    forecaster = GroupbyCategoryForecaster(
+        forecasters={
+            0: NaiveForecaster(strategy="mean"),
+            1: NaiveForecaster(strategy="drift"),
+            2: NaiveForecaster(strategy="mean"),
+        },
+        transformer=categorizer,
+        fallback_forecaster=NaiveForecaster(strategy="last"),
+    )
+    forecaster.fit(timeseries)
+    fitted_params = forecaster.get_fitted_params()
+
+    # all fitted parameter names are str
+    assert all(isinstance(name, str) for name in fitted_params)
+
+    # fitted category forecasters are accessible via their step name
+    assert fitted_params["0"].strategy == "mean"
+    assert fitted_params["1"].strategy == "drift"
+
+    # the fallback forecaster is fitted to the category without a forecaster
+    assert fitted_params["3"].strategy == "last"
+
+    # a category without data is not fitted, and is not reported
+    assert "2" not in fitted_params
+
+
+def test_step_names_do_not_depend_on_insertion_order():
+    """Step names for colliding categories are assigned deterministically."""
+    first = GroupbyCategoryForecaster(
+        forecasters={
+            1: NaiveForecaster(strategy="mean"),
+            "1": NaiveForecaster(strategy="drift"),
+        }
+    )
+    second = GroupbyCategoryForecaster(
+        forecasters={
+            "1": NaiveForecaster(strategy="drift"),
+            1: NaiveForecaster(strategy="mean"),
+        }
+    )
+
+    def name_to_strategy(forecaster):
+        params = forecaster.get_params()
+        return {name: params[name].strategy for name in ("1", "1_1") if name in params}
+
+    # the int category keeps the plain name in both insertion orders
+    assert name_to_strategy(first) == {"1": "mean", "1_1": "drift"}
+    assert name_to_strategy(second) == {"1": "mean", "1_1": "drift"}
