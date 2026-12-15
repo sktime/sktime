@@ -265,6 +265,20 @@ into that module. Pretrained-style artifacts can optionally implement
 ``from_pretrained``. Keras estimators with custom objects can expose
 ``get_custom_objects()`` for ``keras.models.load_model``.
 
+Known limitations
+-----------------
+
+:class:`~sktime.forecasting.hf_transformers.HFTransformersForecaster` with
+``fit_strategy="peft"`` stores only the PEFT adapter and the fitted
+``config_``. On load, the base model is read again from ``model_path``. So:
+
+* ``model_path`` must be a checkpoint path or a Hugging Face model id. If it
+  is a ``PreTrainedModel`` object, loading the saved estimator fails.
+* If ``config`` changes the shape of a base model tensor, for example through
+  ``lags_sequence``, that tensor does not come from the checkpoint and is not
+  stored in the archive. It is initialized again on load, so the loaded
+  estimator can predict differently from the saved one.
+
 Security considerations
 -----------------------
 
