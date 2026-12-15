@@ -894,16 +894,18 @@ class NaiveVariance(BaseForecaster):
         y_index = y.index[initial_window:]
         residuals_matrix = pd.DataFrame(columns=y_index, index=y_index, dtype="float")
 
-        for i, first_test in enumerate(y_index, start=initial_window):
+        for first_test in y_index.unique():
             forecaster = forecaster.clone()
-            y_train, y_test = y.iloc[:i], y.iloc[i:]
+            # Keep observations at the same timestamp on the same side of the split.
+            train = y.index < first_test
+            y_train, y_test = y.loc[train], y.loc[~train]
             X_train = X_test = None
             if X is not None:
                 # X can contain extra timestamps, so split at the same label.
                 split = X.index.searchsorted(first_test)
                 X_train, X_test = X.iloc[:split], X.iloc[split:]
-            fh = ForecastingHorizon(y_test.index, is_relative=False)
             try:
+                fh = ForecastingHorizon(y_test.index, is_relative=False)
                 forecaster.fit(y_train, X=X_train, fh=fh)
             except (ValueError, NotImplementedError):
                 if self.verbose:

@@ -125,6 +125,20 @@ def test_evaluate_with_window_splitters(wrapper, splitter, strategy, sample_frac
 
 @pytest.mark.skipif(not run_test_for_class(NaiveVariance), reason="run if changed")
 @pytest.mark.parametrize("fh_in_fit", [True, False])
+def test_naive_variance_duplicate_timestamps(fh_in_fit):
+    """Skip windows with duplicate target dates and keep later valid residuals."""
+    y = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], index=[1, 2, 3, 3, 4, 5])
+    model = NaiveVariance(NaiveForecaster(strategy="mean"))
+    model.fit(y, fh=[1] if fh_in_fit else None)
+
+    np.testing.assert_allclose(model.predict(fh=[1]), [y.mean()])
+    # Only the window starting at 4 contributes to the first upper diagonal.
+    expected = (6.0 - y.iloc[:4].mean()) ** 2
+    np.testing.assert_allclose(model.predict_var(fh=[1]), [[expected]])
+
+
+@pytest.mark.skipif(not run_test_for_class(NaiveVariance), reason="run if changed")
+@pytest.mark.parametrize("fh_in_fit", [True, False])
 def test_naive_variance_exogenous(fh_in_fit):
     """An exact linear relation with X gives zero variance in every window."""
     index = pd.period_range("2021-01", periods=13, freq="M")
@@ -173,9 +187,8 @@ def test_naive_variance_exponential_smoothing_short_series():
     causes NaiveVariance to attempt fitting on windows as small as 1 element,
     triggering the error path.
     """
-    y = pd.Series(
-        [100, 110, 105], index=pd.date_range("2020-01-01", periods=3, freq="ME")
-    )
+    index = pd.date_range("2020-01-01", periods=3, freq=pd.offsets.MonthEnd())
+    y = pd.Series([100, 110, 105], index=index)
 
     forecaster = ExponentialSmoothing()
     my_forecaster_with_proba = NaiveVariance(forecaster)
