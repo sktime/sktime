@@ -1,0 +1,74 @@
+# copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
+"""Tests for interval cost functions."""
+
+import numpy as np
+import pytest
+
+from sktime.detection.costs import GaussianCost, L2Cost
+from sktime.tests.test_switch import run_test_module_changed
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+@pytest.mark.parametrize("cost_class", [GaussianCost, L2Cost])
+@pytest.mark.parametrize("shift", [1e6, 1e8])
+@pytest.mark.parametrize("n_features", [1, 3])
+def test_cost_shift_invariance(cost_class, shift, n_features):
+    """Test that optimal costs are invariant to constant data shifts."""
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((200, n_features))
+    cuts = [[0, 100], [100, 200], [0, 200], [50, 150]]
+
+    expected = cost_class().evaluate(X, cuts)
+    actual = cost_class().evaluate(X + shift, cuts)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-7, atol=1e-7)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+@pytest.mark.parametrize("cost_class", [GaussianCost, L2Cost])
+@pytest.mark.parametrize("shift", [1e6, 1e8])
+@pytest.mark.parametrize("n_features", [1, 3])
+def test_fixed_cost_shift_invariance(cost_class, shift, n_features):
+    """Test fixed costs when data and means are shifted together."""
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((200, n_features))
+    cuts = [[0, 100], [100, 200], [0, 200], [50, 150]]
+    mean = np.linspace(0.5, 1.5, n_features)
+
+    if cost_class is GaussianCost:
+        param = (mean, 2.0)
+        shifted_param = (mean + shift, 2.0)
+    else:
+        param = mean
+        shifted_param = mean + shift
+
+    expected = cost_class(param=param).evaluate(X, cuts)
+    actual = cost_class(param=shifted_param).evaluate(X + shift, cuts)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-7, atol=1e-7)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+@pytest.mark.parametrize("cost_class", [GaussianCost, L2Cost])
+def test_pelt_shift_invariance(cost_class):
+    """Test that large offsets do not introduce false change points."""
+    from sktime.detection.pelt import PELT
+
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((200, 1))
+
+    expected = PELT(cost=cost_class(), min_segment_length=5).fit_predict(X)
+
+    actual = PELT(cost=cost_class(), min_segment_length=5).fit_predict(X + 1e8)
+
+    assert len(expected) == 0
+    assert len(actual) == 0

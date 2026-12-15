@@ -96,6 +96,8 @@ class GaussianCost(BaseCost):
 
     def _evaluate_optim_param(self, X, starts, ends):
         """Evaluate cost with optimal parameters."""
+        # Center the data to avoid catastrophic cancellation.
+        X = X - X.mean(axis=0)
         sums = col_cumsum(X, init_zero=True)
         sums2 = col_cumsum(X**2, init_zero=True)
         return _gaussian_var_cost_optim(starts, ends, sums, sums2)
@@ -103,6 +105,10 @@ class GaussianCost(BaseCost):
     def _evaluate_fixed_param(self, X, starts, ends, param):
         """Evaluate cost with fixed mean and variance."""
         mean, var = param
+        # Shift the data and fixed mean by the same reference.
+        offset = X.mean(axis=0)
+        X = X - offset
+        mean = mean - offset
         sums = col_cumsum(X, init_zero=True)
         sums2 = col_cumsum(X**2, init_zero=True)
         return _gaussian_var_cost_fixed(starts, ends, sums, sums2, mean, var)

@@ -143,15 +143,21 @@ class L2Cost(BaseCost):
 
     def _evaluate_optim_param(self, X, starts, ends):
         """Evaluate cost with optimal mean."""
+        # Center the data to avoid catastrophic cancellation.
+        X = X - X.mean(axis=0)
         sums = col_cumsum(X, init_zero=True)
         sums2 = col_cumsum(X**2, init_zero=True)
         return _get_l2_cost_optim()(starts, ends, sums, sums2)
 
     def _evaluate_fixed_param(self, X, starts, ends, param):
         """Evaluate cost with fixed mean."""
+        # Shift the data and fixed mean by the same reference.
+        offset = X.mean(axis=0)
+        X = X - offset
+        mean = param - offset
         sums = col_cumsum(X, init_zero=True)
         sums2 = col_cumsum(X**2, init_zero=True)
-        return _get_l2_cost_fixed()(starts, ends, sums, sums2, param)
+        return _get_l2_cost_fixed()(starts, ends, sums, sums2, mean)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
