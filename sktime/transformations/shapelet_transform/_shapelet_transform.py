@@ -121,6 +121,23 @@ class ShapeletTransform(BaseTransformer):
     required to keep a shapelet (default = 0.05)
     self.shapelets                      : list of Shapelet objects,
     the stored shapelets after a dataset has been processed
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_unit_test
+    >>> from sktime.transformations.shapelet_transform import ShapeletTransform
+    >>> X_train, y_train = load_unit_test(split="train", return_type="numpy3D")
+    >>> t = ShapeletTransform(
+    ...     min_shapelet_length=3,
+    ...     max_shapelet_length=5,
+    ...     max_shapelets_to_store_per_class=5,
+    ...     random_state=0,
+    ... )  # doctest: +SKIP
+    >>> t.fit(X_train, y_train)  # doctest: +SKIP
+    ShapeletTransform(...)
+    >>> X_t = t.transform(X_train)  # doctest: +SKIP
+    >>> X_t.shape  # doctest: +SKIP
+    (20, 10)
     """
 
     _tags = {
@@ -144,10 +161,7 @@ class ShapeletTransform(BaseTransformer):
         "capability:categorical_in_X": False,
         "capability:random_state": True,
         "property:randomness": "derandomized",
-        "tests:skip_by_name": [
-            "test_get_test_params_coverage",
-            "test_class_has_doctest_example",
-        ],
+        "tests:skip_by_name": ["test_get_test_params_coverage"],
     }
 
     def __init__(
