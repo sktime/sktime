@@ -149,7 +149,10 @@ moving an archive between environments.
 
 Before ``_obj`` is restored, the format version in ``_metadata`` is checked.
 An archive with a newer ``format_version`` than the installed ``sktime``
-supports raises a ``ValueError``.
+supports raises a ``ValueError``. Saves made before format version 2 also
+raise a ``ValueError`` if the estimator class now stores native artifacts, as
+these estimators used their own save code before. Such estimators must be
+fitted and saved again. Older saves of all other estimators load as before.
 
 The following example saves a fitted forecaster, inspects the archive, and
 loads it back:

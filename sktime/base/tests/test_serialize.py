@@ -439,6 +439,19 @@ def test_skipped_constructor_parameter_is_kept_by_pickle():
     assert not hasattr(loaded, "cache_")
 
 
+@pytest.mark.parametrize("storage", ["memory", "file"])
+def test_skipped_constructor_parameter_is_kept_by_save(storage, tmp_path):
+    """save keeps constructor parameters, also if they are tagged as skip."""
+    obj = _ObjectWithSkippedParameter(optimizer="adam")
+
+    loaded = _roundtrip(obj, storage, tmp_path)
+
+    assert loaded.get_params() == {"optimizer": "adam"}
+    assert not hasattr(loaded, "cache_")
+    assert obj.optimizer == "adam"
+    assert obj.cache_ == "cache"
+
+
 def test_native_artifact_is_kept_by_pickle():
     """Plain pickle and deepcopy keep native artifacts, only save moves them."""
     obj = _ObjectWithNativeArtifact(value="model weights")
@@ -484,6 +497,34 @@ def test_future_format_version_raises(storage, tmp_path):
 
     with pytest.raises(ValueError, match="supports at most"):
         _load_archive(metadata, _TestObject(), storage, tmp_path)
+
+
+@pytest.mark.parametrize("storage", ["memory", "file"])
+def test_old_archive_with_native_artifacts_raises(storage, tmp_path):
+    """Archives from before format version 2 are refused if the class has artifacts.
+
+    Older sktime versions saved these objects with code that has been removed.
+    """
+    obj = _ObjectWithNativeArtifact(value="old")
+
+    with pytest.raises(ValueError, match="older version of sktime"):
+        _load_archive(_ObjectWithNativeArtifact, obj, storage, tmp_path)
+
+
+@pytest.mark.parametrize("old_format", ["pickle", "tensorflow"])
+def test_old_in_memory_save_with_native_artifacts_raises(old_format):
+    """Old in-memory saves of a class with native artifacts are refused.
+
+    Saves of such classes are now always zip archives. Older sktime versions
+    pickled them directly, or used a tuple of 3 items for TensorFlow estimators.
+    """
+    if old_format == "pickle":
+        stored = pickle.dumps(_ObjectWithNativeArtifact(value="old"))
+    else:
+        stored = (b"estimator", b"keras model", b"history")
+
+    with pytest.raises(ValueError, match="older version of sktime"):
+        load((_ObjectWithNativeArtifact, stored))
 
 
 # native artifact backend tests
@@ -597,6 +638,53 @@ def test_keras_artifact_backend(tmp_path):
     assert (path / "model.keras").exists()
     for expected, actual in zip(model.get_weights(), loaded.get_weights()):
         np.testing.assert_array_equal(expected, actual)
+
+
+@pytest.mark.skipif(not KERAS_AVAILABLE, reason="requires tensorflow")
+@pytest.mark.parametrize("storage", ["memory", "file"])
+@pytest.mark.parametrize("fitted", [False, True], ids=["unfitted", "fitted"])
+@pytest.mark.parametrize("optimizer", [None, "object"])
+@pytest.mark.parametrize("scitype", ["classifier", "regressor"])
+def test_tensorflow_optimizer_parameter_after_load(
+    scitype, optimizer, fitted, storage, tmp_path
+):
+    """The optimizer parameter of TensorFlow estimators is kept by save and load."""
+    import numpy as np
+    from tensorflow import keras
+
+    from sktime.classification.deep_learning import CNNClassifier
+    from sktime.regression.deep_learning import CNNRegressor
+
+    if optimizer == "object":
+        optimizer = keras.optimizers.Adamax(learning_rate=0.005)
+    cls = CNNClassifier if scitype == "classifier" else CNNRegressor
+    estimator = cls(n_epochs=1, optimizer=optimizer, random_state=0)
+    X = np.random.default_rng(0).normal(size=(8, 2, 12))
+    if fitted:
+        y = np.array(["a", "b"] * 4) if scitype == "classifier" else np.arange(8.0)
+        estimator.fit(X, y)
+
+    loaded = _roundtrip(estimator, storage, tmp_path)
+
+    params = estimator.get_params()
+    loaded_params = loaded.get_params()
+    loaded_optimizer = loaded_params.pop("optimizer")
+    assert params.pop("optimizer") is optimizer
+    assert loaded_params == params
+    if optimizer is None:
+        assert loaded_optimizer is None
+    else:
+        assert type(loaded_optimizer) is type(optimizer)
+        assert loaded_optimizer.get_config() == optimizer.get_config()
+
+    assert loaded.is_fitted == fitted
+    if fitted:
+        assert loaded.optimizer_ is loaded.model_.optimizer
+        if scitype == "classifier":
+            expected, actual = estimator.predict_proba(X), loaded.predict_proba(X)
+        else:
+            expected, actual = estimator.predict(X), loaded.predict(X)
+        np.testing.assert_allclose(actual, expected)
 
 
 @pytest.mark.skipif(not LIGHTNING_AVAILABLE, reason="requires lightning and torch")

@@ -38,7 +38,7 @@ class BaseDeepRegressor(BaseRegressor):
         "property:randomness": "stochastic",
         "capability:random_state": True,
         "serialization:native_artifacts": ("model_",),
-        "serialization:skip": ("history", "optimizer", "optimizer_"),
+        "serialization:skip": ("history", "optimizer_"),
         # CI and test tags
         # ----------------
         "tests:vm": True,

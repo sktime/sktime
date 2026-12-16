@@ -40,7 +40,7 @@ class BaseDeepClassifier(BaseClassifier):
         "property:randomness": "stochastic",
         "capability:random_state": True,
         "serialization:native_artifacts": ("model_",),
-        "serialization:skip": ("history", "optimizer", "optimizer_"),
+        "serialization:skip": ("history", "optimizer_"),
         "authors": [
             "James-Large",
             "ABostrom",

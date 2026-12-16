@@ -68,6 +68,28 @@ def _normalize_metadata(metadata):
     return metadata
 
 
+def _check_old_save_is_supported(cls):
+    """Raise for saves made before format version 2, if ``cls`` uses native artifacts.
+
+    Format version 2 added native artifacts. Before that, these estimators saved
+    their models with their own code, which has been removed, so their older saves
+    cannot be restored correctly. Older saves of other classes load as before.
+    """
+    get_class_tag = getattr(cls, "get_class_tag", None)
+    if not callable(get_class_tag):
+        return
+    if not get_class_tag("serialization:native_artifacts", ()):
+        return
+
+    name = cls.__name__
+    raise ValueError(
+        f"This {name} was saved with an older version of sktime, and its save "
+        "format is no longer supported. "
+        f"Please fit the {name} again with the installed version of sktime, "
+        "then save it again."
+    )
+
+
 class _NativeArtifactBackend:
     """Base strategy for native artifact serialization."""
 
@@ -183,9 +205,9 @@ class _KerasArtifactBackend(_NativeArtifactBackend):
             custom_objects=custom_objects,
         )
 
+        # the fitted optimizer only, the optimizer parameter is kept in _obj
         if hasattr(model, "optimizer"):
             estimator.optimizer_ = model.optimizer
-            estimator.optimizer = model.optimizer
 
         return model
 
@@ -363,8 +385,14 @@ class _SerializationMixin:
         e.g., a forecaster inside a pipeline. Constructor parameters are kept,
         as ``get_params`` and ``clone`` need them.
         """
-        skip = set(self.get_tag("serialization:skip", ())) - set(self.get_param_names())
+        skip = self._get_skipped_attrs()
         return {k: v for k, v in self.__dict__.items() if k not in skip}
+
+    def _get_skipped_attrs(self):
+        """Return names tagged ``serialization:skip`` that are not parameters."""
+        params = set(self.get_param_names())
+        skip = self.get_tag("serialization:skip", ())
+        return [name for name in skip if name not in params]
 
     def _validate_serialization_tags(self):
         """Raise if the serialization tags of self are inconsistent."""
@@ -380,8 +408,11 @@ class _SerializationMixin:
             )
 
     def _remove_attrs_from_pickle(self, path):
-        """Temporarily remove attributes that are stored outside _obj."""
-        skip = self.get_tag("serialization:skip", ())
+        """Temporarily remove attributes that are stored outside _obj.
+
+        Constructor parameters are kept, as in ``__getstate__``.
+        """
+        skip = self._get_skipped_attrs()
         native_artifacts = self.get_tag("serialization:native_artifacts", ())
         attrs_to_remove = skip if path is None else (*skip, *native_artifacts)
         removed_attrs = {}
@@ -565,8 +596,11 @@ class _SerializationMixin:
         from io import BytesIO
         from zipfile import is_zipfile
 
-        if is_zipfile(BytesIO(serial)):
+        # older sktime versions saved TensorFlow estimators as a tuple of 3 items
+        if not isinstance(serial, tuple) and is_zipfile(BytesIO(serial)):
             return cls.load_from_path(BytesIO(serial))
+        # save always writes a zip archive if cls uses native artifacts
+        _check_old_save_is_supported(cls)
         return pickle.loads(serial)
 
     @classmethod
@@ -592,9 +626,11 @@ class _SerializationMixin:
 
             path = Path(tmpdir)
             if (path / "_metadata").exists():
-                # read for the format version check only
+                # read for the format version checks only
                 with open(path / "_metadata", "rb") as file:
-                    _normalize_metadata(pickle.load(file))
+                    metadata = _normalize_metadata(pickle.load(file))
+                if metadata.get("format_version", 1) < 2:
+                    _check_old_save_is_supported(metadata["class"])
             with open(path / "_obj", "rb") as file:
                 obj = pickle.load(file)
 
