@@ -613,7 +613,7 @@ class _TimesFMTorch:
         """Initialize the model with random weights, from a fixed seed."""
         import torch
 
-        with torch.random.fork_rng(devices=[]):
+        with torch.random.fork_rng(devices=[]), torch.device("cpu"):
             torch.random.default_generator.manual_seed(42)
             model = self._build_model()
         self.model = model.to(self.device).eval()
