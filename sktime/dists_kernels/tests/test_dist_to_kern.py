@@ -56,6 +56,29 @@ def test_nested_distinct_time_index(cls):
 
 
 @pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
+def test_supported_multiindex_keeps_instance_grouping(cls):
+    """Interleaved pd-multiindex input is not reshaped into numpy3D."""
+    from sktime.dists_kernels.compose_tab_to_panel import AggrDist
+    from sktime.dists_kernels.scipy_dist import ScipyDist
+
+    idx = pd.MultiIndex.from_tuples([(0, 0), (1, 0), (0, 1), (1, 1)])
+    X = pd.DataFrame({"v": [0.0, 10.0, 1.0, 11.0]}, index=idx)
+    est = cls(AggrDist(ScipyDist()))
+    mat = est.fit(X).transform(X)
+    ref = AggrDist(ScipyDist()).transform(X)
+    assert mat.shape == (2, 2)
+    # wrapped distance sees the original grouping
+    if cls is DistFromKernel:
+        np.testing.assert_allclose(mat, ref)
+    else:
+        # kernel transform is a function of the same distances
+        np.testing.assert_allclose(
+            est.dist.transform(X),
+            ref,
+        )
+
+
+@pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
 def test_nested_unequal_length(cls):
     """Nested unequal-length input still works via a ragged representation."""
     from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
