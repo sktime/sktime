@@ -45,6 +45,13 @@ class TimesFMForecaster(BaseForecaster):
     published by Google Research, converted on load. Alternatively, TimesFM can be
     used directly from the source package ``timesfm``, in its JAX version.
 
+    Only zero-shot point forecasts are supported: ``fit`` stores the context and
+    does not train any weights. Fine-tuning, quantile forecasts and covariates are
+    not supported, ``X`` is ignored.
+
+    The default weights, for both implementations, are under the Apache 2.0 license.
+    They are not gated, and are downloaded from Hugging Face without an access token.
+
     The class offers two flags for handling dependencies and source package behavior:
 
     - ``use_source_package``: Determines the source of the package code:
@@ -607,7 +614,7 @@ class _TimesFMTorch:
         import torch
 
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(42)
+            torch.random.default_generator.manual_seed(42)
             model = self._build_model()
         self.model = model.to(self.device).eval()
 
