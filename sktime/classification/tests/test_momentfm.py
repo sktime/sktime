@@ -1,4 +1,3 @@
-
 """Tests for the MomentFM classification dataset."""
 
 import numpy as np
