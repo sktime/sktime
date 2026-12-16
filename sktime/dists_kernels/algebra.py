@@ -7,8 +7,8 @@ import numpy as np
 from sktime.base import _HeterogenousMetaEstimator
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-# numpy3D first: positional values for equal-length nested input; df-list for
-# unequal length / labels (nested_univ dropped, #10716)
+# nested_univ dropped from the inner tag (#10716); nested public input is
+# passed through so children keep column labels and per-cell time indexes
 SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
 
 def _coerce_panel_soft(X, inner_mtypes, var_name="X"):
@@ -44,12 +44,19 @@ def _coerce_panel_soft(X, inner_mtypes, var_name="X"):
     elif X_scitype != "Panel":
         raise RuntimeError("Unexpected error in check_is_scitype, check validity")
 
+    from sktime.datatypes import mtype
+
     if isinstance(inner_mtypes, str):
         inner_mtypes = [inner_mtypes]
+    # keep supported inputs and nested panels so children see original
+    # instance grouping, column labels, and per-cell time indexes
+    mt = mtype(X, as_scitype="Panel")
+    if mt in inner_mtypes or mt == "nested_univ":
+        return X
     errors = []
-    for mt in inner_mtypes:
+    for candidate in inner_mtypes:
         try:
-            return convert_to(X, to_type=mt, as_scitype="Panel")
+            return convert_to(X, to_type=candidate, as_scitype="Panel")
         except Exception as err:
             errors.append(err)
     raise errors[-1]
