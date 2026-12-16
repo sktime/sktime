@@ -49,6 +49,13 @@ class TotoForecaster(BaseForecaster):
     of the cutoff (no gaps), since Toto consumes the known future values at each
     autoregressive step.
 
+    ``predict_proba`` returns an ``skpro`` ``Empirical`` distribution over the
+    ``num_samples`` sample paths drawn by Toto, and ``predict_quantiles`` returns
+    the quantiles of that distribution, i.e., the inverse of the empirical cdf of
+    the samples, without interpolation between samples. Both require
+    ``num_samples`` to be an integer, otherwise the ``capability:pred_int`` tag is
+    set to ``False`` and the probabilistic methods raise an error.
+
     Parameters
     ----------
     num_samples : int
@@ -127,7 +134,17 @@ class TotoForecaster(BaseForecaster):
         ],
         "maintainers": ["JATAYU000"],
         "python_version": ">= 3.10",
-        "python_dependencies": ["torch>=2.5", "toto-ts>=0.1.3", "setuptools<82"],
+        # toto-ts pins numpy==1.26.4, but pyarrow>=26 needs numpy>=2
+        "python_dependencies": [
+            "torch>=2.5",
+            "toto-ts>=0.1.3; platform_system != 'Windows' or python_version < '3.13'",
+            "setuptools<82",
+            "pyarrow<26",
+        ],
+        # numpy==1.26.4 (pinned by toto-ts) has no wheel for Python 3.13+, and the
+        # MinGW source build on Windows segfaults on import. The marker on toto-ts
+        # keeps it from being installed there, env_marker then skips the estimator.
+        "env_marker": 'platform_system != "Windows" or python_version < "3.13"',
         # CI and test flags
         # -----------------
         "capability:pretrain": True,
@@ -171,6 +188,10 @@ class TotoForecaster(BaseForecaster):
         self.seed = seed
         self._seed = np.random.randint(0, 2**31) if seed is None else seed
         super().__init__()
+
+        # probabilistic forecasts are computed from the samples
+        if self.num_samples is None:
+            self.set_tags(**{"capability:pred_int": False})
 
     def _get_toto_key(self):
         """Get a unique key for the Toto model based on configuration parameters.
@@ -559,7 +580,90 @@ class TotoForecaster(BaseForecaster):
             Entries are quantile forecasts, for var in col index,
                 at quantile probability in second col index, for the row index.
         """
+        samples, pred_index = self._predict_samples(fh, X)
+        n_samples = samples.shape[-1]
+
+        # inverse empirical cdf, same as the Empirical quantiles in _predict_proba,
+        # including the cumulative sum of weights used there
+        cum_weights = np.cumsum(np.full(n_samples, 1 / n_samples))
+        quantile_ix = np.searchsorted(cum_weights, np.asarray(alpha))
+        quantile_ix = np.minimum(quantile_ix, n_samples - 1)
+        quantile_values = np.sort(samples, axis=-1)[:, :, quantile_ix]
+
+        # (variable, fh step, alpha) -> rows fh step, columns (variable, alpha)
+        quantile_values = quantile_values.transpose(1, 0, 2)
+        quantile_values = quantile_values.reshape(len(pred_index), -1)
+        cols_idx = pd.MultiIndex.from_product([self._cur_y.columns, alpha])
+        return pd.DataFrame(quantile_values, index=pred_index, columns=cols_idx)
+
+    def _predict_proba(self, fh, X=None, marginal=True):
+        """Compute/return fully probabilistic forecasts.
+
+        private _predict_proba containing the core logic,
+            called from predict_proba and probabilistic prediction methods
+
+        State required:
+            Requires state to be "fitted".
+
+        Accesses in self:
+            Fitted model attributes ending in "_"
+            self.cutoff
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : sktime time series object, optional (default=None)
+            guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
+            Exogeneous time series for the forecast
+        marginal : bool, optional (default=True)
+            whether returned distribution is marginal by time index
+
+        Returns
+        -------
+        pred_dist : skpro Empirical distribution
+            empirical distribution over the Toto sample paths
+            if marginal=True, will be marginal distribution by time point
+            if marginal=False, will be joint over time points
+        """
+        from skpro.distributions import Empirical
+
+        samples, pred_index = self._predict_samples(fh, X)
+        n_vars, n_steps, n_samples = samples.shape
+
+        # (variable, fh step, sample) -> rows (sample, fh step), one column per var
+        sample_index = pd.MultiIndex.from_product([range(n_samples), pred_index])
+        values = samples.transpose(2, 1, 0).reshape(n_samples * n_steps, n_vars)
+        spl = pd.DataFrame(values, index=sample_index, columns=self._cur_y.columns)
+
+        return Empirical(spl, time_indep=marginal)
+
+    def _predict_samples(self, fh, X=None):
+        """Draw Toto sample paths for the forecasting horizon.
+
+        Shared by ``_predict_quantiles`` and ``_predict_proba``, so that both use
+        the same seeded samples.
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : pd.DataFrame or None
+            Future exogenous values passed to ``predict``.
+
+        Returns
+        -------
+        samples : np.ndarray of shape (n_variables, len(fh), num_samples)
+            sample paths of the target variables, at the steps in ``fh``
+        pred_index : absolute index of the forecast
+        """
         import torch
+
+        if self.num_samples is None:
+            raise ValueError(
+                "TotoForecaster needs num_samples to be an integer for "
+                "probabilistic forecasts, but found num_samples=None."
+            )
 
         prediction_length = max(fh.to_relative(self._cutoff))
 
@@ -582,25 +686,14 @@ class TotoForecaster(BaseForecaster):
             samples_per_batch=self.samples_per_batch,
             future_exogenous_variables=future_exog,
         )
-        var_names = self._cur_y.columns
-        cols_idx = pd.MultiIndex.from_product([var_names, alpha])
-        pred_index = fh.to_absolute(self._cutoff)._values
+
+        # (batch, variate, time, sample), exogenous variates come after targets
+        samples = forecast.samples.cpu().numpy()[0, : self._n_targets_]
         relative_indices = fh.to_relative(self._cutoff) - 1
+        samples = samples[:, relative_indices, :]
+        pred_index = fh.to_absolute(self._cutoff)._values
 
-        pred_quantiles = pd.DataFrame(index=pred_index, columns=cols_idx)
-        alpha_tensor = torch.tensor(alpha, device=self._device)
-
-        quantiles = forecast.quantile(alpha_tensor)
-        if quantiles.dim() > 3:
-            quantile_values = quantiles.cpu().squeeze(1).numpy()
-        else:
-            quantile_values = quantiles.cpu().numpy()
-
-        for i, var_name in enumerate(var_names):
-            for j, a in enumerate(alpha):
-                selected_quantiles = quantile_values[j, i, relative_indices]
-                pred_quantiles[(var_name, a)] = selected_quantiles
-        return pred_quantiles
+        return samples, pred_index
 
     def _build_future_exog(self, X, prediction_length):
         """Build the future exogenous tensor for Toto's ``forecast`` call.
