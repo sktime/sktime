@@ -485,8 +485,10 @@ class TotoForecaster(BaseForecaster):
             device=self._device,
         )
         cached.forecaster = _TotoInference(lightning_module.model)
-        # fit may have set forecaster_ already, point it to the fine-tuned model
-        self.forecaster_ = cached.forecaster
+        # a forecaster_ from an earlier fit holds the old model. Remove it, so that
+        # the next fit loads the fine-tuned model from the cache. It is not set here:
+        # pretrain would track it, and clone would then deepcopy the whole model.
+        self.__dict__.pop("forecaster_", None)
 
         # Record the device as a picklable pretrained attribute
         self.pretrain_device_ = self._device
