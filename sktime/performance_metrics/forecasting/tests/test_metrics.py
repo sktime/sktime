@@ -821,4 +821,3 @@ def test_mase_sample_weight():
     # (0.0 + 1.5) / 2 = 0.75
     loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
     assert np.isclose(loss, 0.75)
-
