@@ -817,7 +817,8 @@ def test_mase_sample_weight():
     )
     assert np.allclose(by_index.to_numpy().ravel(), [0.0, 1.5])
 
-    # Aggregate check: evaluate averages by_index over time points: (0.0 + 1.5) / 2 = 0.75
+    # Aggregate check: evaluate averages by_index over time points:
+    # (0.0 + 1.5) / 2 = 0.75
     loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
     assert np.isclose(loss, 0.75)
 
