@@ -82,10 +82,14 @@ class PlateauFinder(BaseTransformer):
 
         # find plateaus (segments of the same value)
         # keep input dtype (avoid float casting that collapses large int64 values)
-        # observed=True: skip unused categorical levels; dropna=False: keep NaN labels
+        # group by object labels so pandas 1.5.3 keeps missing categorical instances
+        # unused categorical levels are absent from the object keys
         # record group key so results stay paired with labels (ordered categoricals)
+        instance_keys = np.asarray(
+            list(X.index.get_level_values(0)), dtype=object
+        )
         for inst, series in X[column_name].groupby(
-            level=0, sort=False, observed=True, dropna=False
+            instance_keys, sort=False, dropna=False
         ):
             x = np.asarray(series)
 

@@ -58,3 +58,25 @@ def test_PlateauFinder(value):
     for i in range(n_samples):
         np.testing.assert_array_equal(actual_starts[i], expected_starts[i])
         np.testing.assert_array_equal(actual_lengths[i], expected_lengths[i])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PlateauFinder),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_PlateauFinder_missing_categorical_instance():
+    """Missing categorical instance labels keep a transform row."""
+    inst = pd.CategoricalIndex(
+        ["a", "a", None, None], categories=["a", "b"], ordered=True
+    )
+    idx = pd.MultiIndex.from_arrays(
+        [inst, [0, 1, 0, 1]], names=["instances", "timepoints"]
+    )
+    X = pd.DataFrame({"x": [7.0, 7.0, 7.0, 7.0]}, index=idx)
+
+    Xt = PlateauFinder(value=7, min_length=2).fit_transform(X)
+
+    assert len(Xt) == 2
+    assert list(Xt.index)[0] == "a"
+    assert pd.isna(list(Xt.index)[1])
+
