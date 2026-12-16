@@ -55,6 +55,18 @@ class BaseDeepClassifier(BaseClassifier):
         "tests:libs": ["sktime.classification.deep_learning.base._base_tf"],
     }
 
+    def __getstate__(self):
+        """Return state for pickle, with a Keras ``optimizer`` stored as config."""
+        from sktime.base._serialize import _keras_optimizer_to_config
+
+        return _keras_optimizer_to_config(super().__getstate__())
+
+    def __setstate__(self, state):
+        """Restore state from ``__getstate__``, rebuilding the Keras ``optimizer``."""
+        from sktime.base._serialize import _keras_optimizer_from_config
+
+        self.__dict__.update(_keras_optimizer_from_config(state))
+
     @abstractmethod
     def build_model(self, input_shape, n_classes, **kwargs):
         """Construct a compiled, un-trained, keras model that is ready for training.

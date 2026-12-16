@@ -527,6 +527,18 @@ def test_old_in_memory_save_with_native_artifacts_raises(old_format):
         load((_ObjectWithNativeArtifact, stored))
 
 
+@pytest.mark.parametrize("storage", ["memory", "file"])
+def test_instance_with_native_artifacts_off_still_loads(storage, tmp_path):
+    """An instance that turns off the native artifacts of its class still loads."""
+    obj = _ObjectWithNativeArtifact(include_artifact=False)
+    obj.set_tags(**{"serialization:native_artifacts": ()})
+
+    loaded = _roundtrip(obj, storage, tmp_path)
+
+    assert loaded.get_params() == obj.get_params()
+    assert loaded.model_ is None
+
+
 # native artifact backend tests
 PRETRAINED_AVAILABLE = _check_soft_dependencies(
     ["transformers", "torch"], severity="none"
@@ -669,7 +681,8 @@ def test_tensorflow_optimizer_parameter_after_load(
     params = estimator.get_params()
     loaded_params = loaded.get_params()
     loaded_optimizer = loaded_params.pop("optimizer")
-    assert params.pop("optimizer") is optimizer
+    original_optimizer = params.pop("optimizer")
+    assert original_optimizer is optimizer
     assert loaded_params == params
     if optimizer is None:
         assert loaded_optimizer is None
@@ -685,6 +698,30 @@ def test_tensorflow_optimizer_parameter_after_load(
         else:
             expected, actual = estimator.predict(X), loaded.predict(X)
         np.testing.assert_allclose(actual, expected)
+
+
+@pytest.mark.skipif(not KERAS_AVAILABLE, reason="requires tensorflow")
+@pytest.mark.parametrize("copy_method", ["pickle", "deepcopy"])
+def test_tensorflow_optimizer_parameter_is_copied_by_config(copy_method):
+    """A Keras optimizer parameter is pickled by its config, as Keras 2 needs."""
+    from tensorflow import keras
+
+    from sktime.base._serialize import _KerasOptimizerConfig
+    from sktime.classification.deep_learning import CNNClassifier
+
+    optimizer = keras.optimizers.Adamax(learning_rate=0.005)
+    estimator = CNNClassifier(optimizer=optimizer)
+    assert isinstance(estimator.__getstate__()["optimizer"], _KerasOptimizerConfig)
+
+    if copy_method == "pickle":
+        copied = pickle.loads(pickle.dumps(estimator))
+    else:
+        copied = deepcopy(estimator)
+
+    assert estimator.optimizer is optimizer
+    assert copied.optimizer is not optimizer
+    assert type(copied.optimizer) is type(optimizer)
+    assert copied.optimizer.get_config() == optimizer.get_config()
 
 
 @pytest.mark.skipif(not LIGHTNING_AVAILABLE, reason="requires lightning and torch")
@@ -731,6 +768,40 @@ def test_lightning_artifact_backend_object_hparams(tmp_path):
         name="model",
     )
 
+    _assert_torch_state_equal(model, loaded)
+
+
+@pytest.mark.skipif(not LIGHTNING_AVAILABLE, reason="requires lightning and torch")
+def test_lightning_artifact_backend_without_weights_only_argument(
+    tmp_path, monkeypatch
+):
+    """Checkpoints also load with Lightning<2.6, which has no ``weights_only``."""
+    from functools import partial
+
+    from lightning.pytorch.demos.boring_classes import BoringModel
+
+    def load_from_checkpoint(cls, checkpoint_path, map_location=None, **kwargs):
+        raise AssertionError("Lightning<2.4 would load with the torch default")
+
+    monkeypatch.setattr(
+        BoringModel, "load_from_checkpoint", classmethod(load_from_checkpoint)
+    )
+
+    model = BoringModel()
+    model.save_hyperparameters({"activation": partial(max, 0)})
+    backend = _LightningCheckpointArtifactBackend()
+    path = tmp_path / "lightning"
+    path.mkdir()
+
+    backend.save(model, path, estimator=None, name="model")
+    loaded = backend.load(
+        path,
+        _artifact_record(model),
+        estimator=None,
+        name="model",
+    )
+
+    assert type(loaded) is BoringModel
     _assert_torch_state_equal(model, loaded)
 
 

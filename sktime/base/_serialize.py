@@ -212,6 +212,42 @@ class _KerasArtifactBackend(_NativeArtifactBackend):
         return model
 
 
+class _KerasOptimizerConfig:
+    """Config of a Keras optimizer, pickled in place of the optimizer itself."""
+
+    def __init__(self, config):
+        self.config = config
+
+
+def _keras_optimizer_to_config(state):
+    """Return ``state`` with a Keras optimizer under ``"optimizer"`` stored as config.
+
+    Keras 2 optimizers cannot be pickled or deep-copied, so TensorFlow estimators
+    store their ``optimizer`` parameter by its config, with Keras 2 and Keras 3.
+    """
+    optimizer = state.get("optimizer")
+    if optimizer is None or isinstance(optimizer, str):
+        return state
+
+    from tensorflow import keras
+
+    if not isinstance(optimizer, keras.optimizers.Optimizer):
+        return state
+    config = _KerasOptimizerConfig(keras.optimizers.serialize(optimizer))
+    return {**state, "optimizer": config}
+
+
+def _keras_optimizer_from_config(state):
+    """Return ``state`` with an optimizer config from ``__getstate__`` rebuilt."""
+    optimizer = state.get("optimizer")
+    if not isinstance(optimizer, _KerasOptimizerConfig):
+        return state
+
+    from tensorflow import keras
+
+    return {**state, "optimizer": keras.optimizers.deserialize(optimizer.config)}
+
+
 class _LightningCheckpointArtifactBackend(_NativeArtifactBackend):
     """Native artifact backend for Lightning checkpoint models."""
 
@@ -247,10 +283,35 @@ class _LightningCheckpointArtifactBackend(_NativeArtifactBackend):
         # hyperparameters can hold any object, e.g. functools.partial, which
         # torch>=2.6 refuses by default. The checkpoint comes from the same
         # archive as the pickled estimator, so it is trusted just as much.
-        kwargs = {}
         if "weights_only" in inspect.signature(cls.load_from_checkpoint).parameters:
-            kwargs["weights_only"] = False
-        return cls.load_from_checkpoint(checkpoint_path, **kwargs)
+            return cls.load_from_checkpoint(checkpoint_path, weights_only=False)
+        return self._load_without_weights_only_argument(cls, checkpoint_path)
+
+    @staticmethod
+    def _load_without_weights_only_argument(cls, checkpoint_path):
+        """Load a checkpoint as Lightning<2.6 does, but with ``weights_only=False``.
+
+        Lightning<2.6 has no ``weights_only`` argument, and Lightning<2.4 loads with
+        the torch default, which refuses such objects from torch 2.6 on.
+        """
+        import importlib
+
+        import torch
+
+        module = next(c for c in cls.__mro__ if c.__name__ == "LightningModule")
+        package = module.__module__.rsplit(".", 1)[0]
+        saving = importlib.import_module(f"{package}.saving")
+
+        checkpoint = torch.load(
+            checkpoint_path,
+            map_location=getattr(saving, "_default_map_location", None),
+            weights_only=False,
+        )
+        checkpoint.setdefault(cls.CHECKPOINT_HYPER_PARAMS_KEY, {})
+        model = saving._load_state(cls, checkpoint)
+        tensors = checkpoint["state_dict"].values()
+        device = next((t.device for t in tensors if isinstance(t, torch.Tensor)), None)
+        return model if device is None else model.to(device)
 
 
 class _TorchStateDictArtifactBackend(_NativeArtifactBackend):
@@ -543,9 +604,13 @@ class _SerializationMixin:
         save_path = self._get_save_path(path)
         removed_attrs = self._remove_attrs_from_pickle(save_path)
         native_artifacts = self.get_tag("serialization:native_artifacts", ())
+        # load reads a plain pickle of a class with native artifacts as an older
+        # save, so such classes always use the zip archive, even if this instance
+        # turns its native artifacts off
+        class_artifacts = type(self).get_class_tag("serialization:native_artifacts", ())
 
         try:
-            if path is None and not native_artifacts:
+            if path is None and not native_artifacts and not class_artifacts:
                 serial = serializer.dumps(self)
                 return (type(self), serial)
 
