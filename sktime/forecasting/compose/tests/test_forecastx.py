@@ -244,10 +244,10 @@ def test_forecastx_flow_known_unknown_columns(
     fh = 2
 
     y_train_val, y_test, X_train_val, X_test = temporal_train_test_split(
-        y, X, test_size=max(fh)
+        y, X, test_size=fh
     )
     y_train, y_val, X_train, X_val = temporal_train_test_split(
-        y_train_val, X_train_val, test_size=max(fh)
+        y_train_val, X_train_val, test_size=fh
     )
 
     model = ForecastX(
@@ -425,9 +425,7 @@ def test_forecaster_X_exogeneous(cols_to_forecast):
     y, X = load_longley()
 
     fh = 4
-    y_train, y_test, X_train, X_test = temporal_train_test_split(
-        y, X, test_size=max(fh)
-    )
+    y_train, y_test, X_train, X_test = temporal_train_test_split(y, X, test_size=fh)
 
     forecaster = ARIMA()
     pipeline1 = ForecastX(

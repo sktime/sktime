@@ -133,9 +133,10 @@ def _mock_predict(context, prediction_length):
     """
     n_channels = context.shape[0]
     rng = np.random.default_rng(seed=0)
-    prob_prediction = rng.standard_normal(
-        (n_channels, len(_FALCON_X_QUANTILES), prediction_length)
-    ).cumsum(axis=1)  # monotone across quantile axis
+    prob_prediction = np.sort(
+        rng.standard_normal((n_channels, len(_FALCON_X_QUANTILES), prediction_length)),
+        axis=1,
+    )
     return {"prob_prediction": prob_prediction}
 
 
@@ -152,8 +153,9 @@ class FalconXForecaster(BaseForecaster):
     The primary workflow is ``fit`` + ``predict`` for zero-shot inference.
     ``fit`` stores the observed series as forecasting context. ``predict``
     calls the Falcon-X API and returns point forecasts.
-    ``predict_quantiles`` / ``predict_interval`` are also supported because
-    the API natively returns 21 probability quantiles.
+    ``predict_quantiles``, ``predict_interval``, and ``predict_proba`` are
+    also supported using the API's 21 native probability quantiles (via
+    ``HistogramQPD`` with ``tails="mass"``).
 
     Model training and fine-tuning are not supported.
 
@@ -277,6 +279,7 @@ class FalconXForecaster(BaseForecaster):
         # CI and test flags
         # -----------------
         "tests:vm": True,
+        "tests:specific": ["sktime.forecasting.tests.test_falcon_x"],
     }
 
     def __init__(
@@ -341,6 +344,37 @@ class FalconXForecaster(BaseForecaster):
         self.context_ = y
         return self
 
+    def _run_forecast(self, fh):
+        """Fetch and sort native quantile predictions for ``fh``.
+
+        Parameters
+        ----------
+        fh : ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+
+        Returns
+        -------
+        selected : np.ndarray of shape (n_cols, 21, len_fh)
+            Monotone-sorted native quantile predictions at the requested steps.
+        pred_index : pd.Index
+            Absolute forecasting horizon index.
+        """
+        fh_rel = fh.to_relative(self.cutoff)
+        prediction_length = int(max(fh_rel._values))
+
+        context, input_mask = self._build_context()
+        result = self._call_api(context, input_mask, prediction_length)
+
+        # prob_prediction: shape (B, Q, H) — B=n_cols, Q=21, H=prediction_length
+        prob = np.asarray(result["prob_prediction"], dtype=float)
+        prob = np.sort(prob, axis=1)
+
+        # Select only requested fh steps (fh is 1-based relative)
+        fh_idx = np.asarray(fh_rel._values, dtype=int) - 1
+        selected = prob[:, :, fh_idx]
+        pred_index = fh.to_absolute(self._cutoff)._values
+        return selected, pred_index
+
     def _predict(self, fh, X=None):
         """Forecast time series at future horizon.
 
@@ -368,30 +402,15 @@ class FalconXForecaster(BaseForecaster):
             should be of the same type as seen in _fit, as in "y_inner_mtype"
             tag. Point predictions.
         """
-        fh_rel = fh.to_relative(self.cutoff)
-        prediction_length = int(max(fh_rel._values))
-
-        context, input_mask = self._build_context()
-
-        result = self._call_api(context, input_mask, prediction_length)
-
-        # prob_prediction: shape (B, Q, H) — B=n_cols, Q=21, H=prediction_length
-        prob = np.array(result["prob_prediction"])  # (n_cols, 21, H)
-
+        selected, pred_index = self._run_forecast(fh)
         q_idx = _FALCON_X_QUANTILES.index(self.quantile_level)
-        point_pred = prob[:, q_idx, :]  # (n_cols, H)
+        point_pred = selected[:, q_idx, :]  # (n_cols, len_fh)
 
-        # Select only requested fh steps (fh is 1-based relative)
-        fh_idx = np.array(fh_rel._values) - 1  # 0-based indices into H
-        selected = point_pred[:, fh_idx]  # (n_cols, len_fh)
-
-        pred_index = fh.to_absolute(self._cutoff)._values
-        y_pred = pd.DataFrame(
-            selected.T,
+        return pd.DataFrame(
+            point_pred.T,
             index=pred_index,
             columns=self.context_.columns,
         )
-        return y_pred
 
     def _predict_quantiles(self, fh, X, alpha):
         """Compute prediction quantiles for a forecast.
@@ -406,8 +425,9 @@ class FalconXForecaster(BaseForecaster):
         X : ignored
         alpha : list of float
             Probability levels at which quantile forecasts are computed.
-            Each value is mapped to the nearest level natively supported by
-            Falcon-X: ``[0.01, 0.05, 0.10, …, 0.90, 0.95, 0.99]``.
+            Levels within ``[0.01, 0.99]`` are linearly interpolated from the
+            21 native levels; levels outside that range are clamped to ``0.01``
+            or ``0.99``, matching ``predict_proba``.
 
         Returns
         -------
@@ -415,29 +435,55 @@ class FalconXForecaster(BaseForecaster):
             Multi-level column index: (variable_name, alpha_level).
             Row index is the absolute forecasting horizon.
         """
-        fh_rel = fh.to_relative(self.cutoff)
-        prediction_length = int(max(fh_rel._values))
-
-        context, input_mask = self._build_context()
-
-        result = self._call_api(context, input_mask, prediction_length)
-
-        prob = np.array(result["prob_prediction"])  # (n_cols, 21, H)
-
-        fh_idx = np.array(fh_rel._values) - 1
-        pred_index = fh.to_absolute(self._cutoff)._values
+        selected, pred_index = self._run_forecast(fh)
+        levels = np.asarray(_FALCON_X_QUANTILES, dtype=float)
         var_names = self.context_.columns
 
         cols_idx = pd.MultiIndex.from_product([var_names, alpha])
-        pred_quantiles = pd.DataFrame(index=pred_index, columns=cols_idx, dtype=float)
+        values = [
+            np.apply_along_axis(lambda q, a=a: np.interp(a, levels, q), 0, selected[i])
+            for i in range(len(var_names))
+            for a in alpha
+        ]
+        return pd.DataFrame(
+            np.stack(values, axis=1),
+            index=pred_index,
+            columns=cols_idx,
+            dtype=float,
+        )
 
-        for a in alpha:
-            q_idx = self._nearest_quantile_idx(a)
-            q_vals = prob[:, q_idx, :][:, fh_idx]  # (n_cols, len_fh)
-            for i, var_name in enumerate(var_names):
-                pred_quantiles[(var_name, a)] = q_vals[i]
+    def _predict_proba(self, fh, X, marginal=True):
+        """Compute/return fully probabilistic forecasts.
 
-        return pred_quantiles
+        private _predict_proba containing the core logic, called from predict_proba
+
+        Parameters
+        ----------
+        fh : ForecastingHorizon
+            The forecasting horizon encoding the time stamps to forecast at.
+        X : sktime time series object, optional (default=None)
+            Exogenous time series for the forecast (ignored).
+        marginal : bool, optional (default=True)
+            Only marginal distributions are available.
+
+        Returns
+        -------
+        pred_dist : skpro.distributions.HistogramQPD
+            Predictive distribution over the 21 native Falcon-X quantiles with
+            point masses at the outermost levels (``tails="mass"``).
+        """
+        from skpro.distributions import HistogramQPD
+
+        selected, pred_index = self._run_forecast(fh)
+        var_names = self.context_.columns
+        row_index = pd.MultiIndex.from_product([_FALCON_X_QUANTILES, pred_index])
+        stacked = np.transpose(selected, (1, 2, 0)).reshape(
+            len(row_index), len(var_names)
+        )
+        quantile_df = pd.DataFrame(stacked, index=row_index, columns=var_names)
+        return HistogramQPD(
+            quantile_df, tails="mass", index=pred_index, columns=var_names
+        )
 
     def _call_api(self, context, input_mask, prediction_length):
         """Dispatch to real API or mock depending on ``self.endpoint``.
@@ -496,23 +542,6 @@ class FalconXForecaster(BaseForecaster):
         context = np.nan_to_num(context, nan=0.0)
 
         return context, input_mask
-
-    @staticmethod
-    def _nearest_quantile_idx(alpha):
-        """Return the index of the nearest supported Falcon-X quantile.
-
-        Parameters
-        ----------
-        alpha : float
-            Target quantile level.
-
-        Returns
-        -------
-        idx : int
-            Index into ``_FALCON_X_QUANTILES`` of the nearest level.
-        """
-        diffs = [abs(q - alpha) for q in _FALCON_X_QUANTILES]
-        return int(np.argmin(diffs))
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
