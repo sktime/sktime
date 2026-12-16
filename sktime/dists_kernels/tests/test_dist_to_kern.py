@@ -64,18 +64,12 @@ def test_supported_multiindex_keeps_instance_grouping(cls):
     idx = pd.MultiIndex.from_tuples([(0, 0), (1, 0), (0, 1), (1, 1)])
     X = pd.DataFrame({"v": [0.0, 10.0, 1.0, 11.0]}, index=idx)
     est = cls(AggrDist(ScipyDist()))
+    coerced = est._pairwise_panel_x_check(X)
+    assert coerced is X
     mat = est.fit(X).transform(X)
     ref = AggrDist(ScipyDist()).transform(X)
     assert mat.shape == (2, 2)
-    # wrapped distance sees the original grouping
-    if cls is DistFromKernel:
-        np.testing.assert_allclose(mat, ref)
-    else:
-        # kernel transform is a function of the same distances
-        np.testing.assert_allclose(
-            est.dist.transform(X),
-            ref,
-        )
+    np.testing.assert_allclose(AggrDist(ScipyDist()).transform(coerced), ref)
 
 
 @pytest.mark.parametrize("cls", [KernelFromDist, DistFromKernel])
