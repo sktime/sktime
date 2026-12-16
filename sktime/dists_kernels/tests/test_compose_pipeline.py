@@ -51,9 +51,11 @@ def test_pwtrafo_panel_pipeline_nested_distinct_time_index():
             ],
         }
     )
+    from sktime.transformations.panel.padder import PaddingTransformer
+
     pipe = PwTrafoPanelPipeline(
         pw_trafo=DtwDist(),
-        transformers=[ExponentTransformer()],
+        transformers=[PaddingTransformer(pad_length=3)],
     )
     mat = pipe.fit(X).transform(X)
     assert isinstance(mat, np.ndarray)
