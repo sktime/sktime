@@ -21,6 +21,7 @@ from sktime.utils.parallel import parallelize
 from sktime.utils.validation.forecasting import check_cv, check_scoring
 
 PANDAS_MTYPES = ["pd.DataFrame", "pd.Series", "pd-multiindex", "pd_multiindex_hier"]
+_UPDATE_STRATEGIES = ("update", "update-new")
 
 
 def _check_strategy(strategy):
@@ -30,14 +31,14 @@ def _check_strategy(strategy):
     ----------
     strategy : str
         strategy of how to evaluate a forecaster
-        must be in "refit", "update" , "no-update_params"
+        must be in "refit", "update", "update-new", "no-update_params"
 
     Raises
     ------
     ValueError
         If strategy value is not in expected values, raise error.
     """
-    valid_strategies = ("refit", "update", "no-update_params")
+    valid_strategies = ("refit", *_UPDATE_STRATEGIES, "no-update_params")
     if strategy not in valid_strategies:
         raise ValueError(f"`strategy` must be one of {valid_strategies}")
 
@@ -183,7 +184,7 @@ def _evaluate_window(x, meta):
         - ``global_mode`` : bool, whether global evaluation is active
         - ``fh`` : forecasting horizon; if ``None``, inferred from ``y_test``
         - ``forecaster`` : forecaster instance to evaluate
-        - ``strategy`` : {"refit", "update", "no-update_params"}
+        - ``strategy`` : {"refit", "update", "update-new", "no-update_params"}
         - ``scoring`` : dict of metrics grouped by prediction scitype
         - ``return_data`` : bool, include fold data columns in result
         - ``return_model`` : bool, include fitted forecaster in result
@@ -196,7 +197,7 @@ def _evaluate_window(x, meta):
         One-row DataFrame with metric scores, runtimes, cutoff, and optional
         fold data or fitted forecaster columns.
     forecaster : BaseForecaster, optional
-        Returned only if ``strategy == "update"``, or if
+        Returned for ``"update"`` and ``"update-new"``, or if
         ``strategy == "no-update_params"`` and ``i == 0``. The fitted forecaster
         is passed to the next temporal fold when ``evaluate`` runs sequentially.
 
@@ -206,7 +207,8 @@ def _evaluate_window(x, meta):
     branch is taken when ``i == 0`` (first temporal fold of an instance fold,
     or first split overall) or when ``strategy == "refit"``: clone the
     forecaster, optionally ``pretrain`` in global mode, then ``fit``.
-    Otherwise ``update`` is called on ``y_train``.
+    Otherwise ``update`` is called on the full training window or its new rows,
+    depending on the strategy.
 
     Predictions are cached per prediction scitype so multiple metrics sharing
     the same scitype reuse a single predict call.
@@ -239,6 +241,35 @@ def _evaluate_window(x, meta):
     if fh is None:
         fh = _select_fh_from_y(y_test)
 
+    update_params = strategy in _UPDATE_STRATEGIES
+    track_update = update_params and not meta.get("warned_update_overlap")
+    y_update, X_update = y_train, X_train
+    if track_update and i == 0:
+        meta.pop("seen_update_indices", None)
+    seen_y, seen_X = meta.get("seen_update_indices", (None, None))
+    if track_update and seen_y is not None:
+        y_new = y_train.loc[~y_train.index.isin(seen_y)]
+        X_new = X_train
+        if X_train is not None and seen_X is not None:
+            # Covariates passed earlier can still be needed for a newly observed target.
+            X_new = X_train.loc[
+                ~X_train.index.isin(seen_X) | X_train.index.isin(y_new.index)
+            ]
+        if strategy == "update-new":
+            y_update, X_update = y_new, X_new
+        # TODO 1.5.0: use the new rows for both strategies and remove this warning.
+        elif len(y_new) < len(y_train) or (
+            X_train is not None and len(X_new) < len(X_train)
+        ):
+            warnings.warn(
+                'In sktime 1.5.0, evaluate(strategy="update") will stop passing '
+                "previously seen observations to update. Use "
+                'strategy="update-new" for this behavior now.',
+                DeprecationWarning,
+                stacklevel=3,
+            )
+            meta["warned_update_overlap"] = True
+
     try:
         # fit/update
         start_fit = time.perf_counter()
@@ -247,10 +278,23 @@ def _evaluate_window(x, meta):
             if global_mode:
                 forecaster.pretrain(y=y_pretrain, X=X_pretrain, fh=fh)
             forecaster.fit(y=y_train, X=X_train, fh=fh)
-        else:  # strategy in ["update", "no-update_params"]
-            update_params = strategy == "update"
-            forecaster.update(y=y_train, X=X_train, update_params=update_params)
+        elif strategy != "update-new" or not y_update.empty:
+            forecaster.update(y=y_update, X=X_update, update_params=update_params)
         fit_time = time.perf_counter() - start_fit
+
+        if track_update and (i == 0 or not y_update.empty):
+            seen_y = (
+                y_update.index
+                if seen_y is None
+                else seen_y.union(y_update.index, sort=False)
+            )
+            if X_update is not None:
+                seen_X = (
+                    X_update.index
+                    if seen_X is None
+                    else seen_X.union(X_update.index, sort=False)
+                )
+            meta["seen_update_indices"] = seen_y, seen_X
 
         # predict based on metrics
         pred_type = {
@@ -361,7 +405,7 @@ def _evaluate_window(x, meta):
     result = result.reindex(columns=column_order.keys())
 
     # Return forecaster if "update"
-    if strategy == "update" or (strategy == "no-update_params" and i == 0):
+    if update_params or (strategy == "no-update_params" and i == 0):
         return result, forecaster
     else:
         return result
@@ -474,6 +518,8 @@ def evaluate(
         on :math:`y_{train, i}`, :math:`X_{train, i}` to forecast :math:`y_{test, i}`
       - if ``strategy == "update"``, update ``forecaster`` via ``update``,
         on :math:`y_{train, i}`, :math:`X_{train, i}` to forecast :math:`y_{test, i}`
+      - if ``strategy == "update-new"``, update on rows newly observed in the
+        training window, with the corresponding exogenous data
       - if ``strategy == "no-update_params"``, forward ``forecaster`` via ``update``,
         with argument ``update_params=False``, to the cutoff of :math:`y_{train, i}`
 
@@ -504,6 +550,8 @@ def evaluate(
 
       - if ``strategy == "update"``, update via ``update``,
         with ``update_params=True``
+      - if ``strategy == "update-new"``, update on newly observed rows within
+        the current instance fold
       - if ``strategy == "no-update_params"``, update via ``update``,
         with ``update_params=False``
 
@@ -539,12 +587,17 @@ def evaluate(
     X : sktime time series container, of same mtype as y
         Exogenous time series used in the evaluation experiment
 
-    strategy : {"refit", "update", "no-update_params"}, optional, default="refit"
+    strategy : {"refit", "update", "update-new", "no-update_params"}, default="refit"
         defines the ingestion mode when the forecaster sees new data when window expands
 
         * "refit" = forecaster is refitted to each training window
-        * "update" = forecaster is updated with training window data,
-          in sequence provided
+        * "update" = forecaster is updated with the full training window.
+          Passing overlapping observations is deprecated. From sktime 1.5.0,
+          "update" will behave like "update-new".
+        * "update-new" = forecaster is updated with rows from the current
+          training window that have not been passed to ``fit`` or ``update``
+          in the current instance fold. Exogenous updates also retain the
+          rows corresponding to newly observed targets.
         * "no-update_params" = forecaster is updated via ``update``, with
           ``update_params=False``, to the cutoff of each new training window
 
@@ -858,7 +911,7 @@ def evaluate(
         yx_splits = enumerate(gen_y_X_train_test(y, X, cv, cv_X))
 
     # sequential strategies cannot be parallelized
-    not_parallel = strategy in ["update", "no-update_params"]
+    not_parallel = strategy in (*_UPDATE_STRATEGIES, "no-update_params")
 
     # dispatch by backend and strategy
     if not_parallel:
@@ -866,7 +919,7 @@ def evaluate(
         results = []
         for x in yx_splits:
             i = x[0]
-            if strategy == "update" or (strategy == "no-update_params" and i == 0):
+            if strategy in _UPDATE_STRATEGIES or i == 0:
                 result, forecaster = _evaluate_window(x, _evaluate_window_kwargs)
                 _evaluate_window_kwargs["forecaster"] = forecaster
             else:
