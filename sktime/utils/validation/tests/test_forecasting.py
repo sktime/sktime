@@ -56,6 +56,9 @@ def test_evaluate_with_metric_class_name_string():
     y = load_airline()
     cv = ExpandingWindowSplitter(initial_window=100, step_length=12, fh=[1, 2, 3])
 
-    results = evaluate(NaiveForecaster(), cv, y, scoring="MeanAbsoluteError")
+    results = evaluate(
+        NaiveForecaster(), cv, y, scoring="MeanAbsoluteError", error_score="raise"
+    )
 
     assert "test_MeanAbsoluteError" in results.columns
+    assert results["test_MeanAbsoluteError"].notna().all()
