@@ -99,3 +99,28 @@ def test_pwtrafo_panel_pipeline_nested_keeps_column_names():
         np.stack([[s.to_numpy()] for s in X["a"]]).reshape(2, 1, 3)
     )
     np.testing.assert_allclose(pipe.fit(X).transform(X), ref)
+
+
+def test_pwtrafo_panel_pipeline_nested_datetime_index():
+    """Index-dependent transformers keep nested DatetimeIndex values."""
+    from sktime.transformations.date import DateTimeFeatures
+
+    idx1 = pd.date_range("2020-01-01", periods=3, freq="D")
+    idx2 = pd.date_range("2020-02-10", periods=3, freq="D")
+    X = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([1.0, 2.0, 3.0], index=idx1),
+                pd.Series([4.0, 5.0, 6.0], index=idx2),
+            ]
+        }
+    )
+    pipe = PwTrafoPanelPipeline(
+        pw_trafo=DtwDist(),
+        transformers=[DateTimeFeatures(manual_selection=["day_of_month"])],
+    )
+    mat = pipe.fit(X).transform(X)
+    assert mat.shape == (2, 2)
+    assert np.isfinite(mat).all()
+    assert mat[0, 1] > 0
+

@@ -154,11 +154,8 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
     def _pairwise_panel_x_check(self, X, var_name="X"):
         """Coerce Panel input, with soft mtype fallback.
 
-        ``numpy3D`` is preferred for equal-length nested input so mismatched
-        per-column time indexes keep positional values. If that conversion
-        fails (unequal column lengths), try ``df-list`` / ``pd-multiindex``.
-        If those also fail to apply, keep ``nested_univ`` so cell-wise
-        transformers (e.g. ``PaddingTransformer``) still see nested cells.
+        Already-supported mtypes and nested panels are returned unchanged so
+        transformers keep column labels, instance grouping, and time indexes.
         """
         from sktime.datatypes import check_is_scitype, convert_to, mtype
         from sktime.datatypes._dtypekind import DtypeKind
@@ -191,19 +188,21 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
         elif X_scitype != "Panel":
             raise RuntimeError("Unexpected error in check_is_scitype, check validity")
 
-        # nested equal-length → numpy3D (positional); unequal nested stays nested
-        # so cell-wise transformers (e.g. PaddingTransformer) keep per-cell indexes
-        try:
-            if mtype(X, as_scitype="Panel") == "nested_univ":
-                try:
-                    return convert_to(X, to_type="numpy3D", as_scitype="Panel")
-                except Exception:
-                    return X
-        except Exception:
-            pass
-
+        # keep supported inputs and nested panels so index-dependent
+        # transformers still see the original time index and cell values
         inner = self.get_tag("X_inner_mtype")
-        return convert_to(X, to_type=inner, as_scitype="Panel")
+        if isinstance(inner, str):
+            inner = [inner]
+        mt = mtype(X, as_scitype="Panel")
+        if mt in inner or mt == "nested_univ":
+            return X
+        errors = []
+        for candidate in inner:
+            try:
+                return convert_to(X, to_type=candidate, as_scitype="Panel")
+            except Exception as err:
+                errors.append(err)
+        raise errors[-1]
 
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
