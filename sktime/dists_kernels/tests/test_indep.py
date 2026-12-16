@@ -63,6 +63,16 @@ def test_indep_nested_distinct_time_index():
     assert np.isfinite(mat).all()
 
 
+def test_indep_keeps_instances_with_missing_values():
+    """Genuine NaN observations keep instance identity."""
+    from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
+
+    idx = pd.MultiIndex.from_tuples([(0, 0), (0, 1), (1, 0), (1, 1)])
+    X = pd.DataFrame({"a": [np.nan, np.nan, 1.0, 2.0]}, index=idx)
+    mat = IndepDist(ConstantPwTrafoPanel(constant=1.0)).fit(X).transform(X)
+    assert mat.shape == (2, 2)
+
+
 def test_indep_nested_unequal_length():
     """Unequal-length input is preserved (ragged df-list representation)."""
     X = [

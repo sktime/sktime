@@ -117,6 +117,50 @@ class IndepDist(BasePairwiseTransformerPanel):
         else:
             self._aggfun = aggfun
 
+    def _pairwise_panel_x_check(self, X, var_name="X"):
+        """Coerce Panel input, keeping nested and already-supported mtypes.
+
+        Nested input is left nested so each variable can be selected by column
+        before the wrapped distance converts that univariate panel. Supported
+        ``df-list`` and ``pd-multiindex`` inputs are returned unchanged.
+        """
+        from sktime.datatypes import check_is_scitype, convert_to, mtype
+        from sktime.datatypes._dtypekind import DtypeKind
+        from sktime.datatypes._series_as_panel import convert_Series_to_Panel
+
+        check_res = check_is_scitype(
+            X, ["Series", "Panel"], return_metadata=["feature_kind"], var_name=var_name
+        )
+        X_valid = check_res[0]
+        metadata = check_res[2]
+
+        if not X_valid:
+            raise TypeError(
+                "X and X2 must be in an sktime compatible format, "
+                "of scitype Series or Panel, "
+                "for instance a pandas.DataFrame with sktime compatible time indices, "
+                "or with MultiIndex and last(-1) level an sktime compatible time index."
+                " See the data format tutorial examples/AA_datatypes_and_datasets.ipynb"
+            )
+
+        if DtypeKind.CATEGORICAL in metadata["feature_kind"]:
+            raise TypeError(
+                "Pairwise transformers do not support categorical features in "
+                f"{var_name}."
+            )
+
+        X_scitype = metadata["scitype"]
+        if X_scitype == "Series":
+            X = convert_Series_to_Panel(X)
+        elif X_scitype != "Panel":
+            raise RuntimeError("Unexpected error in check_is_scitype, check validity")
+
+        inner = self.get_tag("X_inner_mtype")
+        mt = mtype(X, as_scitype="Panel")
+        if mt in inner or mt == "nested_univ":
+            return X
+        return convert_to(X, to_type=inner, as_scitype="Panel")
+
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
 
@@ -182,19 +226,14 @@ def _testfun(x):
 
 
 def _variable_names(X):
-    """Return variable names of a ``df-list`` or ``pd-multiindex`` panel."""
+    """Return variable names of a ``df-list``, nested, or ``pd-multiindex`` panel."""
     if isinstance(X, list):
         return list(X[0].columns)
     return list(X.columns)
 
 
 def _select_variable(X, col):
-    """Select variable ``col`` by name, for ``df-list`` or ``pd-multiindex`` panels.
-
-    Drop missing rows after selection so panel conversion that outer-joins
-    mismatched per-variable time indexes does not inject NaNs into univariate
-    series passed to the wrapped distance.
-    """
+    """Select variable ``col`` by name without dropping original missing values."""
     if isinstance(X, list):
-        return [x[[col]].dropna() for x in X]
-    return X.loc[:, [col]].dropna()
+        return [x[[col]] for x in X]
+    return X.loc[:, [col]] if hasattr(X.index, "levels") else X[[col]]
