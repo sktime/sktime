@@ -611,13 +611,16 @@ class _TimesFMTorch:
             model = self._build_model()
         self.model = model.to(self.device).eval()
 
-    def forecast(self, inputs):
+    def forecast(self, inputs, freq=None):
         """Forecast ``horizon_len`` steps ahead of each series.
 
         Parameters
         ----------
         inputs : sequence of 1D array-like
             The series to forecast, of possibly different lengths.
+        freq : sequence of int, optional (default=None)
+            Frequency category of each series, 0, 1 or 2, as described in the
+            ``freq`` parameter of ``TimesFMForecaster``. If None, 0 for all series.
 
         Returns
         -------
@@ -630,6 +633,7 @@ class _TimesFMTorch:
         import torch
 
         inputs = [np.asarray(ts)[-self.context_len :] for ts in inputs]
+        freq = [0] * len(inputs) if freq is None else freq
         n_steps = -(-self.horizon_len // self.output_patch_len)
 
         mean_outputs = []
@@ -639,12 +643,15 @@ class _TimesFMTorch:
                 torch.tensor(ts, dtype=torch.float32, device=self.device)
                 for ts in inputs[start : start + self.per_core_batch_size]
             ]
+            batch_freq = freq[start : start + self.per_core_batch_size]
             means = []
             fulls = []
             with torch.no_grad():
                 for _ in range(n_steps):
                     output = self.model(
-                        past_values=past_values, forecast_context_len=self.context_len
+                        past_values=past_values,
+                        freq=batch_freq,
+                        forecast_context_len=self.context_len,
                     )
                     means.append(output.mean_predictions)
                     fulls.append(output.full_predictions)
