@@ -184,3 +184,17 @@ def test_lag_integer_index_with_step_remembers_data():
 
     assert list(Xt.index) == [10]
     assert Xt.iloc[0, 0] == 5.0
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Lag),
+    reason="Run if tests if module has changed.",
+)
+def test_lag_step_not_taken_from_gap_to_remembered_data():
+    """A gap between the fit data and new data does not change the lag step."""
+    trafo = Lag(lags=1, index_out="original")
+    trafo.fit(pd.DataFrame({"a": [10.0]}, index=pd.RangeIndex(0, 1)))
+    Xt = trafo.transform(pd.DataFrame({"a": [30.0]}, index=pd.RangeIndex(2, 3)))
+
+    assert list(Xt.index) == [2]
+    assert np.isnan(Xt.iloc[0, 0])

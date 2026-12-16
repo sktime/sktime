@@ -246,9 +246,13 @@ class Lag(BaseTransformer):
             # because shift always cuts off the end values
             if isinstance(lag, int) and pd.api.types.is_integer_dtype(X.index):
                 # a lag counts time points, so on an index 0, 2, 4, ... it moves
-                # labels by lag * 2; the step is read from X, which includes the
-                # remembered data, so a single new time point gets the same step
-                step = _integer_index_step(X.index)
+                # labels by lag * 2. The step comes from the index passed in, so
+                # a gap to the remembered data cannot change it; only a single
+                # new label without a RangeIndex step falls back to the step of
+                # the index merged with the remembered data
+                step = _integer_index_step(X_orig_idx, default=None)
+                if step is None:
+                    step = _integer_index_step(X.index)
                 Xt = X.copy()
                 Xt.index = X.index + lag * step
                 X_orig_idx_shifted = X_orig_idx + lag * step
@@ -654,22 +658,26 @@ class ReducerTransform(BaseTransformer):
         return [params1, params2]
 
 
-def _integer_index_step(index):
+def _integer_index_step(index, default=1):
     """Return the spacing of an evenly spaced integer index, else 1.
 
     Parameters
     ----------
     index : pd.Index with integer dtype
+    default : int or None, optional (default=1)
+        returned if the spacing cannot be read, i.e., for fewer than two labels
+        in an index that is not a ``pd.RangeIndex``
 
     Returns
     -------
     int, step of a ``pd.RangeIndex``, or the common difference of consecutive
-    labels if they are all equal; 1 for fewer than two labels or uneven spacing
+    labels if they are all equal; ``default`` for fewer than two labels, 1 for
+    uneven spacing
     """
     if isinstance(index, pd.RangeIndex):
         return index.step
     if len(index) < 2:
-        return 1
+        return default
     steps = np.diff(np.sort(index.to_numpy()))
     if steps[0] > 0 and (steps == steps[0]).all():
         return int(steps[0])

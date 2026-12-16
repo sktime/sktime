@@ -887,3 +887,23 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.transformations"]),
+    reason="run test only if forecasting or transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "forecaster_class", [DirectReductionForecaster, RecursiveReductionForecaster]
+)
+def test_reduction_integer_index_with_step(forecaster_class):
+    """Reduction lags by time points, not labels, on an index 0, 2, 4, ..."""
+    y = pd.Series(np.arange(10.0) * 3 + 1, index=pd.RangeIndex(0, 20, 2))
+    fh = [2, 4]
+
+    forecaster = forecaster_class(LinearRegression(), window_length=3)
+    y_pred = forecaster.fit(y, fh=fh).predict(fh=fh)
+
+    # y is linear in the time point, so the next two time points are exact
+    assert list(y_pred.index) == [20, 22]
+    np.testing.assert_allclose(y_pred.to_numpy(), [31.0, 34.0])
