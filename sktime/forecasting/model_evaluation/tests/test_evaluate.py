@@ -27,7 +27,7 @@ from sktime.datasets import load_airline, load_longley
 # commented out until bugs are resolved, see test_evaluate_error_score
 from sktime.forecasting.arima import ARIMA, AutoARIMA
 from sktime.forecasting.base._base import BaseForecaster
-from sktime.forecasting.compose import YfromX
+from sktime.forecasting.compose import ForecastingPipeline, YfromX
 from sktime.forecasting.compose._reduce import DirectReductionForecaster
 from sktime.forecasting.croston import Croston
 from sktime.forecasting.dummy_global import DummyGlobalForecaster
@@ -38,6 +38,7 @@ from sktime.forecasting.model_evaluation._functions import (
     _get_column_order_and_datatype,
 )
 from sktime.forecasting.naive import NaiveForecaster
+from sktime.forecasting.stream import UpdateRefitsEvery
 from sktime.forecasting.tests._config import TEST_FHS, TEST_STEP_LENGTHS_INT
 from sktime.performance_metrics.forecasting import (
     MeanAbsoluteError,
@@ -62,6 +63,8 @@ from sktime.split import (
     SlidingWindowSplitter,
 )
 from sktime.tests.test_switch import run_test_for_class
+from sktime.transformations.impute import Imputer
+from sktime.transformations.lag import Lag
 from sktime.utils._testing.estimator_checks import _assert_array_almost_equal
 from sktime.utils._testing.forecasting import make_forecasting_problem
 from sktime.utils._testing.hierarchical import _make_hierarchical
@@ -302,6 +305,29 @@ def test_evaluate_update_new_global():
         np.testing.assert_allclose(
             pred["y"], expected.loc[times].to_numpy() * instances
         )
+
+
+def test_evaluate_update_new_lag_pipeline():
+    """Incremental updates use the preceding covariate to compute the lag."""
+    y = pd.Series([0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], name="y")
+    X = pd.DataFrame({"x": np.arange(len(y), dtype=float)})
+    pipeline = ForecastingPipeline(
+        [
+            Lag(1, index_out="original"),
+            Imputer(method="bfill"),
+            UpdateRefitsEvery(YfromX(LinearRegression()), refit_interval=0),
+        ]
+    )
+    result = evaluate(
+        pipeline,
+        ExpandingWindowSplitter(initial_window=4, fh=1),
+        y,
+        X=X,
+        strategy="update-new",
+        scoring=MeanAbsoluteError(),
+        error_score="raise",
+    )
+    np.testing.assert_allclose(result["test_MeanAbsoluteError"], 0, atol=1e-12)
 
 
 @pytest.mark.skipif(
