@@ -488,3 +488,36 @@ def test_insample_with_numpy_input():
     forecaster.fit(y)
     y_pred = forecaster.predict(np.arange(0, 10))
     assert len(y_pred) == 10
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("n_timepoints", [48, 47, 46, 45])
+def test_naive_predict_var_seasonal_mean_alignment(n_timepoints):
+    """Check predict_var of the seasonal mean if len(y) is not a multiple of sp.
+
+    The in-sample residuals must compare each training point with the mean of its
+    own season. Here y is a seasonal pattern plus small noise, so the residuals,
+    and hence the forecast standard deviation, are of the size of the noise.
+    """
+    sp = 4
+    noise_sd = 0.1
+    rng = np.random.default_rng(42)
+    t = np.arange(n_timepoints)
+    y = pd.Series(
+        10 * np.sin(2 * np.pi * t / sp) + rng.normal(0, noise_sd, n_timepoints)
+    )
+
+    forecaster = NaiveForecaster("mean", sp=sp).fit(y)
+    fh = [1, 2, 3, 4, 5]
+    pred_var = forecaster.predict_var(fh=fh).iloc[:, 0].to_numpy()
+
+    # direct computation: residuals against the seasonal means
+    seasonal_mean = y.groupby(t % sp).transform("mean")
+    mse = np.mean((y - seasonal_mean) ** 2)
+    expected = np.full(len(fh), mse * (1 + 1 / n_timepoints))
+
+    np.testing.assert_allclose(pred_var, expected, rtol=1e-10)
+    assert np.all(np.sqrt(pred_var) < 2 * noise_sd)
