@@ -829,6 +829,23 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
     nested_cols = [c for c in X_cols if isinstance(X[[c]].iloc[0, 0], pd.Series)]
     non_nested_cols = list(set(X_cols).difference(nested_cols))
 
+    # map instance labels to positions before concat; pandas can coerce large
+    # integer labels to float when a missing label is also present
+    _null = object()
+    label_pos = {}
+    null_pos = None
+    for pos, inst in enumerate(X.index):
+        if pd.isna(inst):
+            if null_pos is None:
+                null_pos = pos
+        elif inst not in label_pos:
+            label_pos[inst] = pos
+
+    def _inst_pos(inst):
+        if pd.isna(inst):
+            return null_pos
+        return label_pos[inst]
+
     frames = []
     for c in nested_cols:
         X_col = X[[c]].explode(c)
@@ -836,28 +853,31 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
 
         # create the right MultiIndex and assign to X_col
         idx_df = df_map(X[[c]])(lambda x: x.index).explode(c)
-        index = pd.MultiIndex.from_arrays([idx_df.index, idx_df[c].values])
+        # index by instance position so concat/order cannot lose exact labels
+        inst_positions = [_inst_pos(inst) for inst in idx_df.index]
+        index = pd.MultiIndex.from_arrays([inst_positions, idx_df[c].values])
         index = index.set_names([instance_index, time_index])
         X_col.index = index
         frames.append(X_col)
 
     if frames:
         X_mi = pd.concat(frames, axis=1, join="outer")
-        # keep the instance order of X, sort time labels only within instances
-        # null-aware: NaN/None instance labels cannot be used as dict keys
-        _null = object()
-        inst_pos = {}
-        for pos, inst in enumerate(X.index):
-            key = _null if pd.isna(inst) else inst
-            if key not in inst_pos:
-                inst_pos[key] = pos
+        # keep instance order of X; stable sort preserves duplicate time labels
         inst_level = X_mi.index.get_level_values(0)
         time_level = X_mi.index.get_level_values(1)
-        order_key = [
-            inst_pos[_null if pd.isna(i) else i] for i in inst_level
-        ]
-        order = pd.MultiIndex.from_arrays([order_key, time_level]).argsort()
+        order_index = pd.MultiIndex.from_arrays([inst_level, time_level])
+        try:
+            order = order_index.argsort(kind="stable")
+        except TypeError:
+            order = np.lexsort((np.arange(len(X_mi)), time_level, inst_level))
         X_mi = X_mi.iloc[order]
+        # restore exact instance labels from the nested frame index
+        positions = X_mi.index.get_level_values(0)
+        labels = pd.Index([X.index[int(pos)] for pos in positions], dtype=object)
+        X_mi.index = pd.MultiIndex.from_arrays(
+            [labels, X_mi.index.get_level_values(1)],
+            names=X_mi.index.names,
+        )
     else:
         X_mi = pd.DataFrame()
 
