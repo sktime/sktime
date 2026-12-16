@@ -80,7 +80,7 @@ class TimestralForecaster(BaseForecaster):
     >>> y = load_airline().iloc[:-12]
     >>> forecaster = TimestralForecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Multivariate forecast:
 
@@ -88,7 +88,7 @@ class TimestralForecaster(BaseForecaster):
     >>> y_multi = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [3.0, 2.0, 1.0]})
     >>> forecaster = TimestralForecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y_multi)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=2)  # doctest: +SKIP
 
     Quantile forecast:
 
