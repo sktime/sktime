@@ -756,3 +756,4 @@ class MomentFMClassifierPytorchDataset(Dataset):
             "historical_X": historical_X.float(),
             "input_mask": self.input_mask.float(),
     }
+    
