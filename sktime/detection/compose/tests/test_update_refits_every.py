@@ -75,6 +75,24 @@ def test_update_appends_chunks_with_index_going_back():
     not run_test_for_class(UpdateRefitsEveryDetector),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_update_restarting_index_with_other_integer_dtype():
+    """A restarting chunk is appended if the two indexes have other integer dtypes."""
+    index_old = pd.Index(range(10), dtype="uint64")
+    X0 = pd.DataFrame({"a": range(10)}, index=index_old, dtype=float)
+    X1 = pd.DataFrame({"a": range(10, 20)}, dtype=float)
+    X = pd.concat([X0, X1], ignore_index=True)
+
+    detector = UpdateRefitsEveryDetector(DummyRegularAnomalies())
+    detector.fit(X0)
+    detector.update(X1)
+
+    pd.testing.assert_frame_equal(detector._X_pool, X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_update_with_repeated_dates_raises():
     """Dates that come twice raise a clear error, continuing dates are appended."""
     dates = pd.date_range("2020-01-01", periods=6, freq="D")
