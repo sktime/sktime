@@ -65,6 +65,22 @@ def test_cutoff_splitter_datetime_window(start, tz, expected_train):
     np.testing.assert_array_equal(test, [4, 5])
 
 
+def test_cutoff_splitter_non_index_cutoff_gap():
+    """Select an empty training window when non-index cutoff leaves a gap."""
+    index = pd.DatetimeIndex(["1969-12-25", "1969-12-29", "1969-12-30"])
+    y = pd.Series(np.arange(len(index)), index=index)
+    cv = CutoffSplitter(
+        cutoffs=pd.DatetimeIndex(["1969-12-28"]),
+        fh=pd.to_timedelta([1], unit="D"),
+        window_length=pd.Timedelta(days=1),
+    )
+
+    [(train, test)] = list(cv.split(y))
+
+    np.testing.assert_array_equal(train, [])
+    np.testing.assert_array_equal(test, [1])
+
+
 @pytest.mark.skipif(
     not run_test_for_class([CutoffFhSplitter, ForecastingHorizon]),
     reason="run test only if softdeps are present and incrementally (if requested)",
