@@ -57,7 +57,13 @@ def _coerce_panel_soft(X, inner_mtypes, var_name="X"):
     if mt in inner_mtypes or mt == "nested_univ":
         return X
     errors = []
-    for candidate in inner_mtypes:
+    # unlisted panels convert through a label-preserving mtype first so
+    # interleaved instances and date indexes are not reshaped by numpy3D
+    fallback = [
+        m for m in ("pd-multiindex", "df-list", "numpy3D") if m in inner_mtypes
+    ]
+    fallback.extend(m for m in inner_mtypes if m not in fallback)
+    for candidate in fallback:
         try:
             return convert_to(X, to_type=candidate, as_scitype="Panel")
         except Exception as err:
