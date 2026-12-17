@@ -173,3 +173,53 @@ def test_adi_cv_extractor(
         f"The expected class "
         f"of {expected_class} does not match the actual class of {df.loc[0, 'class']}."
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ADICVTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("adi_trim_handling", ["pool", "trim", "ignore"])
+def test_adi_cv_all_zero_series_raises(adi_trim_handling):
+    """Test that an all-zero series raises a clear error for all trim modes.
+
+    Previously this raised ZeroDivisionError ("pool"), IndexError ("trim"),
+    or silently returned a negative ADI and NaN CV^2 ("ignore").
+    """
+    series = pd.Series(np.zeros(10))
+    transformer = ADICVTransformer(adi_trim_handling=adi_trim_handling)
+
+    with pytest.raises(ValueError, match="no non-zero values"):
+        transformer.fit_transform(series)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ADICVTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("adi_trim_handling", ["trim", "ignore"])
+def test_adi_cv_single_non_zero_value_raises(adi_trim_handling):
+    """Test that a single non-zero value raises for modes dividing by (N - 1).
+
+    Previously "ignore" raised ZeroDivisionError, and "trim" silently returned
+    an ADI of NaN together with the class "intermittent".
+    """
+    series = pd.Series([0, 0, 0, 5, 0, 0, 0, 0, 0, 0])
+    transformer = ADICVTransformer(adi_trim_handling=adi_trim_handling)
+
+    with pytest.raises(ValueError, match="at least two non-zero values"):
+        transformer.fit_transform(series)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ADICVTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_adi_cv_single_non_zero_value_pool():
+    """Test that a single non-zero value is still valid for the "pool" mode."""
+    series = pd.Series([0, 0, 0, 5, 0, 0, 0, 0, 0, 0])
+    df = ADICVTransformer(adi_trim_handling="pool").fit_transform(series)
+
+    assert df.loc[0, "adi"] == 10.0
+    assert df.loc[0, "cv2"] == 0.0
+    assert df.loc[0, "class"] == "intermittent"
