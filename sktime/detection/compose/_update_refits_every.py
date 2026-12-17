@@ -139,12 +139,15 @@ def _append_X(X_old, X_new):
     if X_old is None:
         return X_new
     X_all = pd.concat([X_old, X_new])
+    # check both indexes, as e.g. uint64 and int64 together give a float index
+    is_int = pd.api.types.is_integer_dtype
+    both_int = is_int(X_old.index.dtype) and is_int(X_new.index.dtype)
+    if both_int and not is_int(X_all.index.dtype):
+        X_all.index = X_old.index.astype("int64").append(X_new.index.astype("int64"))
     index = X_all.index
     if index.is_unique and index.is_monotonic_increasing:
         return X_all
-    # check both indexes, as e.g. uint64 and int64 together give a float index
-    is_int = pd.api.types.is_integer_dtype
-    if is_int(X_old.index.dtype) and is_int(X_new.index.dtype):
+    if both_int:
         return X_all.reset_index(drop=True)
     raise ValueError(
         "UpdateRefitsEveryDetector.update: the index of the new data must come "
