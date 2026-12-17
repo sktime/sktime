@@ -143,6 +143,10 @@ def _append_X(X_old, X_new):
     is_int = pd.api.types.is_integer_dtype
     both_int = is_int(X_old.index.dtype) and is_int(X_new.index.dtype)
     if both_int and not is_int(X_all.index.dtype):
+        # uint64 labels at or above 2**63 would wrap to negative int64 numbers
+        indexes = [X_old.index, X_new.index]
+        if any(len(i) > 0 and int(i.max()) >= 2**63 for i in indexes):
+            return X_all.reset_index(drop=True)
         X_all.index = X_old.index.astype("int64").append(X_new.index.astype("int64"))
     index = X_all.index
     if index.is_unique and index.is_monotonic_increasing:

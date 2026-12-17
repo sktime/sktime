@@ -113,6 +113,25 @@ def test_update_continuing_index_with_other_integer_dtype():
     not run_test_for_class(UpdateRefitsEveryDetector),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_update_uint64_index_above_int64_max_is_reset():
+    """A uint64 index that does not fit in int64 is reset, it does not wrap."""
+    index_old = pd.Index([2**63 + i for i in range(10)], dtype="uint64")
+    index_new = pd.Index(range(10), dtype="int64")
+    X0 = pd.DataFrame({"a": range(10)}, index=index_old, dtype=float)
+    X1 = pd.DataFrame({"a": range(10, 20)}, index=index_new, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(DummyRegularAnomalies())
+    detector.fit(X0)
+    detector.update(X1)
+
+    X = pd.DataFrame({"a": range(20)}, dtype=float)
+    pd.testing.assert_frame_equal(detector._X_pool, X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_update_with_repeated_dates_raises():
     """Dates that come twice raise a clear error, continuing dates are appended."""
     dates = pd.date_range("2020-01-01", periods=6, freq="D")
