@@ -172,6 +172,8 @@ def test_conformal_halfwidth_is_a_calibration_residual(method):
 )
 def test_abs_residual_median_is_point_prediction(method):
     """Median of a symmetric abs-residual interval is the point prediction."""
+    import warnings
+
     import numpy as np
     import pandas as pd
 
@@ -182,5 +184,13 @@ def test_abs_residual_median_is_point_prediction(method):
         NaiveForecaster(strategy="last"), method=method, initial_window=2
     )
     f.fit(y, fh=[1, 2, 3])
-    median = f.predict_quantiles(alpha=[0.5]).to_numpy(dtype=float).ravel()
+    with warnings.catch_warnings():
+        # the median needs no threshold, so it must not warn about one
+        warnings.filterwarnings("error", message=".*too few.*")
+        median = f.predict_quantiles(alpha=[0.5]).to_numpy(dtype=float).ravel()
     np.testing.assert_allclose(median, f.predict().to_numpy(dtype=float))
+
+    # a request mixing the median with a nonzero coverage still warns
+    if method != "empirical_residual":
+        with pytest.warns(UserWarning, match="too few"):
+            f.predict_quantiles(alpha=[0.05, 0.5])
