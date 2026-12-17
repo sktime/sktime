@@ -4537,6 +4537,16 @@
       "contributions": [
         "doc"
       ]
+    },
+    {
+      "login": "uda18",
+      "name": "Uda",
+      "avatar_url": "https://avatars.githubusercontent.com/u/186661359?v=4",
+      "profile": "https://github.com/uda18",
+      "contributions": [
+        "bug",
+        "code"
+      ]
     }
   ]
 }

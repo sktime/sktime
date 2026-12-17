@@ -179,16 +179,27 @@ class HurstExponentTransformer(BaseTransformer):
         return self._fit_hurst(self._effective_lags[: len(tau)], tau)
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
-        """Calculate rescaled range for a given lag."""
-        rolling_mean = ts.rolling(window=lag).mean()
-        dev_from_mean = ts - rolling_mean
-        range_ts = (
-            dev_from_mean.rolling(window=lag).max()
-            - dev_from_mean.rolling(window=lag).min()
-        )
-        std_ts = ts.rolling(window=lag).std()
-        rs = range_ts / std_ts
-        return np.nanmean(rs)
+        """Average rescaled range over overlapping windows of the given length."""
+        if lag > len(ts):
+            return np.nan
+
+        values = ts.to_numpy(dtype=float, na_value=np.nan)
+        windows = np.lib.stride_tricks.sliding_window_view(values, lag)
+        ranges = np.empty(len(windows))
+        # Bound the size of the temporary centered windows for large series.
+        batch_size = max(1, 2**18 // lag)
+        for start in range(0, len(windows), batch_size):
+            stop = start + batch_size
+            batch = windows[start:stop]
+            cumulative = batch - batch.mean(axis=1, keepdims=True)
+            np.cumsum(cumulative, axis=1, out=cumulative)
+            # Include the zero at the start of each cumulative path.
+            ranges[start:stop] = cumulative.max(axis=1, initial=0) - cumulative.min(
+                axis=1, initial=0
+            )
+
+        std = ts.rolling(window=lag).std().iloc[lag - 1 :]
+        return (ranges / std.where(std > 0)).mean()
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
