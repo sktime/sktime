@@ -97,17 +97,104 @@ class PAA(BaseTransformer):
 
         First performs validity check and handles trivial cases. If self.frames evenly
         divides X, calculation is easy. Else, values in X are weighed into the frames.
-        Last case corrects and adapts https://vigne.sh/posts/piecewise-aggregate-approx/
         """
-        if self.frames > X.shape[0]:
+        n = X.shape[0]
+        frames = self.frames
+        if frames > n:
             raise ValueError(
                 "Series length cannot be shorter than the desired number of frames."
             )
-        elif not X.shape[0] % self.frames:
-            return X.reshape(self.frames, -1).mean(axis=1).T
+        if not n % frames:
+            return X.reshape(frames, -1).mean(axis=1).T
 
-        indices = np.arange(X.shape[0] * self.frames) // self.frames
-        return X[indices.reshape(self.frames, -1)].sum(axis=1) / X.shape[0]
+        # Measure boundaries in units of 1 / frames to get exact overlap weights.
+        starts, offsets = np.divmod(np.arange(frames, dtype=np.int64) * n, frames)
+        split_frames = np.flatnonzero(offsets)
+        split_samples = starts[split_frames]
+
+        # Sum whole observations locally, then add the split observations to
+        # both adjacent frames.
+        dtype = X.dtype
+        is_timedelta = dtype.kind == "m"
+        missing_frames = None
+        if is_timedelta:
+            # Work in integer ticks so a subtotal cannot become NaT.
+            missing = np.isnat(X)
+            X = X.astype(np.int64)
+            if missing.any():
+                missing_frames = np.logical_or.reduceat(missing, starts, axis=0)
+                missing_frames[split_frames - 1] |= missing[split_samples]
+                X[missing] = 0
+
+        if X.dtype.kind in "biu":
+            if not is_timedelta:
+                dtype = np.float64
+            # Each frame has total weight n, so n times the largest absolute
+            # observation bounds every partial sum. Use Python integers when
+            # that bound does not fit in int64.
+            max_abs = max(abs(int(X.min())), abs(int(X.max())))
+            accumulator = np.int64 if max_abs <= np.iinfo(np.int64).max // n else object
+        else:
+            accumulator = np.result_type(dtype, np.float64)
+            if dtype.kind == "c":
+                limit = np.finfo(accumulator).max / (2 * n)
+                if limit < np.finfo(dtype).max and (
+                    (np.abs(X.real) > limit).any() or (np.abs(X.imag) > limit).any()
+                ):
+                    # Reuse real-valued scaling and clipping independently so a
+                    # large component cannot round away a tiny companion.
+                    real = self._transform_frames(X.real)
+                    imag = self._transform_frames(X.imag)
+                    result = np.empty(real.shape, dtype=dtype)
+                    result.real = real
+                    result.imag = imag
+                    return result
+        whole = X.astype(accumulator, copy=True)
+        split_values = whole[split_samples]
+        whole[split_samples] = 0
+        left_weights = offsets[split_frames].reshape((-1,) + (1,) * (X.ndim - 1))
+        right_weights = frames - left_weights
+        whole_weight = frames
+        divisor = n
+        scaled = None
+
+        if X.dtype.kind == "f":
+            max_value = np.finfo(accumulator).max
+            limit = max_value / (2 * n)
+            large_whole = np.abs(whole) > limit
+            large_split = np.abs(split_values) > limit
+            if large_whole.any() or large_split.any():
+                scaled = np.logical_or.reduceat(large_whole, starts, axis=0)
+                scaled[split_frames - 1] |= large_split
+                scaled[split_frames] |= large_split
+
+                # Use half-normalized weights for large frames, leaving headroom
+                # for rounding. Keep the original weights for small frames to
+                # avoid prematurely rounding their subnormal contributions.
+                scale = np.where(scaled, accumulator.type(0.5) / n, 1)
+                per_sample = np.where(scaled, frames * scale, 1)
+                whole *= np.repeat(per_sample, np.diff(starts, append=n), axis=0)
+                whole_weight = np.where(scaled, 1, frames)
+                left_weights = left_weights * scale[split_frames - 1]
+                right_weights = right_weights * scale[split_frames]
+                divisor = np.where(scaled, 0.5, n)
+
+        totals = np.add.reduceat(whole, starts, axis=0) * whole_weight
+        totals[split_frames - 1] += split_values * left_weights
+        totals[split_frames] += split_values * right_weights
+        if is_timedelta:
+            # Timedelta division truncates toward zero, unlike floor division.
+            ticks = totals // n + ((totals < 0) & (totals % n != 0))
+            result = ticks.astype(dtype)
+            if missing_frames is not None:
+                result[missing_frames] = np.array("NaT", dtype=dtype)
+            return result
+        if scaled is not None:
+            # An average of finite observations cannot exceed their dtype limit.
+            finite_scaled = scaled & np.isfinite(totals)
+            half_max = max_value / 2
+            totals[finite_scaled] = totals[finite_scaled].clip(-half_max, half_max)
+        return (totals / divisor).astype(dtype, copy=False)
 
     def _transform_frame_size(self, X):
         if self.frame_size > X.shape[0]:
