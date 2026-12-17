@@ -329,10 +329,10 @@ class ConformalIntervals(BaseForecaster):
             elif self.method == "conformal_bonferroni":
                 alphas = 1 - coverage2
                 quantiles = 1 - alphas / len(fh)
-                pred_int_row = np.quantile(abs_resids, quantiles)
+                pred_int_row = self._conformal_threshold(abs_resids, quantiles)
             elif self.method == "conformal":
                 quantiles = coverage2
-                pred_int_row = np.quantile(abs_resids, quantiles)
+                pred_int_row = self._conformal_threshold(abs_resids, quantiles)
 
             pred_int.loc[fh_ind] = pred_int_row
 
@@ -347,6 +347,33 @@ class ConformalIntervals(BaseForecaster):
             pred_int[col] = y_pred + sign * pred_int[col]
 
         return pred_int.convert_dtypes()
+
+    def _conformal_threshold(self, abs_resids, levels):
+        """Return the finite-sample conformal threshold for each level.
+
+        Per [1]_, Section 3.2 and Algorithm 1, the threshold at level ``1 - alpha``
+        is the ``ceil((m + 1) * (1 - alpha))``-th smallest of the ``m`` absolute
+        residuals. If that rank exceeds ``m``, no finite threshold is valid and the
+        threshold is ``np.inf``.
+        """
+        sorted_resids = np.sort(abs_resids)
+        m = len(sorted_resids)
+        # round before ceil, so float error in (m + 1) * level cannot add a rank
+        ranks = np.ceil(np.round((m + 1) * np.asarray(levels), 10)).astype(int)
+        ranks = np.maximum(ranks, 1)
+        too_few = ranks > m
+        if too_few.any():
+            warn(
+                f"In ConformalIntervals, {m} calibration residuals are too few for "
+                f"the requested coverage, at which the conformal rank exceeds {m}; "
+                "returning infinite interval bounds. Use more calibration data "
+                "or a lower coverage.",
+                obj=self,
+                stacklevel=2,
+            )
+        thresholds = np.full(len(ranks), np.inf)
+        thresholds[~too_few] = sorted_resids[ranks[~too_few] - 1]
+        return thresholds
 
     def _parse_initial_window(self, y, initial_window=None):
         n_samples = len(y)
