@@ -308,7 +308,9 @@ class _LightningCheckpointArtifactBackend(_NativeArtifactBackend):
             weights_only=False,
         )
         checkpoint.setdefault(cls.CHECKPOINT_HYPER_PARAMS_KEY, {})
-        model = saving._load_state(cls, checkpoint)
+        # Lightning<2.2 has no strict_loading and needs strict, its public default
+        kwargs = {} if hasattr(module, "strict_loading") else {"strict": True}
+        model = saving._load_state(cls, checkpoint, **kwargs)
         tensors = checkpoint["state_dict"].values()
         device = next((t.device for t in tensors if isinstance(t, torch.Tensor)), None)
         return model if device is None else model.to(device)
