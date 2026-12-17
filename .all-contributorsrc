@@ -4491,6 +4491,16 @@
       ]
     },
     {
+      "login": "MohamedO6",
+      "name": "Mohamed Tamer",
+      "avatar_url": "https://github.com/MohamedO6.png",
+      "profile": "https://github.com/MohamedO6",
+      "contributions": [
+        "bug",
+        "code"
+      ]
+    },
+    {
       "login": "shubham-forum",
       "name": "Shubham Agrawal",
       "avatar_url": "https://avatars.githubusercontent.com/u/290229478?v=4",
@@ -4498,6 +4508,35 @@
       "contributions": [
         "code",
         "doc"
+      ]
+    },
+    {
+      "login": "saptadeep12",
+      "name": "Saptadeep Debnath",
+      "avatar_url": "https://avatars.githubusercontent.com/u/264593892?v=4",
+      "profile": "https://github.com/saptadeep12",
+      "contributions": [
+        "code",
+        "bug"
+      ]
+    },
+    {
+      "login": "kr1xh",
+      "name": "KRISH",
+      "avatar_url": "https://avatars.githubusercontent.com/u/259591991?v=4",
+      "profile": "https://github.com/kr1xh",
+      "contributions": [
+        "maintenance"
+      ]
+    },
+    {
+      "login": "DRJ-YDV",
+      "name": "Dheeraj Yadav",
+      "avatar_url": "https://avatars.githubusercontent.com/u/224132988?v=4",
+      "profile": "https://github.com/DRJ-YDV",
+      "contributions": [
+        "bug",
+        "code"
       ]
     },
     {
@@ -4510,13 +4549,15 @@
       ]
     },
     {
-      "login": "MohamedO6",
-      "name": "Mohamed Tamer",
-      "avatar_url": "https://github.com/MohamedO6.png",
-      "profile": "https://github.com/MohamedO6",
+      "login": "Me-Priyank",
+      "name": "Priyank Verma",
+      "avatar_url": "https://avatars.githubusercontent.com/u/143987856?v=4",
+      "profile": "https://github.com/Me-Priyank",
       "contributions": [
         "bug",
-        "code"
+        "code",
+        "maintenance",
+        "security"
       ]
     }
   ]
