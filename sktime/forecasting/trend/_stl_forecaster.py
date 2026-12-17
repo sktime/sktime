@@ -8,6 +8,7 @@ __all__ = ["STLForecaster"]
 import pandas as pd
 from skbase.utils.dependencies import _check_soft_dependencies
 
+from sktime.datatypes import update_data
 from sktime.forecasting.base import BaseForecaster
 
 
@@ -37,7 +38,10 @@ class STLForecaster(BaseForecaster):
     y_pred_residual``
     3. Return ``y_pred``
 
-        ``update`` refits entirely, i.e., behaves as ``fit`` on all data seen so far.
+    In ``update``, STL decomposes all observations seen so far. By default,
+    the three component forecasters are refitted on the revised components.
+    With ``update_params=False``, the fitted forecasters receive only the
+    component values at the incoming time points, with their parameters fixed.
 
     Parameters
     ----------
@@ -221,30 +225,11 @@ class STLForecaster(BaseForecaster):
         -------
         self : returns an instance of self.
         """
-        self._cur_y = y
-        self._cur_X = X
-        from statsmodels.tsa.seasonal import STL as _STL
-
         from sktime.forecasting.naive import NaiveForecaster
 
-        self._stl = _STL(
-            y.values,
-            period=self.sp,
-            seasonal=self.seasonal,
-            trend=self.trend,
-            low_pass=self.low_pass,
-            seasonal_deg=self.seasonal_deg,
-            trend_deg=self.trend_deg,
-            low_pass_deg=self.low_pass_deg,
-            robust=self.robust,
-            seasonal_jump=self.seasonal_jump,
-            trend_jump=self.trend_jump,
-            low_pass_jump=self.low_pass_jump,
-        ).fit(inner_iter=self.inner_iter, outer_iter=self.outer_iter)
-
-        self.seasonal_ = pd.Series(self._stl.seasonal, index=y.index)
-        self.resid_ = pd.Series(self._stl.resid, index=y.index)
-        self.trend_ = pd.Series(self._stl.trend, index=y.index)
+        self._cur_y = y
+        self._cur_X = X
+        self._decompose()
 
         self.forecaster_seasonal_ = (
             NaiveForecaster(sp=self.sp, strategy="last")
@@ -267,6 +252,7 @@ class STLForecaster(BaseForecaster):
         self.forecaster_seasonal_.fit(y=self.seasonal_, X=X, fh=fh)
         self.forecaster_trend_.fit(y=self.trend_, X=X, fh=fh)
         self.forecaster_resid_.fit(y=self.resid_, X=X, fh=fh)
+        return self
 
     def _predict(self, fh, X):
         """Forecast time series at future horizon.
@@ -306,8 +292,30 @@ class STLForecaster(BaseForecaster):
         -------
         self : reference to self
         """
+        if X is not None and not X.empty:
+            if self._cur_X is not None:
+                X = X.loc[:, self._cur_X.columns]
+            self._cur_X = update_data(self._cur_X, X)
+        self._cur_y = update_data(self._cur_y, y)
+
+        # New observations also revise the decomposition of earlier points.
+        if update_params:
+            return self._fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+
+        self._decompose()
+        for forecaster, component in (
+            (self.forecaster_seasonal_, self.seasonal_),
+            (self.forecaster_trend_, self.trend_),
+            (self.forecaster_resid_, self.resid_),
+        ):
+            forecaster.update(y=component.loc[y.index], X=X, update_params=False)
+        return self
+
+    def _decompose(self):
+        """Compute all three components on the complete observed series."""
         from statsmodels.tsa.seasonal import STL as _STL
 
+        y = self._cur_y
         self._stl = _STL(
             y.values,
             period=self.sp,
@@ -326,13 +334,6 @@ class STLForecaster(BaseForecaster):
         self.seasonal_ = pd.Series(self._stl.seasonal, index=y.index)
         self.resid_ = pd.Series(self._stl.resid, index=y.index)
         self.trend_ = pd.Series(self._stl.trend, index=y.index)
-
-        self.forecaster_seasonal_.update(
-            y=self.seasonal_, X=X, update_params=update_params
-        )
-        self.forecaster_trend_.update(y=self.trend_, X=X, update_params=update_params)
-        self.forecaster_resid_.update(y=self.resid_, X=X, update_params=update_params)
-        return self
 
     def plot_components(self, title=None):
         """Plot the observed, trend, seasonal, and residual components.
