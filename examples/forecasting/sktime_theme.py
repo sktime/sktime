@@ -3,15 +3,18 @@
 Usage in a notebook::
 
     import sktime_theme
-    from sktime_theme import plot_series
+    from sktime_theme import plot_series, plot_windows
 
     sktime_theme.apply()
 """
+
+from unittest import mock
 
 import matplotlib.pyplot as plt
 from cycler import cycler
 
 from sktime.utils.plotting import plot_series as _plot_series
+from sktime.utils.plotting import plot_windows as _plot_windows
 
 # brand colours, see sktime-webpage/DESIGN.md
 BLUE = "#01309B"
@@ -57,3 +60,12 @@ def plot_series(*series, **kwargs):
     """Run ``sktime.utils.plotting.plot_series`` with the brand colours."""
     kwargs.setdefault("colors", COLORS[: len(series)])
     return _plot_series(*series, **kwargs)
+
+
+def plot_windows(cv, y, **kwargs):
+    """Run ``sktime.utils.plotting.plot_windows`` with the brand colours.
+
+    Training windows are blue, forecasting horizons are green.
+    """
+    with mock.patch("seaborn.color_palette", lambda *args, **kwargs: COLORS):
+        return _plot_windows(cv, y, **kwargs)
