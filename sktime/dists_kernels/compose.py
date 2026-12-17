@@ -197,7 +197,13 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
         if mt in inner or mt == "nested_univ":
             return X
         errors = []
-        for candidate in inner:
+        # unlisted panels convert through a label-preserving mtype first so
+        # date indexes survive for index-dependent transformers
+        fallback = [
+            m for m in ("pd-multiindex", "df-list", "numpy3D") if m in inner
+        ]
+        fallback.extend(m for m in inner if m not in fallback)
+        for candidate in fallback:
             try:
                 return convert_to(X, to_type=candidate, as_scitype="Panel")
             except Exception as err:

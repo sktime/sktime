@@ -51,7 +51,7 @@ def test_pwtrafo_panel_pipeline_nested_distinct_time_index():
             ],
         }
     )
-    from sktime.transformations.panel.padder import PaddingTransformer
+    from sktime.transformations.padder import PaddingTransformer
 
     pipe = PwTrafoPanelPipeline(
         pw_trafo=DtwDist(),
@@ -66,7 +66,7 @@ def test_pwtrafo_panel_pipeline_nested_distinct_time_index():
 
 def test_pwtrafo_panel_pipeline_nested_unequal_column_lengths():
     """Unequal nested column lengths keep values through padding."""
-    from sktime.transformations.panel.padder import PaddingTransformer
+    from sktime.transformations.padder import PaddingTransformer
 
     X = pd.DataFrame(
         {
