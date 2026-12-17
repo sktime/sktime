@@ -6,35 +6,9 @@ __author__ = ["Tveten"]
 
 import numpy as np
 
-from sktime.detection._utils import check_mean, check_var, col_cumsum, truncate_below
+from sktime.detection._utils import check_mean, check_var, truncate_below
 from sktime.detection.costs._base import BaseCost
-
-
-def _var_from_sums(sums, sums2, starts, ends):
-    """Calculate variance from precomputed sums."""
-    n = (ends - starts).reshape(-1, 1)
-    partial_sums = sums[ends] - sums[starts]
-    partial_sums2 = sums2[ends] - sums2[starts]
-    var = partial_sums2 / n - (partial_sums / n) ** 2
-    return truncate_below(var, 1e-16)
-
-
-def _gaussian_var_cost_optim(starts, ends, sums, sums2):
-    """Calculate Gaussian cost for optimal mean and variance."""
-    n = (ends - starts).reshape(-1, 1)
-    var = _var_from_sums(sums, sums2, starts, ends)
-    log_likelihood = -n * np.log(2 * np.pi * var) - n
-    return -log_likelihood
-
-
-def _gaussian_var_cost_fixed(starts, ends, sums, sums2, mean, var):
-    """Calculate Gaussian cost for fixed mean and variance."""
-    n = (ends - starts).reshape(-1, 1)
-    partial_sums = sums[ends] - sums[starts]
-    partial_sums2 = sums2[ends] - sums2[starts]
-    quadratic_form = partial_sums2 - 2 * mean * partial_sums + n * mean**2
-    log_likelihood = -n * np.log(2 * np.pi * var) - quadratic_form / var
-    return -log_likelihood
+from sktime.detection.costs._stable_moments import interval_squared_deviations
 
 
 class GaussianCost(BaseCost):
@@ -96,16 +70,17 @@ class GaussianCost(BaseCost):
 
     def _evaluate_optim_param(self, X, starts, ends):
         """Evaluate cost with optimal parameters."""
-        sums = col_cumsum(X, init_zero=True)
-        sums2 = col_cumsum(X**2, init_zero=True)
-        return _gaussian_var_cost_optim(starts, ends, sums, sums2)
+        n = (ends - starts).reshape(-1, 1)
+        squared_deviations = interval_squared_deviations(X, starts, ends)
+        var = truncate_below(squared_deviations / n, 1e-16)
+        return n * (np.log(2 * np.pi * var) + 1)
 
     def _evaluate_fixed_param(self, X, starts, ends, param):
         """Evaluate cost with fixed mean and variance."""
         mean, var = param
-        sums = col_cumsum(X, init_zero=True)
-        sums2 = col_cumsum(X**2, init_zero=True)
-        return _gaussian_var_cost_fixed(starts, ends, sums, sums2, mean, var)
+        n = (ends - starts).reshape(-1, 1)
+        squared_deviations = interval_squared_deviations(X, starts, ends, mean=mean)
+        return n * np.log(2 * np.pi * var) + squared_deviations / var
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
