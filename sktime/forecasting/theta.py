@@ -299,7 +299,7 @@ class ThetaForecaster(ExponentialSmoothing):
             Forecasting horizon
         X : pd.DataFrame, optional (default=None)
             Exogenous time series
-        alpha : list of float, optional (default=[0.5])
+        alpha : list of float (guaranteed not None and floats in [0,1] interval)
             A list of probabilities at which quantile forecasts are computed.
 
         Returns
