@@ -42,7 +42,7 @@ published.
    `snapshot_download(..., local_dir=...)` with `hf_hub_download` supporting
    `revision` and `local_files_only`, loaded checkpoints via
    `torch.load(..., map_location="cpu", weights_only=True)` with `strict=True`,
-   and inferred checkpoint-locked dimensions (`seq_len`, `model_horizon`,
+   and inferred checkpoint-locked dimensions (`seq_len`, `forecast_horizon`,
    `patch_len`, `d_model`, `use_cross_channel`) directly from `state_dict`.
 7. **Cherry-picked PR `#99` (`input_mask`) & short-series left-padding:**
    Passed the real `input_mask` into `patch_embedding` during `forecast()` and

@@ -175,7 +175,7 @@ class KumoForecaster(BaseForecaster):
         key = {
             "model_path": None if self.model_path is None else str(self.model_path),
             "ckpt": self.ckpt,
-            "device": device,
+            "device": str(device),
             "revision": self.revision,
             "local_files_only": self.local_files_only,
             "config": json.dumps(self.config, sort_keys=True, default=str),
@@ -224,7 +224,7 @@ class KumoForecaster(BaseForecaster):
         self
         """
         self._load_model()
-        self._cur_y = y
+        self._cur_y = y.copy()
         self._y_index_names = y.index.names
         return self
 
