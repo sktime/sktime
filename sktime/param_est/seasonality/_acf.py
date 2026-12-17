@@ -8,6 +8,57 @@ import numpy as np
 from sktime.param_est.base import BaseParamFitter
 
 
+def _acf_with_candidates(X, candidate_sp, nlags, missing, **kwargs):
+    """Compute the ACF through the largest lag needed by a seasonal test."""
+    from statsmodels.tsa.stattools import acf
+
+    from sktime.utils.adapters._safe_call import _method_has_arg
+    from sktime.utils.validation import is_int
+
+    if isinstance(missing, str):
+        missing = missing.lower()
+    if missing == "drop":
+        X = X.dropna()
+    nobs = X.count() if missing == "conservative" else len(X)
+    if nobs < 2:
+        raise ValueError("At least two observations are required to compute the ACF.")
+
+    if candidate_sp is None:
+        if nlags is None:
+            nlags = int(10 * np.log10(nobs))
+        if not is_int(nlags) or nlags < 1:
+            raise ValueError("nlags must be a positive integer.")
+        nlags = min(nlags, nobs - 1)
+        candidates = np.arange(2, nlags + 1)
+    else:
+        if is_int(candidate_sp):
+            candidate_sp = [candidate_sp]
+        if np.ndim(candidate_sp) != 1 or any(
+            not is_int(lag) or not 2 <= lag < nobs for lag in candidate_sp
+        ):
+            raise ValueError(
+                f"candidate_sp must contain integer lags >= 2 and < {nobs} "
+                "(the number of available observations)."
+            )
+        candidates = np.asarray(candidate_sp, dtype=int)
+        nlags = max(candidates, default=1)
+
+    # For a constant series the variance is zero. Even tiny centering errors
+    # can otherwise produce apparently significant autocorrelations.
+    if X.nunique() < 2 and not (missing == "raise" and X.hasnans):
+        return candidates, (
+            np.full(nlags + 1, np.nan),
+            np.full((nlags + 1, 2), np.nan),
+            np.full(nlags, np.nan),
+            np.full(nlags, np.nan),
+        )
+
+    # statsmodels 0.15 introduced a fixed-length result for all ACF calls.
+    if _method_has_arg(acf, "result_object"):
+        kwargs["result_object"] = True
+    return candidates, acf(X, nlags=nlags, missing=missing, **kwargs)
+
+
 class SeasonalityACF(BaseParamFitter):
     """Find candidate seasonality parameter using autocorrelation function CI.
 
@@ -25,8 +76,8 @@ class SeasonalityACF(BaseParamFitter):
     Parameters
     ----------
     candidate_sp : None, int or list of int, optional, default = None
-        candidate sp to test, and to restrict tests to; ints must be 2 or larger
-        if None, will test all integer lags between 2 and ``nlags`` (inclusive)
+        Test only these integer lags, each at least 2 and smaller than the
+        available sample size. If None, test lags 2 through ``nlags`` inclusive.
     p_threshold : float, optional, default=0.05
         significance threshold to apply in testing for seasonality
     adjusted : bool, optional, default=False
@@ -34,7 +85,9 @@ class SeasonalityACF(BaseParamFitter):
     nlags : int, optional, default=None
         Number of lags to compute autocorrelations for and select from.
         At default None, uses ``min(10 * np.log10(nobs), nobs - 1)``.
-        Will be ignored if ``candidate_sp`` is provided.
+        Capped at ``nobs - 1``, counting non-missing values for ``"drop"``
+        and ``"conservative"``. Explicit candidates override this setting and
+        the ACF is computed through the largest requested lag.
     fft : bool, optional, default=True
         If True, computes the ACF via FFT.
     missing : str, ["none", "raise", "conservative", "drop"], optional, default="none"
@@ -49,10 +102,11 @@ class SeasonalityACF(BaseParamFitter):
 
     Attributes
     ----------
-    sp_ : int, seasonality period at lowest p-level, if any sub-threshold, else 1
-        if ``candidate_sp`` is passed, will be in ``candidate_sp`` or 1
-    sp_significant_ : list of int, seasonality periods with sub-threshold p-levels
-        ordered increasingly by p-level. Empty list, not [1], if none are sub-threshold
+    sp_ : int
+        Significant lag with the largest lower confidence limit, or 1 if none.
+    sp_significant_ : array of int or empty list
+        Significant lags in decreasing order of lower confidence limit.
+        Undefined correlations, including those of constant series, are excluded.
 
     Examples
     --------
@@ -128,46 +182,20 @@ class SeasonalityACF(BaseParamFitter):
         -------
         self : reference to self
         """
-        from statsmodels.tsa.stattools import acf
-
-        p_threshold = self.p_threshold
-        adjusted = self.adjusted
-
-        nlags = self.nlags
-        if nlags is None:
-            nobs = len(X)
-            nlags = min(10 * np.log10(nobs), nobs - 1)
-            nlags = int(nlags)
-
-        candidate_sp = self.candidate_sp
-        if candidate_sp is None:
-            candidate_sp = range(2, nlags + 1)
-        elif isinstance(candidate_sp, int):
-            candidate_sp = [candidate_sp]
-
-        fft = self.fft
-        missing = self.missing
-
-        acf_series, confint = acf(
-            x=X,
-            adjusted=adjusted,
-            nlags=nlags,
-            fft=fft,
-            missing=missing,
-            alpha=p_threshold,
+        candidates, result = _acf_with_candidates(
+            X,
+            candidate_sp=self.candidate_sp,
+            nlags=self.nlags,
+            missing=self.missing,
+            adjusted=self.adjusted,
+            fft=self.fft,
+            alpha=self.p_threshold,
         )
-        self.acf_ = acf_series
-        self.confint_ = confint
-        lower = confint[:, 0]
-        reject = lower < 0
-
-        lower_cand = lower[candidate_sp]
-        reject_cand = reject[candidate_sp]
-
-        sorting = np.argsort(-lower_cand)
-        reject_ordered = reject_cand[sorting]
-        sp_ordered = np.array(candidate_sp)[sorting]
-        sp_significant = sp_ordered[~reject_ordered]
+        self.acf_, self.confint_ = result[:2]
+        lower = self.confint_[candidates, 0]
+        order = np.argsort(-lower)
+        significant = np.isfinite(lower) & (lower >= 0)
+        sp_significant = candidates[order][significant[order]]
 
         if len(sp_significant) > 0:
             self.sp_ = sp_significant[0]
