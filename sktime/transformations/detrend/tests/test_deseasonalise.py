@@ -97,6 +97,57 @@ def test_transform_inverse_transform_equivalence(sp, model):
     not run_test_for_class(Deseasonalizer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("model", MODELS)
+def test_inverse_transform_non_contiguous_index(model):
+    """Seasonal components must follow the time index when it has gaps."""
+    from sktime.split import temporal_train_test_split
+
+    y = make_forecasting_problem()
+    y_train, y_test = temporal_train_test_split(y, train_size=0.75)
+
+    transformer = Deseasonalizer(sp=12, model=model)
+    transformer.fit(y_train)
+    y_test = y_test.iloc[:12]
+    subset = y_test.iloc[[0, 3, 5, 11]]
+
+    expected = transformer.inverse_transform(y_test).iloc[[0, 3, 5, 11]]
+    actual = transformer.inverse_transform(subset)
+    np.testing.assert_array_almost_equal(actual, expected)
+
+    expected = transformer.transform(y_test).iloc[[0, 3, 5, 11]]
+    actual = transformer.transform(subset)
+    np.testing.assert_array_almost_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Deseasonalizer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_seasonal_alignment_counts_steps_of_fitted_index():
+    """Seasonal positions count steps of the fitted index, not raw differences."""
+    import pandas as pd
+
+    # integer index with stride 2
+    pattern = np.array([1.0, 5.0, 3.0, 9.0])
+    y = pd.Series(100 + np.tile(pattern, 10), index=pd.RangeIndex(0, 80, 2))
+    transformer = Deseasonalizer(sp=4).fit(y)
+    np.testing.assert_array_almost_equal(transformer.transform(y), np.full(40, 104.5))
+    future = pd.Series(np.zeros(3), index=pd.Index([82, 88, 92]))
+    np.testing.assert_array_almost_equal(
+        transformer.inverse_transform(future), [0.5, -3.5, -1.5]
+    )
+
+    # daily index across a daylight saving time change
+    index = pd.date_range("2026-03-01", periods=42, freq="D", tz="Europe/Berlin")
+    y = pd.Series(100 + np.tile(np.arange(7.0), 6), index=index)
+    transformer = Deseasonalizer(sp=7).fit(y)
+    np.testing.assert_array_almost_equal(transformer.transform(y), np.full(42, 103.0))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Deseasonalizer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_deseasonalizer_in_pipeline():
     """Test deseasonalizer in pipeline, see issue #3267."""
     from sktime.datasets import load_airline
