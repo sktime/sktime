@@ -229,10 +229,31 @@ def _testfun(x):
     return np.mean(x, axis=0)
 
 
+def _align_variables(X, other=None):
+    """Reindex df-list frames to the union of variable names.
+
+    Missing variables are added as NaN columns. Unequal lengths and existing
+    NaN observations are preserved.
+    """
+    if not isinstance(X, list):
+        return X
+    cols = []
+    for frame in list(X) + (list(other) if isinstance(other, list) else []):
+        for col in frame.columns:
+            if col not in cols:
+                cols.append(col)
+    return [frame.reindex(columns=cols) for frame in X]
+
+
 def _variable_names(X):
     """Return variable names of a ``df-list``, nested, or ``pd-multiindex`` panel."""
     if isinstance(X, list):
-        return list(X[0].columns)
+        cols = []
+        for frame in X:
+            for col in frame.columns:
+                if col not in cols:
+                    cols.append(col)
+        return cols
     return list(X.columns)
 
 
