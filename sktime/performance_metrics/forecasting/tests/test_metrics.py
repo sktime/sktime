@@ -792,3 +792,38 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_multioutput_weights_normalized_in_class_interface():
+    """Array-like multioutput weights are normalized, as ``np.average`` does."""
+    from sktime.performance_metrics.forecasting import MeanAbsoluteError
+
+    y_true = np.array([[0.0, 0.0], [1.0, 3.0]])
+    y_pred = np.array([[1.0, 2.0], [3.0, 1.0]])
+    weights = [1.0, 3.0]
+
+    raw = MeanAbsoluteError(multioutput="raw_values")(y_true, y_pred)
+    expected = np.average(raw, weights=weights)
+    got = MeanAbsoluteError(multioutput=weights)(y_true, y_pred)
+
+    np.testing.assert_allclose(got, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("weights", [[0.0, 0.0], [-1.0, 1.0]])
+def test_multioutput_weights_zero_total_raises(weights):
+    """A zero weight total raises instead of returning NaN, as ``np.average``."""
+    from sktime.performance_metrics.forecasting import MeanAbsoluteError
+
+    y_true = np.array([[0.0, 0.0], [1.0, 3.0]])
+    y_pred = np.array([[1.0, 2.0], [3.0, 1.0]])
+
+    with pytest.raises(ZeroDivisionError, match="Weights sum to zero"):
+        MeanAbsoluteError(multioutput=weights)(y_true, y_pred)
