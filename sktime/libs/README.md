@@ -48,6 +48,11 @@ This folder contains libraries directly distributed with, and maintained by, `sk
 * `momentfm` - a package implementing the `momentfm` library, unofficial fork
   maintained since April 2025.
 
+* `saturn` - a package implementing the Saturn encoders.
+  Unofficial fork of the inference code from https://github.com/Forgis-Labs/Saturn
+  (commit `ec8bcd53733269be8572d021abebbb129415add5`), without the CLI.
+  An official package on PyPI is not available. Licensed under CC BY-NC-SA 4.0.
+
 * `sundial` - partial fork of Sundial, adapted from [thuml/sundial-base-128m](https://huggingface.co/thuml/sundial-base-128m).
   Unofficial fork of partial code specific to the forecaster. An official package on pypi is not available.
   Licensed under Apache 2.0.
