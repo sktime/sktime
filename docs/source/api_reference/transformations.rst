@@ -768,6 +768,7 @@ These transformers create a series based on a sequence of sliding windows.
     :template: class.rst
 
     MatrixProfileTransformer
+    WeightedChainedArcCurve
 
 .. currentmodule:: sktime.transformations.hog1d
 
