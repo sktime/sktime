@@ -721,7 +721,7 @@ class MomentFMClassifierPytorchDataset(Dataset):
 
         if len(self.y.shape) == 2:
             # in case its (n, 1) change it to (n,)
-            self.y = self.y.squeeze()
+            self.y = self.y.squeeze(-1)
 
     def __len__(self):
         """Return length of dataset."""
@@ -738,7 +738,7 @@ class MomentFMClassifierPytorchDataset(Dataset):
         labels = self.y[i].long().to(self.device)
 
         if self.pad_length > 0:
-            self.input_mask = cat(
+            input_mask = cat(
                 (
                     ones(self.X.shape[-1], device=self.device),
                     zeros(self.pad_length, device=self.device),
@@ -749,9 +749,9 @@ class MomentFMClassifierPytorchDataset(Dataset):
             pad = zeros(pad_shape, device=self.device)
             historical_X = cat((historical_X, pad), dim=-1)
         else:
-            self.input_mask = ones(self.seq_len, device=self.device)
+            input_mask = ones(self.seq_len, device=self.device)
         return {
             "labels": labels,
             "historical_X": historical_X.float(),
-            "input_mask": self.input_mask.float(),
+            "input_mask": input_mask.float(),
         }
