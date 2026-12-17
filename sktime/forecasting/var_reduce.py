@@ -76,6 +76,10 @@ class VARReduce(BaseForecaster):
     |    6    | 15       | 10       | 14       | 9        |
     +---------+----------+----------+----------+----------+
 
+    Calling ``update`` incorporates new observations into the lag history.
+    With ``update_params=True`` the regressor is refitted on all observations
+    seen so far. With ``update_params=False`` the fitted regressor is kept fixed.
+
     By default, ``LinearRegression`` is used, yielding results equivalent to
     a traditional VAR model.
     Alternatively, any ``scikit-learn`` compatible regressor can
@@ -127,6 +131,7 @@ class VARReduce(BaseForecaster):
     _tags = {
         "category": ["reduction"],
         "capability:multivariate": True,
+        "capability:update": True,
         "authors": ["meraldoantonio"],
         "y_inner_mtype": "pd.DataFrame",
         "X_inner_mtype": "pd.DataFrame",
@@ -155,14 +160,7 @@ class VARReduce(BaseForecaster):
         IMPORTANT: no significant compute or memory use should happen in __post_init__,
         memory and compute intensive operations should be in _fit, not __post_init__.
         """
-        if self.regressor is None:
-            from sklearn.linear_model import LinearRegression
-
-            self.regressor_ = LinearRegression()
-        else:
-            from sklearn.base import clone
-
-            self.regressor_ = clone(self.regressor)
+        self.regressor_ = self._make_regressor()
 
         assert hasattr(self.regressor_, "fit"), "Regressor must have 'fit'"
         assert hasattr(self.regressor_, "predict"), "Regressor must have 'predict'"
@@ -171,6 +169,17 @@ class VARReduce(BaseForecaster):
         self.intercept_ = None
         self.num_series = None
         self.var_names = None
+
+    def _make_regressor(self):
+        """Return a fresh regressor before any multi-output wrapping."""
+        if self.regressor is None:
+            from sklearn.linear_model import LinearRegression
+
+            return LinearRegression()
+
+        from sklearn.base import clone
+
+        return clone(self.regressor)
 
     def _prepare_for_fit(self, data, return_as_ndarray=True):
         """
@@ -310,6 +319,16 @@ class VARReduce(BaseForecaster):
         else:
             self.coefficients_ = None
             self.intercept_ = None
+        return self
+
+    def _update(self, y, X=None, update_params=True):
+        """Refresh the lag history and optionally refit the regressor."""
+        from sktime.datatypes import update_data
+
+        self._cur_y = update_data(self._cur_y, y)
+        if update_params:
+            self.regressor_ = self._make_regressor()
+            return self._fit(y=self._cur_y)
         return self
 
     def _predict(self, fh, X=None):
