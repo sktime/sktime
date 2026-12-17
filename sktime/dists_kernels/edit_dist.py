@@ -17,6 +17,7 @@ class EditDist(BasePairwiseTransformerPanel):
     ERP - Edit distance for real penalty
     EDR - Edit distance for real sequences
     TWE - Time warp edit distance
+    MSM - Move-Split-Merge distance
 
     LCSS [1]_ attempts to find the longest common sequence between two time series and
     returns a value that is the percentage that longest common sequence assumes.
@@ -47,9 +48,18 @@ class EditDist(BasePairwiseTransformerPanel):
     in some specific situation by using a corridor to reduce the search space. Its
     memory space complexity can be reduced to O(n).
 
+    MSM [5]_ aligns time series by moving, splitting and merging observations.
+    For one channel, a move costs the absolute difference. For several channels,
+    dependent MSM [6]_ uses one alignment across all channels. A move costs the
+    squared Euclidean distance between vectors. A split or merge costs ``c`` if
+    the point lies in the closed ball whose diameter joins the two reference
+    points. Otherwise, add the Euclidean distance to the nearer endpoint.
+    For unequal series lengths, use an explicit ``bounding_matrix`` to constrain
+    the MSM alignment.
+
     Parameters
     ----------
-    distance: str, one of ["lcss", "edr", "erp", "twe"], optional, default = "lcss"
+    distance: str, one of ["lcss", "edr", "erp", "twe", "msm"], default = "lcss"
         name of the distance that is calculated
     window: float, default = None
         Float that is the radius of the sakoe chiba window (if using Sakoe-Chiba
@@ -80,6 +90,9 @@ class EditDist(BasePairwiseTransformerPanel):
     p: int optional, default = 2
         Used in TWE, otherwise ignored.
         Order of the p-norm for local cost.
+    c : float, default = 1.0
+        Finite, non-negative base cost of a split or merge in MSM.
+        Ignored by other distances.
 
     References
     ----------
@@ -98,6 +111,12 @@ class EditDist(BasePairwiseTransformerPanel):
     .. [4] Marteau, P.; F. (2009). "Time Warp Edit Distance with Stiffness Adjustment
         for Time Series Matching". IEEE Transactions on Pattern Analysis and Machine
         Intelligence. 31 (2): 306-318.
+    .. [5] Stefan, A., Athitsos, V., and Das, G. (2013). The Move-Split-Merge
+        Metric for Time Series. IEEE Transactions on Knowledge and Data
+        Engineering, 25(6), 1425-1438.
+    .. [6] Shifaz, A., Pelletier, C., Petitjean, F., and Webb, G. I.
+        Elastic Similarity and Distance Measures for Multivariate Time Series,
+        Eq. 30 and Algorithm 1. https://arxiv.org/abs/2102.10231
 
     Examples
     --------
@@ -128,7 +147,7 @@ class EditDist(BasePairwiseTransformerPanel):
         "tests:skip_all": True,  # DL classifier suspected hangs/memouts, see #4610
     }
 
-    ALLOWED_DISTANCE_STR = ["lcss", "edr", "erp", "twe"]
+    ALLOWED_DISTANCE_STR = ["lcss", "edr", "erp", "twe", "msm"]
 
     def __init__(
         self,
@@ -141,6 +160,7 @@ class EditDist(BasePairwiseTransformerPanel):
         lmbda: float = 1.0,
         nu: float = 0.001,
         p: int = 2,
+        c: float = 1.0,
     ):
         self.distance = distance
         self.window = window
@@ -151,6 +171,7 @@ class EditDist(BasePairwiseTransformerPanel):
         self.lmbda = lmbda
         self.nu = nu
         self.p = p
+        self.c = c
 
         super().__init__()
 
@@ -180,6 +201,9 @@ class EditDist(BasePairwiseTransformerPanel):
             kwargs["lmbda"] = lmbda
             kwargs["nu"] = nu
             kwargs["p"] = p
+
+        if distance == "msm":
+            kwargs["c"] = c
 
         self.kwargs = kwargs
 
