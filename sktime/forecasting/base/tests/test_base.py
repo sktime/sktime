@@ -481,35 +481,40 @@ def test_range_fh_in_predict():
     assert var_predictions.shape == (10 * 2, 5)
 
 
+@pytest.fixture
+def minimal_forecaster():
+    """A mean forecaster using the base update with optional exogenous data."""
+    from sktime.forecasting.base import BaseForecaster
+
+    class _MinimalForecaster(BaseForecaster):
+        _tags = {"capability:exogenous": True}
+
+        def _fit(self, y, X, fh):
+            self.mean_ = y.mean()
+            return self
+
+        def _predict(self, fh, X):
+            return pd.Series(self.mean_, index=fh.to_absolute_index(self.cutoff))
+
+    return _MinimalForecaster()
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.forecasting.base", "sktime.datatypes"]),
     reason="run only if base module has changed or datatypes module has changed",
 )
 @pytest.mark.parametrize("remember_data", [True, False])
-def test_remember_data(remember_data):
+def test_remember_data(minimal_forecaster, remember_data):
     """Test that the ``remember_data`` flag works as expected.
 
     True: data is stored as self._X, self._y.
     False: data is not stored, self._X and self._y are not set.
     """
     from sktime.datasets import load_airline
-    from sktime.forecasting.base import BaseForecaster
 
     y = load_airline()
     X = load_airline()
-
-    class _MinimalForecaster(BaseForecaster):
-        _tags = {"capability:exogenous": True}
-
-        def _fit(self, y, X, fh):
-            return self
-
-        def _predict(self, fh, X):
-            return pd.Series(0, index=fh.to_absolute_index(self.cutoff))
-
-    f = _MinimalForecaster()
-    f.set_config(**{"remember_data": remember_data})
-
+    f = minimal_forecaster.set_config(remember_data=remember_data)
     f.fit(y, X=X, fh=3)
 
     if not remember_data:
@@ -518,6 +523,64 @@ def test_remember_data(remember_data):
     else:
         assert hasattr(f, "_y") and f._y is not None
         assert hasattr(f, "_X") and f._X is not None
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("fit_method", ["fit", "fit_predict"])
+@pytest.mark.parametrize("previous_X", [False, True])
+def test_remember_data_refit_without_X(minimal_forecaster, fit_method, previous_X):
+    """A new fit without X must support refitting on all remembered targets."""
+    y = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 22.0])
+    f = minimal_forecaster.set_config(remember_data=True)
+    if previous_X:
+        f.fit(y.iloc[:3], X=y.iloc[:3].to_frame(), fh=[1, 3])
+    getattr(f, fit_method)(y.iloc[:4], fh=[1, 3])
+    with pytest.warns(UserWarning, match="will be refit"):
+        f.update(y.iloc[4:])
+    assert f._X is None
+    assert_series_equal(f.predict(), pd.Series(y.mean(), index=[6, 8]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+def test_remember_data_array_cutoff():
+    """Remembering an unindexed target must advance the cutoff only once."""
+    from sktime.forecasting.base import BaseForecaster
+
+    class _ArrayForecaster(BaseForecaster):
+        _tags = {"y_inner_mtype": "np.ndarray"}
+
+        def _fit(self, y, X, fh):
+            return self
+
+    y = np.arange(9.0)
+    f = _ArrayForecaster().set_config(remember_data=True).fit(y[:6], fh=[1])
+    assert f.cutoff[0] == 5
+    with pytest.warns(UserWarning, match="will be refit"):
+        f.update(y[6:])
+    assert f.cutoff[0] == 8
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("new_X", [False, True])
+def test_remember_data_update_with_X(minimal_forecaster, new_X):
+    """Updates retain known predictors and append new ones when supplied."""
+    y = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 22.0])
+    X = y.to_frame("feature")
+    f = minimal_forecaster.set_config(remember_data=True)
+    f.fit(y.iloc[:4], X=X.iloc[:4] if new_X else X, fh=[1, 3])
+    with pytest.warns(UserWarning, match="will be refit"):
+        f.update(y.iloc[4:], X=X.iloc[4:] if new_X else None)
+    pd.testing.assert_frame_equal(f._X, X)
+    assert_series_equal(f.predict(), pd.Series(y.mean(), index=[6, 8]))
 
 
 @pytest.mark.skipif(
