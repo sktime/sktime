@@ -71,15 +71,38 @@ def _darts_to_series(obj):
     # darts changed the name of the method converting "TimeSeries" to "pandas.Series"
     # in version 0.35, so we need to check the version
     # also, darts is distributed as "darts" and "u8darts", so we need to check both
-    darts_ge_035 = [
-        _check_soft_dependencies("darts>=0.35", severity="none")
-        or _check_soft_dependencies("u8darts>=0.35", severity="none")
-    ]
+    darts_ge_035 = _check_soft_dependencies(
+        "darts>=0.35", severity="none"
+    ) or _check_soft_dependencies("u8darts>=0.35", severity="none")
     if darts_ge_035:
         to_ser_name = "to_series"
     else:
         to_ser_name = "pd_series"
     return getattr(obj, to_ser_name)()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([DartsLinearRegressionModel]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_get_darts_quantiles_multiple_quantiles():
+    """Test that _get_darts_quantiles returns one column per requested quantile."""
+    from darts import TimeSeries
+
+    from sktime.forecasting.base.adapters._darts import _get_darts_quantiles
+
+    rng = np.random.default_rng(42)
+    samples = TimeSeries.from_times_and_values(
+        pd.date_range("2020-01-01", periods=3, freq="D"),
+        rng.normal(size=(3, 1, 500)),
+    )
+    quantiles = _get_darts_quantiles(samples, q=[0.1, 0.5, 0.9])
+
+    assert isinstance(quantiles, pd.DataFrame)
+    assert quantiles.shape == (3, 3)
+    # columns must follow the order of the requested quantiles
+    assert (quantiles.iloc[:, 0] < quantiles.iloc[:, 1]).all()
+    assert (quantiles.iloc[:, 1] < quantiles.iloc[:, 2]).all()
 
 
 @pytest.mark.parametrize("model", [DartsXGBModel, DartsLinearRegressionModel])

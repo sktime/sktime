@@ -349,10 +349,9 @@ class _DartsRegressionAdapter(BaseForecaster):
         expected_index = fh.get_expected_pred_idx(self.cutoff)
         abs_idx = absolute_fh.to_pandas().astype(expected_index.dtype)
 
-        darts_ge_035 = [
-            _check_soft_dependencies("darts>=0.35", severity="none")
-            or _check_soft_dependencies("u8darts>=0.35", severity="none")
-        ]
+        darts_ge_035 = _check_soft_dependencies(
+            "darts>=0.35", severity="none"
+        ) or _check_soft_dependencies("u8darts>=0.35", severity="none")
 
         # darts changed the name of the method converting "TimeSeries" to "DataFrame"
         # in version 0.35, so we need to check the version
@@ -403,27 +402,18 @@ class _DartsRegressionAdapter(BaseForecaster):
 
 
 def _get_darts_quantiles(obj, q):
-    """Get quantiles from Darts object."""
-    # darts changed the name of the method converting "TimeSeries" to quantiles
-    # data frames multiple times in succession
-    # pre version 0.35, it was called pd_quantiles
-    # post version 0.35, on needs to call quantile_timeseries first
-    # in version 0.37, quantile_timeseries was renamed to quantiles
+    """Get quantiles from Darts object, one column per quantile in ``q``."""
+    # darts changed the quantile API in version 0.36:
+    # before 0.36, ``quantile`` only accepts a single float, and ``quantiles_df``
+    # returns a DataFrame with one column per quantile;
+    # from 0.36, ``quantiles_df`` is removed and ``quantile`` accepts a list
     # also, darts is distributed as "darts" and "u8darts", so we need to check both
-    darts_ge_035 = [
-        _check_soft_dependencies("darts>=0.35", severity="none")
-        or _check_soft_dependencies("u8darts>=0.35", severity="none")
-    ]
-    darts_ge_037 = [
-        _check_soft_dependencies("darts>=0.37", severity="none")
-        or _check_soft_dependencies("u8darts>=0.37", severity="none")
-    ]
-    if darts_ge_037:
+    darts_ge_036 = _check_soft_dependencies(
+        "darts>=0.36", severity="none"
+    ) or _check_soft_dependencies("u8darts>=0.36", severity="none")
+    if darts_ge_036:
         return obj.quantile(q).to_dataframe()
-    elif darts_ge_035:
-        return obj.quantile_timeseries(q).to_dataframe()
-    else:
-        return obj.pd_quantiles(q)
+    return obj.quantiles_df(quantiles=q)
 
 
 class _DartsRegressionModelsAdapter(_DartsRegressionAdapter):
