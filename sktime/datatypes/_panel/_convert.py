@@ -873,7 +873,11 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         X_mi = X_mi.iloc[order]
         # restore exact instance labels from the nested frame index
         positions = X_mi.index.get_level_values(0)
-        labels = pd.Index([X.index[int(pos)] for pos in positions], dtype=object)
+        labels = pd.Index(
+            [X.index[int(pos)] for pos in positions],
+            dtype=object,
+            tupleize_cols=False,
+        )
         X_mi.index = pd.MultiIndex.from_arrays(
             [labels, X_mi.index.get_level_values(1)],
             names=X_mi.index.names,
