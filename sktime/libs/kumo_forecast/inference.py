@@ -170,7 +170,9 @@ def load_model(
     state_dict = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     inferred_config = infer_config_from_state_dict(state_dict, config=config)
     model = BackboneModel(config=inferred_config)
-    model.load_state_dict(state_dict, strict=True)
+    # Swap loaded tensors in-place and drop state_dict to reduce peak load RAM.
+    model.load_state_dict(state_dict, strict=True, assign=True)
+    del state_dict
     return model.to(device).eval()
 
 

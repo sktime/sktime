@@ -125,7 +125,8 @@ def _make_golden_inputs() -> tuple[pd.Series, pd.DataFrame]:
 # calling perform_forecasting() directly on CPU float32 (bypassing sktime).
 # Checkpoint: nvidia/Kumo-Forecast/run8_best_model_cr.pt @ HF_REVISION.
 _KUMO_REFERENCE_CASES = [
-    pytest.param(
+    (
+        "univariate-direct",
         "uni",
         [1, 2, 3, 72],
         [
@@ -134,9 +135,9 @@ _KUMO_REFERENCE_CASES = [
             116.25337982177734,
             113.93634796142578,
         ],
-        id="univariate-direct",
     ),
-    pytest.param(
+    (
+        "multivariate-cross-channel",
         "multi",
         [1, 2, 3],
         [
@@ -144,9 +145,9 @@ _KUMO_REFERENCE_CASES = [
             [116.2376937866211, 39.196746826171875, 255.76336669921875],
             [114.8015365600586, 40.07640838623047, 249.30384826660156],
         ],
-        id="multivariate-cross-channel",
     ),
-    pytest.param(
+    (
+        "autoregressive-rollout",
         "uni",
         [1, 2, 72, 73, 99, 100],
         [
@@ -157,32 +158,39 @@ _KUMO_REFERENCE_CASES = [
             111.46322631835938,
             111.37220764160156,
         ],
-        id="autoregressive-rollout",
     ),
 ]
 
 
-@pytest.mark.parametrize("kind,fh,expected", _KUMO_REFERENCE_CASES)
-def test_kumo_matches_upstream_reference(kind, fh, expected):
-    """KumoForecaster matches upstream NVIDIA/Kumo-TS outputs on CPU float32."""
+def test_kumo_matches_upstream_reference():
+    """KumoForecaster matches upstream NVIDIA/Kumo-TS outputs on CPU float32.
+
+    Cases run in a single test rather than via ``pytest.mark.parametrize`` so
+    all cases share one ``_CachedKumo`` instance in one worker; loading the
+    1.42 GB checkpoint concurrently across ``pytest -n auto`` workers can
+    exceed CI runner RAM.
+    """
     y_uni, y_multi = _make_golden_inputs()
-    y = y_uni if kind == "uni" else y_multi
 
-    forecaster = KumoForecaster(
-        model_path="nvidia/Kumo-Forecast",
-        ckpt="run8_best_model_cr.pt",
-        device="cpu",
-        revision=HF_REVISION,
-    )
-    y_pred = forecaster.fit(y).predict(fh=fh)
+    for case_id, kind, fh, expected in _KUMO_REFERENCE_CASES:
+        y = y_uni if kind == "uni" else y_multi
 
-    actual = y_pred.to_numpy().ravel() if kind == "uni" else y_pred.to_numpy()
-    np.testing.assert_allclose(
-        actual,
-        np.asarray(expected, dtype=np.float32),
-        rtol=1e-5,
-        atol=1e-4,
-    )
+        forecaster = KumoForecaster(
+            model_path="nvidia/Kumo-Forecast",
+            ckpt="run8_best_model_cr.pt",
+            device="cpu",
+            revision=HF_REVISION,
+        )
+        y_pred = forecaster.fit(y).predict(fh=fh)
+
+        actual = y_pred.to_numpy().ravel() if kind == "uni" else y_pred.to_numpy()
+        np.testing.assert_allclose(
+            actual,
+            np.asarray(expected, dtype=np.float32),
+            rtol=1e-5,
+            atol=1e-4,
+            err_msg=f"Mismatch in case {case_id!r}",
+        )
 
 
 def _tiny_config(use_cross_channel: bool = True) -> dict:
