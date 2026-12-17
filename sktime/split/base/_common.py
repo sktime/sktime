@@ -136,15 +136,25 @@ def _get_train_window_via_endpoint(y, train_endpoint, window_length):
         # adjust start point to account for negative time point
         train_start = 0 if train_start < 0 else train_start
         train_window = y_train.iloc[train_start : train_endpoint + 1].index
+    elif not is_int(train_endpoint):
+        train_end = train_endpoint
+        if window_length is None:
+            train_window = y[y <= train_end]
+        elif not is_int(window_length):
+            train_window = y[(y <= train_end) & (y > train_end - window_length)]
+        else:
+            train_window = get_window(
+                pd.Series(index=y[y <= train_end], dtype=y.dtype),
+                window_length=window_length,
+            ).index
     else:
-        train_end = y[train_endpoint] if is_int(train_endpoint) else train_endpoint
+        train_end = y[train_endpoint]
         train_window = get_window(
             pd.Series(index=y[y <= train_end], dtype=y.dtype),
             window_length=window_length,
         ).index
-    # when given train end point is negative no training window is provided
-    null = 0 if is_int(train_endpoint) else pd.Timestamp(0)
-    if train_endpoint < null:
+    # A negative positional endpoint indicates an empty training window.
+    if is_int(train_endpoint) and train_endpoint < 0:
         train_window = []
     training_window = y.get_indexer(train_window)
     return training_window
