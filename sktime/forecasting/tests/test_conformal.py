@@ -126,10 +126,14 @@ def test_conformal_threshold_is_finite_sample_order_statistic():
     out = f._conformal_threshold(abs_resids, [0.9, 0.5, 0.7])
     np.testing.assert_array_equal(out, [9.0, 5.0, 7.0])
 
-    # (9 + 1) * 0.95 = 9.5 -> rank 10 > m, so no finite threshold is valid
+    # a level just above 0.7 is a genuine rank increment, so rank 8, not 7
+    out = f._conformal_threshold(abs_resids, [0.700000000001])
+    np.testing.assert_array_equal(out, [8.0])
+
+    # (9 + 1) * 0.95 = 9.5 and (9 + 1) * 0.900000000001 > 9 -> rank 10 > m
     with pytest.warns(UserWarning, match="too few"):
-        out = f._conformal_threshold(abs_resids, [0.95])
-    assert np.isinf(out[0])
+        out = f._conformal_threshold(abs_resids, [0.95, 0.900000000001])
+    assert np.isinf(out).all()
 
 
 @pytest.mark.skipif(

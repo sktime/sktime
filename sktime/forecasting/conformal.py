@@ -358,8 +358,11 @@ class ConformalIntervals(BaseForecaster):
         """
         sorted_resids = np.sort(abs_resids)
         m = len(sorted_resids)
-        # round before ceil, so float error in (m + 1) * level cannot add a rank
-        ranks = np.ceil(np.round((m + 1) * np.asarray(levels), 10)).astype(int)
+        # subtract a few ulps before ceil, so float error in (m + 1) * level
+        # (e.g. 10 * 0.7 = 7.000000000000001) cannot add a rank, while any
+        # genuine excess above an integer (e.g. level 0.700000000001) still does
+        scaled = (m + 1) * np.asarray(levels, dtype=float)
+        ranks = np.ceil(scaled - 4 * np.spacing(scaled)).astype(int)
         ranks = np.maximum(ranks, 1)
         too_few = ranks > m
         if too_few.any():
