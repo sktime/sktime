@@ -91,6 +91,12 @@ class TSB(BaseForecaster):
         alpha = self.alpha
         beta = self.beta
 
+        if not 0 <= alpha <= 1:
+            raise ValueError("alpha must be between 0 and 1.")
+
+        if not 0 <= beta <= 1:
+            raise ValueError("beta must be between 0 and 1.")
+
         y = y.to_numpy()  # Transform the input into a numpy array
         # Fit the parameters:
         # demand size prediction (d), probability of demand occurrence (p),
