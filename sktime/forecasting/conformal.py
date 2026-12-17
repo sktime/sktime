@@ -363,8 +363,8 @@ class ConformalIntervals(BaseForecaster):
         Per [1]_, Section 3.2 and Algorithm 1, the threshold at level ``1 - alpha``
         is the ``ceil((m + 1) * (1 - alpha))``-th smallest of the ``m`` absolute
         residuals. If that rank exceeds ``m``, no finite threshold is valid and the
-        threshold is ``np.inf``. Entries where ``skip`` is True are set to 0
-        without computing a rank or warning, e.g., coverage 0 (the median).
+        threshold is ``np.inf``. Entries where ``skip`` is True are set to 0,
+        ignoring their rank and never warning, e.g., coverage 0 (the median).
         """
         sorted_resids = np.sort(abs_resids)
         m = len(sorted_resids)
