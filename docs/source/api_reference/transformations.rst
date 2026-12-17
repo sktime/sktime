@@ -500,6 +500,14 @@ Filtering and denoising
 
     CFFilter
 
+.. currentmodule:: sktime.transformations.convolution_filter
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ConvolutionFilter
+
 .. currentmodule:: sktime.transformations.hpfilter
 
 .. autosummary::
