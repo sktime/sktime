@@ -16,7 +16,6 @@ from skbase.utils.dependencies import _safe_import
 from sktime.libs.kumo_forecast.backbone import BackboneModel
 
 torch = _safe_import("torch")
-hf_hub_download = _safe_import("huggingface_hub.hf_hub_download")
 
 __all__ = [
     "CHECKPOINT_BASE",
@@ -133,6 +132,8 @@ def resolve_checkpoint_path(
                 f"Checkpoint {ckpt!r} not found inside local directory {str(path)!r}."
             )
         return ckpt_path
+
+    from huggingface_hub import hf_hub_download
 
     downloaded = hf_hub_download(
         repo_id=str(model_path),
