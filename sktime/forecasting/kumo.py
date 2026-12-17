@@ -246,9 +246,15 @@ class KumoForecaster(BaseForecaster):
         """
         from sktime.datatypes import update_data
 
+        expected_cols = self._cur_y.columns
+        if set(y.columns) != set(expected_cols):
+            raise ValueError(
+                "Columns of `y` in `update` must match fit-time columns "
+                f"{list(expected_cols)}, got {list(y.columns)}."
+            )
         # Preserve fit-time column order across pandas versions where
         # update_data/combine_first sorts columns lexicographically.
-        self._cur_y = update_data(self._cur_y, y).reindex(columns=self._get_varnames())
+        self._cur_y = update_data(self._cur_y, y).reindex(columns=expected_cols)
         return self
 
     def _predict(self, fh, X=None):
@@ -286,7 +292,7 @@ class KumoForecaster(BaseForecaster):
         pred_df = pd.DataFrame(
             preds[step_indices],
             index=fh.to_absolute_index(self.cutoff),
-            columns=self._get_varnames(),
+            columns=self._cur_y.columns,
         )
         pred_df.index.names = self._y_index_names
         return pred_df

@@ -247,23 +247,26 @@ def test_kumo_update_reuses_weights_and_preserves_column_order():
         config=_tiny_config(use_cross_channel=True),
     )
     direct.fit(y_full)
-    direct._model = model_before
+    assert direct._model is model_before
     y_direct = direct.predict(fh=[1, 2])
     pd.testing.assert_frame_equal(y_pred, y_direct)
 
-    # Updating with reversed column order must not swap column values.
+    # Updating with reversed column order must preserve fit-time column order
+    # and values.
     forecaster_rev = KumoForecaster(
         model_path=None,
         device="cpu",
         config=_tiny_config(use_cross_channel=True),
     )
     forecaster_rev.fit(y_train)
-    forecaster_rev._model = model_before
+    assert forecaster_rev._model is model_before
     forecaster_rev.update(y_new[["a_col", "z_col"]])
     y_pred_rev = forecaster_rev.predict(fh=[1, 2])
-    pd.testing.assert_frame_equal(
-        y_pred_rev[["z_col", "a_col"]], y_direct, rtol=1e-5, atol=1e-5
-    )
+    pd.testing.assert_frame_equal(y_pred_rev, y_direct)
+
+    # Updating with mismatched column names must raise rather than inject NaNs.
+    with pytest.raises(ValueError, match="fit-time columns"):
+        forecaster_rev.update(y_new.rename(columns={"a_col": "wrong_col"}))
 
 
 def test_kumo_non_contiguous_fh_and_index_names():
