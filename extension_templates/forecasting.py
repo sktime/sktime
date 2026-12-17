@@ -472,8 +472,9 @@ class MyForecaster(BaseForecaster):
         be overwritten by subclasses to implement more efficient updating algorithms
         when available.
         """
-        self.update(y, X, update_params=update_params)
-        return self.predict(fh, X)
+        # Inputs are validated and the cutoff and history are already updated.
+        self._update(y=y, X=X, update_params=update_params)
+        return self._predict(fh=fh, X=X)
         # implement here
         # IMPORTANT: avoid side effects to y, X, fh
 
