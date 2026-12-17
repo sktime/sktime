@@ -192,8 +192,6 @@ class TimesFMForecaster(BaseForecaster):
             "jaxlib>=0.4.26",
             "huggingface-hub[cli]>=0.23.0",
             "scikit-learn>=1.2.2",
-            "typer>=0.12.3",
-            "wandb>=0.17.5",
         ],
         "env_marker": "sys_platform=='linux'",
         # estimator type
@@ -282,8 +280,6 @@ class TimesFMForecaster(BaseForecaster):
                     python_version=">=3.11,<3.12",
                 )
             elif self.use_source_package:
-                # todo 1.4.0: Regularly check whether the timesfm version bound can be
-                # updated; if changed, also update the docstring.
                 self.set_tags(python_dependencies=["timesfm[pax]>=1.2.1,<2.0.0"])
         else:
             # Ignore dependencies, leave the dependency set empty
