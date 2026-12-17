@@ -96,6 +96,25 @@ def test_distance_features_interleaved_instances(hierarchical):
     not run_test_for_class(DistanceFeatures),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_distance_features_missing_instance_label():
+    """Test that a missing instance label keeps its first-appearance position."""
+    index = pd.MultiIndex.from_arrays(
+        [["b", "b", np.nan, np.nan, "a", "a"], [0, 1, 0, 1, 0, 1]],
+        names=["h0", "time"],
+    )
+    X = pd.DataFrame({"c0": [0.0, 0.0, 3.0, 4.0, 6.0, 8.0]}, index=index)
+
+    Xt = DistanceFeatures().fit_transform(X)
+
+    # instances b, NaN, a are [0, 0], [3, 4], [6, 8]
+    expected = [[0.0, 5.0, 10.0], [5.0, 0.0, 5.0], [10.0, 5.0, 0.0]]
+    np.testing.assert_allclose(Xt.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DistanceFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_distance_features_flatten_hierarchy():
     """Test that flatten_hierarchy flattens index and columns of the return."""
     X = _make_hierarchical(

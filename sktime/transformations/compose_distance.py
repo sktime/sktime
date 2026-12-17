@@ -146,7 +146,7 @@ class DistanceFeatures(BaseTransformer):
             in order of first appearance, since the distance reads each instance
             as a contiguous block of rows.
             """
-            inst_codes = x.index.droplevel(-1).factorize()[0]
+            inst_codes = x.index.droplevel(-1).factorize(use_na_sentinel=False)[0]
             order = np.argsort(inst_codes, kind="stable")
             x = x.iloc[order]
             inst_codes = inst_codes[order]
