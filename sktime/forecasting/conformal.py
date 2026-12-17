@@ -334,6 +334,11 @@ class ConformalIntervals(BaseForecaster):
                 quantiles = coverage2
                 pred_int_row = self._conformal_threshold(abs_resids, quantiles)
 
+            # coverage 0 is the median request of the predict_quantiles fallback;
+            # a symmetric interval y_pred +/- eps has zero width there
+            if self.method in ABS_RESIDUAL_BASED:
+                pred_int_row = np.where(coverage2 == 0, 0.0, pred_int_row)
+
             pred_int.loc[fh_ind] = pred_int_row
 
         y_pred = convert(y_pred, from_type=self._y_mtype_last_seen, to_type="pd.Series")

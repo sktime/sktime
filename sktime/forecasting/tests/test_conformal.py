@@ -161,3 +161,26 @@ def test_conformal_halfwidth_is_a_calibration_residual(method):
         upper = pred_int.iloc[i].xs("upper", level=-1).iloc[0]
         halfwidth = upper - y_pred.iloc[i]
         assert np.isclose(abs_resids, halfwidth).any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ConformalIntervals),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "method", ["conformal", "conformal_bonferroni", "empirical_residual"]
+)
+def test_abs_residual_median_is_point_prediction(method):
+    """Median of a symmetric abs-residual interval is the point prediction."""
+    import numpy as np
+    import pandas as pd
+
+    # one calibration residual at horizon 3, where the Bonferroni level at
+    # coverage 0 has no finite conformal threshold
+    y = pd.Series([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    f = ConformalIntervals(
+        NaiveForecaster(strategy="last"), method=method, initial_window=2
+    )
+    f.fit(y, fh=[1, 2, 3])
+    median = f.predict_quantiles(alpha=[0.5]).to_numpy(dtype=float).ravel()
+    np.testing.assert_allclose(median, f.predict().to_numpy(dtype=float))
