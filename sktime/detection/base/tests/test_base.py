@@ -67,3 +67,35 @@ def test_remember_data(remember_data):
 
         assert not hasattr(model, "_X")
         assert not hasattr(model, "_y")
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="module not changed",
+)
+@pytest.mark.parametrize("config", [None, True, False])
+def test_remember_data_default_warns_in_fit(config):
+    """Test the ``FutureWarning`` about the default of ``remember_data``.
+
+    It is raised in ``fit``, not when the detector is created, and only if
+    ``remember_data`` was not set via ``set_config``.
+    """
+    import warnings
+
+    from sktime.detection.dummy import DummyRegularAnomalies
+    from sktime.utils._testing.detection import make_detection_problem
+
+    X = make_detection_problem(n_timepoints=20, random_state=0).to_frame()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        model = DummyRegularAnomalies()
+
+    if config is None:
+        with pytest.warns(FutureWarning, match="remember_data"):
+            model.fit(X)
+    else:
+        model.set_config(remember_data=config)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            model.fit(X)

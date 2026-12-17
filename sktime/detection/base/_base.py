@@ -116,22 +116,6 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
 
         super().__init__()
 
-        # todo 1.4.0: change default of remember_data to False and remove this warning
-        if self.get_config()["remember_data"]:
-            warn(
-                "The default of config ``remember_data`` will change from ``True`` "
-                "to ``False`` in sktime 1.4.0. After 1.4.0, ``BaseDetector`` will "
-                "no longer store incremental data in ``_X`` and ``_y`` by default. "
-                "To silence this warning and adopt the new default early, set "
-                "``remember_data=False`` via ``set_config``. "
-                "For detectors that do not have update natively supported,"
-                " i.e., the capability:update tag is not True,"
-                " the default ``update`` will not refit. "
-                "To keep storing data and refitting on every update "
-                "after the default change, set ``remember_data=True`` explicitly.",
-                FutureWarning,
-            )
-
         # this block has a double purpose:
         # - emit a warning if dependencies are not met, but allow instantiation
         # - if dependencies are met, call __post_init__ used by inheriting classes
@@ -327,6 +311,24 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
 
         # if remember_data config is set, store _X and _y
         if self.get_config()["remember_data"]:
+            # todo 1.5.0: change default of remember_data to False and remove this
+            # warning. It is only raised if remember_data was not set via set_config.
+            if "remember_data" not in self._config_dynamic:
+                warn(
+                    "The default of config ``remember_data`` will change from "
+                    "``True`` to ``False`` in sktime 1.5.0. After 1.5.0, "
+                    "``BaseDetector`` will no longer store incremental data in "
+                    "``_X`` and ``_y`` by default. "
+                    "To silence this warning and adopt the new default early, set "
+                    "``remember_data=False`` via ``set_config``. "
+                    "For detectors that do not have update natively supported,"
+                    " i.e., the capability:update tag is not True,"
+                    " the default ``update`` will not refit. "
+                    "To keep storing data and refitting on every update "
+                    "after the default change, set ``remember_data=True`` "
+                    "explicitly via ``set_config``.",
+                    FutureWarning,
+                )
             self._X = X
             self._y = y
         else:
