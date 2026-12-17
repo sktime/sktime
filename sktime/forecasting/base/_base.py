@@ -82,6 +82,50 @@ def _coerce_to_list(obj):
         return obj
 
 
+def _preserve_update_freq(y, cutoff):
+    """Keep the fitted calendar only when the explicit dates continue it."""
+    if (
+        isinstance(cutoff, pd.DatetimeIndex)
+        and cutoff.freq is not None
+        and isinstance(y, (pd.Series, pd.DataFrame))
+        and isinstance(y.index, pd.DatetimeIndex)
+        and y.index.freq is None
+        and y.index.tz == cutoff.tz
+    ):
+        # A short batch alone has too few dates for pandas to infer a frequency.
+        try:
+            dates = pd.DatetimeIndex(cutoff.append(y.index), freq=cutoff.freq)
+        except ValueError:
+            return y
+        return y.set_axis(dates[1:].rename(y.index.name))
+    return y
+
+
+def _index_update_array(values, cutoff, columns, ndim=2):
+    """Label indexless Series rows as the next observations after cutoff."""
+    if isinstance(cutoff, (pd.DatetimeIndex, pd.PeriodIndex)):
+        if cutoff.freq is None:
+            raise ValueError(
+                "Updating with a NumPy array requires a known time frequency. "
+                "Pass the update with an explicit pandas index."
+            )
+        make_index = (
+            pd.date_range if isinstance(cutoff, pd.DatetimeIndex) else pd.period_range
+        )
+        index = make_index(
+            start=cutoff[0], periods=len(values) + 1, freq=cutoff.freq, name=cutoff.name
+        )[1:]
+    else:
+        start = cutoff[0] + 1
+        index = pd.RangeIndex(start, start + len(values), name=cutoff.name)
+    frame = pd.DataFrame(values, index=index, columns=columns)
+    # Wrappers accepting both pandas containers may pool these rows with
+    # the original one- or two-dimensional input before refitting.
+    if ndim == 1:
+        return frame.iloc[:, 0]
+    return frame
+
+
 class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
     """Base forecaster template class.
 
@@ -1134,6 +1178,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
     def update(self, y, X=None, update_params=True):
         """Update cutoff value and, optionally, fitted parameters.
 
+        When converting one- or two-dimensional NumPy inputs to pandas,
+        rows continue the fitted time index one step after the current cutoff.
+        Use pandas inputs to specify dates explicitly.
+
         If no estimator-specific update method has been implemented,
         default fall-back is as follows:
 
@@ -1202,7 +1250,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             return self
 
         # input checks and minor coercions on X, y
-        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y)
+        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y, is_update=True)
 
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
@@ -1362,6 +1410,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         This method is useful for updating and making forecasts in a single step.
 
+        As in ``update``, NumPy Series inputs converted to pandas continue
+        the fitted time index one step after the current cutoff.
+
         If no estimator-specific update method has been implemented,
         default fall-back is first update, then predict.
 
@@ -1436,7 +1487,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         self.check_is_fitted()
 
         # input checks and minor coercions on X, y
-        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y)
+        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y, is_update=True)
 
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
@@ -1667,7 +1718,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         return fitted_params
 
-    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
+    def _check_X_y(
+        self, X=None, y=None, y_inner_mtype=None, multivariate=None, is_update=False
+    ):
         """Check and coerce X/y for fit/predict/update functions.
 
         Parameters
@@ -1681,6 +1734,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         multivariate : None, True or False, optional (default=None)
             if not-None, overrides the capability tag ``capability:multivariate``
             in internal behaviour. Overridden currently from: the ``pretrain`` method.
+        is_update : bool, default=False
+            Whether indexless Series inputs follow the current cutoff.
 
         Returns
         -------
@@ -1813,9 +1868,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 )
 
             y_scitype = y_metadata["scitype"]
-            self._y_metadata = y_metadata
-            self._y_mtype_last_seen = y_metadata["mtype"]
-
             req_vec_because_rows = y_scitype not in y_inner_scitype
             req_vec_because_cols = not multivariate and not y_metadata["is_univariate"]
             requires_vectorization = req_vec_because_rows or req_vec_because_cols
@@ -1832,6 +1884,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         if X is not None:
             # request only required metadata from checks
             X_metadata_required = ["feature_kind"]
+            if y is not None and not self.is_fitted:
+                X_metadata_required += ["feature_names"]
             if not self.get_tag("capability:missing_values"):
                 X_metadata_required += ["has_nans"]
 
@@ -1888,6 +1942,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             X_scitype = None
         # end checking X
 
+        if is_update:
+            # Align before checking mixed pandas/NumPy inputs and before
+            # vectorization, which would otherwise start each batch at zero.
+            y_raw, X_raw = y, X
+            if y_scitype == "Series" and isinstance(y, np.ndarray):
+                y = _index_update_array(y, self.cutoff, *self._y_fit_schema)
+                y_metadata["feature_names"] = self._y_fit_schema[0]
+            else:
+                y = _preserve_update_freq(y, self.cutoff)
+            if X_scitype == "Series" and isinstance(X, np.ndarray):
+                X = _index_update_array(X, self.cutoff, *self._X_fit_schema)
+
         # compatibility checks between X and y
         if X is not None and y is not None:
             if self.get_tag("X-y-must-have-same-index"):
@@ -1899,6 +1965,22 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             if y_scitype != X_scitype:
                 raise TypeError("X and y must have the same scitype")
         # end compatibility checking X and y
+
+        if y is not None:
+            self._y_metadata = y_metadata
+            self._y_mtype_last_seen = y_metadata["mtype"]
+            if not self.is_fitted:
+                # Array updates follow the fitted order even when the most
+                # recent labelled batch used a different column order.
+                self._y_fit_schema = (
+                    y_metadata["feature_names"],
+                    getattr(y, "ndim", 2),
+                )
+                self._X_fit_schema = (
+                    (X_metadata["feature_names"], getattr(X, "ndim", 2))
+                    if X_scitype == "Series"
+                    else (None, 2)
+                )
 
         # TODO: add tests that :
         #   y_inner_scitype are same as X_inner_scitype
@@ -1913,6 +1995,21 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         #  if vectorization is required, we wrap in Vect
 
         if not requires_vectorization:
+            # Keep the aligned index for wrappers that can accept pandas.
+            # Array-only hooks still receive the original shape and dtype.
+            if (
+                is_update
+                and "np.ndarray" in y_inner_mtype
+                and "pd.DataFrame" not in y_inner_mtype
+            ):
+                y = y_raw
+            if (
+                is_update
+                and "np.ndarray" in X_inner_mtype
+                and "pd.DataFrame" not in X_inner_mtype
+            ):
+                X = X_raw
+
             # converts y, skips conversion if already of right type
             y_inner = convert_to(
                 y,
@@ -2428,6 +2525,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # since the _y may have been converted
             mtype_last_seen = self._y_mtype_last_seen
             y_metadata = self._y_metadata
+            fit_schemas = self._y_fit_schema, self._X_fit_schema
             _converter_store_y = self._converter_store_y
             # refit with updated data, not only passed data
             self.fit(y=self._y, X=self._X, fh=self._fh)
@@ -2435,6 +2533,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # but looping to self.fit for now to avoid interface break
             self._y_mtype_last_seen = mtype_last_seen
             self._y_metadata = y_metadata
+            self._y_fit_schema, self._X_fit_schema = fit_schemas
             self._converter_store_y = _converter_store_y
         elif not self.get_config()["remember_data"]:
             # cutoff was already advanced by public ``update``; parameters
