@@ -3,6 +3,7 @@
 __author__ = ["fkiraly"]
 __all__ = ["DistanceFeatures"]
 
+import numpy as np
 import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
@@ -141,12 +142,14 @@ class DistanceFeatures(BaseTransformer):
 
             Hierarchy levels are replaced by a single integer instance level.
             Dropping them instead would collapse distinct series that share the
-            same lower level index, see bug #8077.
+            same lower level index, see bug #8077. Rows are grouped by instance,
+            in order of first appearance, since the distance reads each instance
+            as a contiguous block of rows.
             """
-            if x.index.nlevels <= 2:
-                return x
             inst_codes = x.index.droplevel(-1).factorize()[0]
-            x = x.copy()
+            order = np.argsort(inst_codes, kind="stable")
+            x = x.iloc[order]
+            inst_codes = inst_codes[order]
             x.index = pd.MultiIndex.from_arrays(
                 [inst_codes, x.index.get_level_values(-1)],
                 names=["instances", x.index.names[-1]],

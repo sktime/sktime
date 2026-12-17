@@ -73,6 +73,29 @@ def test_distance_features_hierarchical_repeated_instance_labels():
     not run_test_for_class(DistanceFeatures),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("hierarchical", [True, False])
+def test_distance_features_interleaved_instances(hierarchical):
+    """Test that rows of different instances interleaved in time are not mixed."""
+    if hierarchical:
+        tuples = [("a", "s0", 0), ("b", "s0", 0), ("a", "s0", 1), ("b", "s0", 1)]
+        names = ["h0", "h1", "time"]
+    else:
+        tuples = [("a", 0), ("b", 0), ("a", 1), ("b", 1)]
+        names = ["h0", "time"]
+    index = pd.MultiIndex.from_tuples(tuples, names=names)
+    X = pd.DataFrame({"c0": [0.0, 3.0, 0.0, 4.0]}, index=index)
+
+    Xt = DistanceFeatures().fit_transform(X)
+
+    # instance a is [0, 0], instance b is [3, 4]
+    np.testing.assert_allclose(Xt.to_numpy(), [[0.0, 5.0], [5.0, 0.0]])
+    assert list(Xt.index) == list(X.index.droplevel(-1).unique())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DistanceFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_distance_features_flatten_hierarchy():
     """Test that flatten_hierarchy flattens index and columns of the return."""
     X = _make_hierarchical(
