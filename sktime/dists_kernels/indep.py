@@ -179,6 +179,10 @@ class IndepDist(BasePairwiseTransformerPanel):
         """
         dist = self.dist
         aggfun = self._aggfun
+        # df-list instances may expose different variable sets; align to the union
+        X = _align_variables(X, X2)
+        if X2 is not None:
+            X2 = _align_variables(X2, X)
         X_cols = _variable_names(X)
 
         mats = []

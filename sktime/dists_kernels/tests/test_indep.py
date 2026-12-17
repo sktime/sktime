@@ -107,3 +107,13 @@ def test_indep_mixed_input_representations():
     ref = dist.transform(X_mi, X_mi)
     np.testing.assert_allclose(dist.transform(X_np, X_mi), ref)
     np.testing.assert_allclose(dist.transform(X_mi, X_np), ref)
+
+
+def test_indep_df_list_different_variable_sets():
+    """df-list instances may use different variable names."""
+    from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
+
+    X = [pd.DataFrame({"a": [1.0, 2.0]}), pd.DataFrame({"b": [3.0, 4.0]})]
+    mat = IndepDist(ConstantPwTrafoPanel(constant=1.0)).fit(X).transform(X)
+    assert mat.shape == (2, 2)
+
