@@ -115,6 +115,37 @@ def test_distance_features_missing_instance_label():
     not run_test_for_class(DistanceFeatures),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("hierarchical", [True, False])
+def test_distance_features_label_aware_distance(hierarchical):
+    """Test that a label-aware distance sees consistent labels in both operands."""
+
+    def label_dist(X, X2):
+        """Return 0 for equal instance labels, 1 otherwise."""
+        inst = X.index.droplevel(-1).unique()
+        inst2 = X2.index.droplevel(-1).unique()
+        return np.array([[float(i != j) for j in inst2] for i in inst])
+
+    def make_X(insts):
+        if hierarchical:
+            tuples = [(h, "s0", t) for h in insts for t in range(2)]
+            names = ["h0", "h1", "time"]
+        else:
+            tuples = [(h, t) for h in insts for t in range(2)]
+            names = ["h0", "time"]
+        index = pd.MultiIndex.from_tuples(tuples, names=names)
+        return pd.DataFrame({"c0": np.arange(len(index), dtype=float)}, index=index)
+
+    t = DistanceFeatures(distance=label_dist).fit(make_X(["A", "B"]))
+    Xt = t.transform(make_X(["B", "A"]))
+
+    # rows B, A against columns A, B
+    np.testing.assert_allclose(Xt.to_numpy(), [[1.0, 0.0], [0.0, 1.0]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DistanceFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_distance_features_flatten_hierarchy():
     """Test that flatten_hierarchy flattens index and columns of the return."""
     X = _make_hierarchical(

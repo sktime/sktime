@@ -140,18 +140,20 @@ class DistanceFeatures(BaseTransformer):
         def _coerce_to_panel(x):
             """Coerce hierarchical or panel x to panel.
 
-            Hierarchy levels are replaced by a single integer instance level.
-            Dropping them instead would collapse distinct series that share the
-            same lower level index, see bug #8077. Rows are grouped by instance,
-            in order of first appearance, since the distance reads each instance
+            Hierarchy levels are replaced by a single instance level whose labels
+            are the tuples of hierarchy labels. Dropping them instead would
+            collapse distinct series that share the same lower level index, see
+            bug #8077. Labels are kept, so label-aware distances still match
+            instances across both operands. Rows are grouped by instance, in
+            order of first appearance, since the distance reads each instance
             as a contiguous block of rows.
             """
             inst_codes = x.index.droplevel(-1).factorize(use_na_sentinel=False)[0]
-            order = np.argsort(inst_codes, kind="stable")
-            x = x.iloc[order]
-            inst_codes = inst_codes[order]
+            x = x.iloc[np.argsort(inst_codes, kind="stable")]
+            if x.index.nlevels <= 2:
+                return x
             x.index = pd.MultiIndex.from_arrays(
-                [inst_codes, x.index.get_level_values(-1)],
+                [x.index.droplevel(-1).to_flat_index(), x.index.get_level_values(-1)],
                 names=["instances", x.index.names[-1]],
             )
             return x
