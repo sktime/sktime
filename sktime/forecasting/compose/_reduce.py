@@ -56,6 +56,48 @@ def _concat_y_X(y, X):
     return z
 
 
+def _fh_in_time_points(fh_rel, y_index):
+    """Return relative forecasting horizons in time points, for use as lags.
+
+    A relative horizon ``h`` on an integer index is the label ``cutoff + h``, while
+    ``Lag`` counts time points. On an integer index with step ``s``, e.g., 0, 2, 4,
+    ..., the horizon ``h`` is therefore ``h / s`` time points.
+
+    Parameters
+    ----------
+    fh_rel : relative ForecastingHorizon
+    y_index : pd.Index or pd.MultiIndex
+        index of the data seen in fit; for a MultiIndex, the last level is time
+
+    Returns
+    -------
+    list of int, horizons in time points
+
+    Raises
+    ------
+    ValueError if a horizon lies between two time points of the index
+    """
+    from sktime.transformations.lag import _integer_index_step
+
+    fh_list = list(fh_rel)
+    time_index = y_index
+    if isinstance(time_index, pd.MultiIndex):
+        time_index = pd.Index(np.unique(time_index.get_level_values(-1)))
+    if not pd.api.types.is_integer_dtype(time_index):
+        return fh_list
+    step = _integer_index_step(time_index)
+    if step == 1:
+        return fh_list
+    off_grid = [int(h) for h in fh_list if h % step != 0]
+    if off_grid:
+        raise ValueError(
+            f"The forecasting horizon {off_grid} lies between time points of the "
+            f"integer index of y, which has a step of {step}. Use horizons that "
+            f"are multiples of {step}."
+        )
+    return [h // step for h in fh_list]
+
+
 def _check_fh(fh):
     """Check fh prior to sliding-window transform."""
     assert fh.is_relative
@@ -2240,7 +2282,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         # lagger_y_to_y_ will lag y to obtain the sklearn y
         fh_rel = fh.to_relative(self.cutoff)
-        y_lags = list(fh_rel)
+        y_lags = _fh_in_time_points(fh_rel, y.index)
         y_lags = [-x for x in y_lags]
         lagger_y_to_y = Lag(lags=y_lags, index_out="original", keep_column_names=True)
         self.lagger_y_to_y_ = lagger_y_to_y
@@ -2317,8 +2359,8 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         # lagger_y_to_y_ will lag y to obtain the sklearn y
         fh_rel = fh.to_relative(self.cutoff)
-        y_lags = list(fh_rel)
-        y_lags = [-x for x in y_lags]
+        fh_points = _fh_in_time_points(fh_rel, y.index)
+        y_lags = [-x for x in fh_points]
 
         # lagging behaviour is per fh, so w initialize dicts
         # copied to self.lagger_y_to_X/y_, by reference
@@ -2362,7 +2404,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
             if windows_identical:
                 # determine offset for uniform window length
                 # convert to abs values to account for in-sample prediction
-                offset = np.abs(fh_rel.to_numpy()).max() - abs(lag)
+                offset = np.abs(fh_points).max() - abs(lag)
                 yt = yt[offset:]
                 Xtt = Xtt[offset:]
 
@@ -2400,7 +2442,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         fh_rel = fh.to_relative(self.cutoff)
         fh_abs = fh.to_absolute(self.cutoff)
-        y_lags = list(fh_rel)
+        y_lags = _fh_in_time_points(fh_rel, self._cur_y.index)
         y_abs = list(fh_abs)
 
         y_pred_list = []
@@ -2768,7 +2810,8 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         lagger_y_to_X = self.lagger_y_to_X_
 
         fh_rel = fh.to_relative(self.cutoff)
-        y_lags = list(fh_rel)
+        # in time points, one recursion step per time point
+        y_lags = _fh_in_time_points(fh_rel, self._cur_y.index)
 
         # for all positive fh
         y_lags_no_gaps = range(1, y_lags[-1] + 1)
