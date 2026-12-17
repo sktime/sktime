@@ -39,7 +39,7 @@ class PlateauFinder(BaseTransformer):
         "scitype:transform-output": "Series",
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
-        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
+        "X_inner_mtype": ["pd-multiindex", "nested_univ"],  # keep nested so empty series stay empty (#10716)
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
         "capability:unequal_length": True,
         # CI and test tags
@@ -82,15 +82,20 @@ class PlateauFinder(BaseTransformer):
 
         # find plateaus (segments of the same value)
         # keep input dtype (avoid float casting that collapses large int64 values)
-        # group by object labels so pandas 1.5.3 keeps missing categorical instances
-        # unused categorical levels are absent from the object keys
-        # record group key so results stay paired with labels (ordered categoricals)
-        instance_keys = np.asarray(
-            list(X.index.get_level_values(0)), dtype=object
-        )
-        for inst, series in X[column_name].groupby(
-            instance_keys, sort=False, dropna=False
-        ):
+        # nested input stays nested so empty series are not turned into a NaN row
+        if not isinstance(X.index, pd.MultiIndex):
+            grouped = (
+                (inst, X.loc[inst, column_name]) for inst in X.index
+            )
+        else:
+            # object keys keep tuple labels one-dimensional and missing
+            # categorical labels present; unused categories are omitted
+            instance_keys = X.index.get_level_values(0).to_numpy(dtype=object)
+            grouped = X[column_name].groupby(
+                instance_keys, sort=False, dropna=False
+            )
+
+        for inst, series in grouped:
             x = np.asarray(series)
 
             # find indices of transition
