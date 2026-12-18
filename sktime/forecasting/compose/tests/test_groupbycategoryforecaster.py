@@ -179,6 +179,44 @@ def test_set_params_deep_parameters():
     assert list(forecaster.forecasters) == [2]
 
 
+@pytest.mark.parametrize(
+    "category", ["forecasters", "transformer", "fallback_forecaster"]
+)
+def test_category_named_like_constructor_parameter(category):
+    """A category named like a constructor parameter does not shadow it."""
+    category_forecaster = NaiveForecaster(strategy="mean")
+    forecaster = GroupbyCategoryForecaster(
+        forecasters={category: category_forecaster, "other": NaiveForecaster()}
+    )
+    params = forecaster.get_params()
+
+    # the constructor parameters keep their own values in get_params
+    assert params["forecasters"] is forecaster.forecasters
+    assert params["transformer"] is forecaster.transformer
+    assert params["fallback_forecaster"] is forecaster.fallback_forecaster
+
+    # the category forecaster is exposed under a step name of its own
+    step_names = [
+        name
+        for name, value in params.items()
+        if isinstance(value, BaseForecaster) and value is category_forecaster
+    ]
+    assert len(step_names) == 1
+    step_name = step_names[0]
+    assert step_name != category
+    assert f"{step_name}__strategy" in params
+
+    # deep parameters of the category forecaster can be set via the step name
+    forecaster.set_params(**{f"{step_name}__strategy": "drift"})
+    assert forecaster.forecasters[category].strategy == "drift"
+
+    # the whole forecasters dict is replaced, not only the category forecaster
+    replacement = NaiveForecaster(strategy="last")
+    forecaster.set_params(forecasters={category: replacement})
+    assert list(forecaster.forecasters) == [category]
+    assert forecaster.forecasters[category] is replacement
+
+
 def test_get_fitted_params(timeseries, categories):
     """get_fitted_params returns str keys and only fitted category forecasters."""
     categorizer = _PredefinedCategory()(transform_output=categories)

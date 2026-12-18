@@ -21,6 +21,13 @@ class _CategoryForecasterSteps(_HeterogenousMetaEstimator):
     and set via ``<name>__<parameter>`` or ``forecasters__<name>__<parameter>``.
     When a step is replaced, its name is mapped back to the category.
 
+    The names of the constructor parameters, e.g., ``forecasters``, and the names of
+    the fixed components, ``transformer`` and ``fallback_forecaster``, are reserved.
+    A step name equal to a parameter name would shadow that parameter in
+    ``get_params``, and ``set_params`` would replace the single category forecaster
+    instead of the parameter, so such a category is disambiguated, e.g., a category
+    named ``"forecasters"`` is exposed as ``"forecasters_1"``.
+
     Names are assigned in a deterministic order, sorted by the string form of the
     category and then by its type name, so the name of a category does not depend
     on the insertion order of the ``forecasters`` dict. If two categories have the
@@ -39,6 +46,24 @@ class _CategoryForecasterSteps(_HeterogenousMetaEstimator):
     # fitted components are exposed via the steps_ property of the compositor
     _steps_fitted_attr = "steps_"
 
+    def _reserved_step_names(self):
+        """Return the names a category step name must not take.
+
+        These are the names of the fixed components of the compositors and the names
+        of their constructor parameters, e.g., ``forecasters``. A step name equal to
+        a constructor parameter name would shadow the parameter in ``get_params``,
+        and ``set_params`` would replace the single category forecaster instead of
+        the parameter.
+
+        Returns
+        -------
+        reserved : set of str
+            names that a category step name must not take
+        """
+        reserved = set(_RESERVED_STEP_NAMES)
+        reserved.update(self.get_param_names())
+        return reserved
+
     def _step_name(self, category, taken):
         """Return a unique str step name for a category, avoiding taken names.
 
@@ -56,10 +81,11 @@ class _CategoryForecasterSteps(_HeterogenousMetaEstimator):
         """
         # "__" is the nesting separator in parameter names, so it cannot be used
         name = str(category).replace("__", "_")
-        if name in taken or name in _RESERVED_STEP_NAMES:
+        reserved = self._reserved_step_names()
+        if name in taken or name in reserved:
             base = name
             counter = 1
-            while name in taken or name in _RESERVED_STEP_NAMES:
+            while name in taken or name in reserved:
                 name = f"{base}_{counter}"
                 counter += 1
         return name
