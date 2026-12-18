@@ -3,6 +3,7 @@
 
 __author__ = ["fkiraly"]
 
+import numpy as np
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps
 
@@ -73,3 +74,29 @@ def test_stationarity_arch_pvalue_fitted(estimator):
     sty_est.fit(X)
     pvalue = sty_est.get_fitted_params()["pvalue"]
     assert 0 <= pvalue <= 1
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(StationarityVarianceRatio, severity="none"),
+    reason="skip test if required soft dependencies not available",
+)
+def test_stationarity_variance_ratio_direction():
+    """Test StationarityVarianceRatio on series with known stationarity.
+
+    The null of the variance ratio test is a random walk. White noise rejects it
+    with a variance ratio below one, a random walk typically does not reject it,
+    and a unit root series with positively autocorrelated increments rejects it
+    with a variance ratio above one.
+    """
+    rng = np.random.default_rng(0)
+    noise = rng.standard_normal(500)
+    momentum = np.zeros(500)
+    for t in range(1, 500):
+        momentum[t] = 0.5 * momentum[t - 1] + noise[t]
+
+    def _stationary(y):
+        return StationarityVarianceRatio().fit(y).stationary_
+
+    assert _stationary(noise)
+    assert not _stationary(np.cumsum(noise))
+    assert not _stationary(np.cumsum(momentum))
