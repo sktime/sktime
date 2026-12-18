@@ -53,11 +53,9 @@ class ExpandingGreedySplitter(BaseSplitter):
 
     >>> ts = np.arange(10)
     >>> splitter = ExpandingGreedySplitter(test_size=3, folds=2)
-    >>> list(splitter.split(ts))  # doctest: +SKIP
-    [
-        (array([0, 1, 2, 3]), array([4, 5, 6])),
-        (array([0, 1, 2, 3, 4, 5, 6]), array([7, 8, 9]))
-    ]
+    >>> list(splitter.split(ts))  # doctest: +NORMALIZE_WHITESPACE
+    [(array([0, 1, 2, 3]), array([4, 5, 6])),
+     (array([0, 1, 2, 3, 4, 5, 6]), array([7, 8, 9]))]
     """
 
     _tags = {"split_hierarchical": True}
