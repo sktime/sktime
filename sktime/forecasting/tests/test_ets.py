@@ -127,3 +127,42 @@ def test_autoets_predict_interval_multiplicative():
     b = f.predict_interval(fh=[1, 2, 3], coverage=0.9)
 
     pd.testing.assert_frame_equal(a, b)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoETS),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("params", [{"auto": True}, {"error": "mul"}])
+def test_autoets_predict_quantiles_non_consecutive_fh(params):
+    """Test predict_quantiles with an fh that does not start at 1, see #8134.
+
+    Simulated intervals (e.g., multiplicative error, chosen by auto=True on
+    airline) failed with a ValueError if fh did not start at 1.
+    """
+    f = AutoETS(n_jobs=1, random_state=42, **params)
+    f.fit(y)
+
+    full = f.predict_quantiles(fh=[1, 2, 3, 4, 5], alpha=[0.1, 0.9])
+    part = f.predict_quantiles(fh=[2, 5], alpha=[0.1, 0.9])
+
+    pd.testing.assert_frame_equal(part, full.iloc[[1, 4]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoETS),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("params", [{}, {"error": "mul"}])
+def test_autoets_predict_quantiles_timedelta_fh(params):
+    """Test predict_quantiles with an fh of durations, on daily data."""
+    y_daily = pd.Series(
+        y.to_numpy()[:60], index=pd.date_range("2020-01-01", periods=60, freq="D")
+    )
+    f = AutoETS(n_jobs=1, random_state=42, **params)
+    f.fit(y_daily)
+
+    full = f.predict_quantiles(fh=[1, 2, 3, 4, 5], alpha=[0.1, 0.9])
+    part = f.predict_quantiles(fh=pd.to_timedelta([2, 5], unit="D"), alpha=[0.1, 0.9])
+
+    pd.testing.assert_frame_equal(part, full.iloc[[1, 4]])
