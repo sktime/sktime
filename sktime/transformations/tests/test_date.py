@@ -423,3 +423,18 @@ def test_fit_transform_no_warnings():
         warnings.simplefilter("always")
         transformer.fit_transform(y)
         assert len(w) == 0
+
+
+@pytest.mark.parametrize("tz", [None, "America/New_York", "Asia/Tokyo"])
+def test_day_of_quarter_with_timezone(tz):
+    """Quarter days count local calendar dates and retain the original index."""
+    index = pd.DatetimeIndex(
+        ["2024-01-01 00:30", "2024-03-11 00:30", "2024-04-01 00:30"], tz=tz
+    )
+    X = pd.DataFrame({"y": [0, 1, 2]}, index=index)
+    transformer = DateTimeFeatures(manual_selection=["day_of_quarter"])
+    expected = pd.Series([1, 71, 1], index=index, name="day_of_quarter")
+
+    pd.testing.assert_series_equal(
+        transformer.fit_transform(X)["day_of_quarter"], expected
+    )

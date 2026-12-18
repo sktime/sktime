@@ -390,10 +390,9 @@ def _calendar_dummies(x, funcs):
             + (3 * quarter - 2).map(int).map(str)
             + "-01"
         )
-        values = (
-            (x["date_sequence"] - quarter_start) / pd.to_timedelta("1D") + 1
-        ).astype(int)
-        cd = values
+        # Count local calendar days, independent of daylight-saving changes.
+        local_dates = date_sequence.tz_localize(None).dt.normalize()
+        cd = (local_dates - quarter_start).dt.days + 1
     elif funcs == "hour_of_week":
         cd = date_sequence.day_of_week * 24 + date_sequence.hour
     elif funcs == "is_weekend":
