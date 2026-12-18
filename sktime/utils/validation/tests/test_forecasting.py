@@ -61,4 +61,4 @@ def test_evaluate_with_metric_class_name_string():
     )
 
     assert "test_MeanAbsoluteError" in results.columns
-    assert results["test_MeanAbsoluteError"].notna().all()
+    assert np.isfinite(results["test_MeanAbsoluteError"]).all()
