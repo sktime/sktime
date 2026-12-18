@@ -144,6 +144,10 @@ class Lag(BaseTransformer):
         "tests:core": True,  # should tests be triggered by framework changes?
     }
 
+    # on an integer index, a lag counts time points; _LabelLag sets this to True
+    # to move labels by the lag instead
+    _shift_by_label = False
+
     # todo: add any hyper-parameters and components to constructor
     def __init__(
         self,
@@ -253,6 +257,8 @@ class Lag(BaseTransformer):
                 step = _integer_index_step(X_orig_idx, default=None)
                 if step is None:
                     step = _integer_index_step(X.index)
+                if self._shift_by_label:
+                    step = 1
                 Xt = X.copy()
                 Xt.index = X.index + lag * step
                 X_orig_idx_shifted = X_orig_idx + lag * step
@@ -559,7 +565,9 @@ class ReducerTransform(BaseTransformer):
             if self.shifted_vars_lag != 0:
                 lag = self.shifted_vars_lag
                 freq = self.shifted_vars_freq
-                exog_t = exog_t * Lag(
+                # the shift of exogenous data is a forecasting horizon, a distance
+                # in labels, so on an integer index it does not depend on the step
+                exog_t = exog_t * _LabelLag(
                     lags=lag, freq=freq, index_out="original", keep_column_names=True
                 )
             transformers += [("exog", exog_t)]
@@ -656,6 +664,19 @@ class ReducerTransform(BaseTransformer):
         params2 = {"lags": [1, 3, 5, 7], "impute_method": "ffill"}
 
         return [params1, params2]
+
+
+class _LabelLag(Lag):
+    """Lag that moves the labels of an integer index by the lag.
+
+    ``Lag`` counts time points, so on an integer index 0, 2, 4, ... a lag of 1 moves
+    labels by 2. A forecasting horizon is a distance in labels instead: the relative
+    horizon ``h`` is the label ``cutoff + h``. Reduction forecasters use this class
+    to align targets and exogenous data with the horizon. On other index types, it
+    is the same as ``Lag``.
+    """
+
+    _shift_by_label = True
 
 
 def _integer_index_step(index, default=1):
