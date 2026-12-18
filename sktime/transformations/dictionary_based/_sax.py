@@ -131,7 +131,7 @@ class SAXlegacy(BaseTransformer):
 
         for i in range(n_instances):
             bag = {}
-            lastWord = -1
+            last_word = -1
 
             words = []
 
@@ -156,7 +156,8 @@ class SAXlegacy(BaseTransformer):
                 pattern = patterns[n, :]
                 word = self._create_word(pattern, breakpoints)
                 words.append(word)
-                lastWord = self._add_to_bag(bag, word, lastWord)
+                self._add_to_bag(bag, word, last_word)
+                last_word = word
 
             if self.save_words:
                 self.words.append(words)
