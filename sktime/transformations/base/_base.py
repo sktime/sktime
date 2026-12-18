@@ -48,6 +48,7 @@ import pandas as pd
 from skbase.utils.dependencies import _check_estimator_deps
 
 from sktime.base import BaseEstimator
+from sktime.base._base import _timed_fit
 from sktime.datatypes import (
     check_is_error_msg,
     check_is_mtype,
@@ -92,7 +93,14 @@ def _coerce_to_list(obj):
 
 
 class BaseTransformer(BaseEstimator):
-    """Transformer base class."""
+    """Transformer base class.
+
+    Attributes
+    ----------
+    fit_time_ : int
+        Time spent in the most recent fit, in milliseconds.
+        Initialized to zero and cleared by reset.
+    """
 
     # default tag values - these typically make the "safest" assumption
     _tags = {
@@ -204,6 +212,7 @@ class BaseTransformer(BaseEstimator):
     ]
 
     def __init__(self):
+        self.fit_time_ = 0
         self._converter_store_X = dict()  # storage dictionary for in/output conversion
 
         super().__init__()
@@ -440,6 +449,7 @@ class BaseTransformer(BaseEstimator):
         else:
             return ColumnSelect(key) * self
 
+    @_timed_fit
     def fit(self, X, y=None):
         """Fit transformer to X, optionally to y.
 
@@ -451,6 +461,7 @@ class BaseTransformer(BaseEstimator):
             * Sets fitted model attributes ending in "_", fitted attributes are
               inspectable via ``get_fitted_params``.
             * Sets ``self.is_fitted`` flag to ``True``.
+            * Records the elapsed time in milliseconds in ``self.fit_time_``.
             * if ``self.get_tag("remember_data")`` is ``True``, memorizes X as
               ``self._X``, coerced to ``self.get_tag("X_inner_mtype")``.
 
