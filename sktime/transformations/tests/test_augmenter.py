@@ -65,6 +65,39 @@ def test_white_noise(parameter):
     assert checksums == expected_checksums_white_noise
 
 
+@pytest.mark.skipif(
+    not run_test_for_class(aug.WhiteNoiseAugmenter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("scale", [0.5, np.std])
+def test_white_noise_named_series_and_multivariate_df(scale):
+    """WhiteNoiseAugmenter preserves named Series and multivariate DataFrames."""
+    from scipy.stats import norm
+
+    s = pd.Series([1.0, 2.0, 3.0, 4.0], name="temp")
+    Xt_s = aug.WhiteNoiseAugmenter(scale=scale, random_state=42).fit_transform(s)
+    expected_s_scale = scale(s) if callable(scale) else scale
+    expected_s = s + norm.rvs(0, expected_s_scale, size=s.shape, random_state=42)
+    assert isinstance(Xt_s, pd.Series)
+    assert Xt_s.name == "temp"
+    assert len(Xt_s) == len(s)
+    pd.testing.assert_series_equal(Xt_s, expected_s)
+    assert not np.allclose(Xt_s, s)
+
+    df = pd.DataFrame(
+        {"price": [1.0, 2.0, 3.0, 4.0], "volume": [10.0, 20.0, 30.0, 40.0]}
+    )
+    Xt_df = aug.WhiteNoiseAugmenter(scale=scale, random_state=42).fit_transform(df)
+    expected_df_scale = scale(df) if callable(scale) else scale
+    expected_df = df + norm.rvs(0, expected_df_scale, size=df.shape, random_state=42)
+    assert isinstance(Xt_df, pd.DataFrame)
+    assert list(Xt_df.columns) == ["price", "volume"]
+    assert Xt_df.shape == df.shape
+    pd.testing.assert_frame_equal(Xt_df, expected_df)
+    assert not np.allclose(Xt_df["price"], df["price"])
+    assert not np.allclose(Xt_df["volume"], df["volume"])
+
+
 # Test ReverseAugmenter
 expected_checksum_reverse = 17.757893
 
