@@ -172,13 +172,6 @@ class TotoForecaster(BaseForecaster):
         if self.use_memory_efficient_attention:
             _check_soft_dependencies("xformers", severity="error", obj=self)
             self.set_tags(python_dependencies=["torch", "xformers", "accelerate"])
-        else:
-            raise ImportError(
-                """
-                    xformers is required for memory efficient attention.
-                    Refer to https://github.com/facebookresearch/xformers
-                    """
-            )
         self.stabilize_with_global = stabilize_with_global
         self.scale_factor_exponent = scale_factor_exponent
         self.prediction_type = prediction_type
