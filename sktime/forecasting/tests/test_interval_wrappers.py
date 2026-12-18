@@ -231,3 +231,51 @@ def test_enbpi_update_params_false_preserves_models():
         not np.allclose(m.regressor_.coef_, coef)
         for m, coef in zip(forecaster.forecasters, coefs_fit)
     )
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tsbootstrap>=0.1.0", severity="none"),
+    reason="skip test if required soft dependency tsbootstrap is not available",
+)
+def test_enbpi_update_params_false_backfill_preserves_calibration():
+    """Test update_params=False with earlier timestamps keeps calibration aligned."""
+    from sktime.forecasting.enbpi import EnbPIForecaster
+    from sktime.forecasting.trend import TrendForecaster
+    from sktime.transformations.bootstrap import MovingBlockBootstrapTransformer
+
+    rng = np.random.default_rng(7)
+    y = pd.Series(np.arange(45, dtype=float) + rng.normal(scale=0.5, size=45))
+    y_train = y.iloc[10:40]  # indices 10..39
+
+    def _make_forecaster():
+        return EnbPIForecaster(
+            forecaster=TrendForecaster(),
+            bootstrap_transformer=MovingBlockBootstrapTransformer(
+                block_length=5, n_series=3, return_indices=True, random_state=42
+            ),
+            random_state=42,
+        )
+
+    f_backfill = _make_forecaster().fit(y_train, fh=[1, 2, 3])
+    f_tail = _make_forecaster().fit(y_train, fh=[1, 2, 3])
+
+    pre_int = f_backfill.predict_interval()
+    pre_widths = (pre_int.iloc[:, 1] - pre_int.iloc[:, 0]).to_numpy()
+
+    # Update with an earlier timestamp (9) alongside new cutoff (40)
+    f_backfill.update(y.iloc[[9, 40]], update_params=False)
+    f_tail.update(y.iloc[[40]], update_params=False)
+
+    post_int_backfill = f_backfill.predict_interval()
+    post_int_tail = f_tail.predict_interval()
+    post_widths = (
+        post_int_backfill.iloc[:, 1] - post_int_backfill.iloc[:, 0]
+    ).to_numpy()
+
+    pd.testing.assert_frame_equal(post_int_backfill, post_int_tail)
+    np.testing.assert_allclose(post_widths, pre_widths)
+
+    # Refitting with update_params=True rebuilds calibration targets from full history
+    f_backfill.update(y.iloc[[41]], update_params=True)
+    assert len(f_backfill._calib_y) == len(f_backfill._cur_y)
+    assert f_backfill.indexes.shape[1] == len(f_backfill._calib_y)

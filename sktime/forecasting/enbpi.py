@@ -176,6 +176,7 @@ class EnbPIForecaster(BaseForecaster):
 
     def _fit(self, X, y, fh=None):
         self._cur_y = y
+        self._calib_y = y.copy()
         self._cur_X = X
         self._fh = fh
         self._y_ix_names = y.index.names
@@ -221,7 +222,7 @@ class EnbPIForecaster(BaseForecaster):
         for forecaster in self.forecasters:
             preds.append(forecaster.predict(fh=fh, X=X).values)
 
-        train_targets = self._cur_y.copy()
+        train_targets = self._calib_y.copy()
         train_targets.index = pd.RangeIndex(len(train_targets))
         intervals = []
         for cov in coverage:
