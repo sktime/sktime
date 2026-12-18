@@ -33,13 +33,11 @@ def _compute_overlap(
     n_gt_windows = len(gt_indices)
     n_pred_windows = len(pred_indices)
     total_score = 0.0
-    total_gt_points = 0
 
     i = j = 0
     while i < n_gt_windows and j < n_pred_windows:
         gt_start, gt_end = gt_indices[i]
         window_length = gt_end - gt_start
-        total_gt_points += window_length
         i += 1
 
         cardinality = 0
@@ -75,6 +73,11 @@ def _compute_overlap(
         # Overlap reward
         total_score += (1 - alpha) * cardinality_multiplier * omega * weight
 
-    denom = total_gt_points if use_window_weight else n_gt_windows
+    # Include windows after the last prediction in the normalization.
+    denom = (
+        sum(end - start for start, end in gt_indices)
+        if use_window_weight
+        else n_gt_windows
+    )
 
     return total_score / denom
