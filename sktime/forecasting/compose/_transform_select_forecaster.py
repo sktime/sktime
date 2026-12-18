@@ -3,12 +3,12 @@
 
 __author__ = ["shlok191"]
 
-from sktime.base._meta import _HeterogenousMetaEstimator
 from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.compose._category_steps import _CategoryForecasterSteps
 from sktime.registry import coerce_scitype
 
 
-class TransformSelectForecaster(BaseForecaster, _HeterogenousMetaEstimator):
+class TransformSelectForecaster(_CategoryForecasterSteps, BaseForecaster):
     """Choosing a forecaster based on category or cluster of time series.
 
     Programmatic generalization of "cluster then apply forecaster" approach,
@@ -156,8 +156,6 @@ class TransformSelectForecaster(BaseForecaster, _HeterogenousMetaEstimator):
         for forecaster in self.forecasters.values():
             assert isinstance(forecaster, BaseForecaster)
 
-        self.forecasters_ = {k: f.clone() for k, f in self.forecasters.items()}
-
     def __dynamic_tags__(self):
         """Dynamic tag setter logic for setting tag values condition on parameters.
 
@@ -226,7 +224,25 @@ class TransformSelectForecaster(BaseForecaster, _HeterogenousMetaEstimator):
 
     @property
     def steps_(self):
-        return [self._coerce_estimator_tuple(self.transformer_)] + self._forecasters
+        """List of (str name, estimator) tuples, for the fitted components.
+
+        Only fitted estimators are included: the transformer, and the forecaster
+        chosen for the category of the data.
+
+        Returns
+        -------
+        steps : list of tuple (str, sktime estimator)
+            list of (step name, fitted estimator) tuples
+        """
+        steps = []
+        transformer_ = getattr(self, "transformer_", None)
+        if transformer_ is not None and transformer_.is_fitted:
+            steps.append(("transformer", transformer_))
+        chosen_forecaster_ = getattr(self, "chosen_forecaster_", None)
+        if chosen_forecaster_ is not None and chosen_forecaster_.is_fitted:
+            category = getattr(self, "category_", None)
+            steps.append((self._fitted_step_name(category), chosen_forecaster_))
+        return steps
 
     def _fit(self, y, X=None, fh=None):
         """Fit forecaster to training data.
@@ -285,10 +301,13 @@ class TransformSelectForecaster(BaseForecaster, _HeterogenousMetaEstimator):
                 self.chosen_forecaster_ = self.fallback_forecaster.clone()
 
         else:
-            self.chosen_forecaster_ = self.forecasters_[self.category_].clone()
+            self.chosen_forecaster_ = self.forecasters[self.category_].clone()
 
         # fitting the forecaster!
         self.chosen_forecaster_.fit(y=y, X=X, fh=fh)
+
+        # the fitted forecaster, stored under the category it was chosen for
+        self.forecasters_ = {self.category_: self.chosen_forecaster_}
 
         return self
 
@@ -417,42 +436,6 @@ class TransformSelectForecaster(BaseForecaster, _HeterogenousMetaEstimator):
 
         params = [param1, param2, param3]
         return params
-
-    @property
-    def _forecasters(self):
-        """Provides an internal list of the forecasters available.
-
-        Each list item is a tuple of the format (category, forecaster)
-        where the category for which the respective forecaster is chosen
-        and the forecaster itself as the values for each tuple.
-
-        Returns
-        -------
-        forecasters : list[tuple[str, strsktime forecasters]]
-            The list of forecasters which is returned. Also includes the
-            fallback forecaster with the category: "fallback_forecaster"
-        """
-        return list(self.forecasters.items()) + [
-            ("fallback_forecaster", self.fallback_forecaster)
-        ]
-
-    @_forecasters.setter
-    def _forecasters(self, new_forecasters):
-        """Provide new values for the forecasters.
-
-        Parameters
-        ----------
-        new_forecasters : list[tuple[str, strsktime forecasters]]
-            The list of new forecasters to update the object's forecasters with
-        """
-        # Accepting in possible new forecasters
-        for category, forecaster in new_forecasters:
-            # We assign this in a different way
-            if category != "fallback_forecaster":
-                self.forecasters[category] = forecaster
-
-            else:
-                self.fallback_forecaster = forecaster
 
     def _predict_interval(self, fh, X, coverage):
         """Compute/return prediction quantiles for a forecast.
