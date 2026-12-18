@@ -896,3 +896,41 @@ def test_functrafo_and_default_capability_categorical_in_X():
     transformer = TabularToSeriesAdaptor(OneHotEncoder(), input_type="pandas")
     X = pd.DataFrame([["A", "B"], ["A", "B"]])
     transformer.fit_transform(X)
+
+
+def test_transform_time_set_by_fit():
+    """Check that fit records transform_time_ in milliseconds (issue #2946)."""
+    import time
+
+    from sktime.transformations.base import BaseTransformer
+
+    est = ExponentTransformer()
+    assert est.transform_time_ == 0
+
+    X = _make_series(n_timepoints=50)
+    est.fit(X)
+
+    assert isinstance(est.transform_time_, int)
+    assert est.transform_time_ >= 0
+
+    # a transformer with a non-trivial fit records a non-zero time
+    class _SlowTransformer(BaseTransformer):
+        _tags = {
+            "scitype:transform-input": "Series",
+            "scitype:transform-output": "Series",
+            "fit_is_empty": False,
+        }
+
+        def _fit(self, X, y=None):
+            time.sleep(0.02)
+            return self
+
+        def _transform(self, X, y=None):
+            return X
+
+    est = _SlowTransformer().fit(X)
+    assert est.transform_time_ >= 20
+
+    # refit re-records the timer
+    est.fit(X)
+    assert est.transform_time_ >= 20

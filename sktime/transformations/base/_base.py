@@ -41,6 +41,7 @@ State:
 __author__ = ["mloning", "fkiraly", "miraep8"]
 __all__ = ["BaseTransformer"]
 
+import time
 from itertools import product
 
 import numpy as np
@@ -205,6 +206,7 @@ class BaseTransformer(BaseEstimator):
 
     def __init__(self):
         self._converter_store_X = dict()  # storage dictionary for in/output conversion
+        self.transform_time_ = 0  # time elapsed in last fit call, in milliseconds
 
         super().__init__()
 
@@ -451,6 +453,8 @@ class BaseTransformer(BaseEstimator):
             * Sets fitted model attributes ending in "_", fitted attributes are
               inspectable via ``get_fitted_params``.
             * Sets ``self.is_fitted`` flag to ``True``.
+            * Sets ``self.transform_time_`` to the time (in milliseconds) the last
+              ``fit`` call took.
             * if ``self.get_tag("remember_data")`` is ``True``, memorizes X as
               ``self._X``, coerced to ``self.get_tag("X_inner_mtype")``.
 
@@ -492,10 +496,14 @@ class BaseTransformer(BaseEstimator):
         # if fit is called, estimator is reset, including fitted state
         self.reset()
 
+        # fit timer start
+        start = int(round(time.time() * 1000))
+
         # skip everything if fit_is_empty is True and we do not need to remember data
         if self.get_tag("fit_is_empty") and not self.get_tag("remember_data", False):
             self._is_fitted = True
             self._is_vectorized = "unknown"
+            self.transform_time_ = int(round(time.time() * 1000)) - start
             return self
 
         # if requires_X is set, X is required in fit and update
@@ -516,6 +524,7 @@ class BaseTransformer(BaseEstimator):
         # skip the rest if fit_is_empty is True
         if self.get_tag("fit_is_empty"):
             self._is_fitted = True
+            self.transform_time_ = int(round(time.time() * 1000)) - start
             return self
 
         # checks and conversions complete, pass to inner fit
@@ -535,6 +544,7 @@ class BaseTransformer(BaseEstimator):
 
         # this should happen last: fitted state is set to True
         self._is_fitted = True
+        self.transform_time_ = int(round(time.time() * 1000)) - start
 
         return self
 
