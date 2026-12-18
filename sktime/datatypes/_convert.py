@@ -217,7 +217,25 @@ def _get_all_supported_conversion_keys():
     """Return all conversion keys supported when all soft dependencies are present."""
     from sktime.datatypes._registry import generate_mtype_list
 
-    keys = set(generate_convert_dict(soft_deps="all").keys())
+    legacy_soft_dep_mtypes = {
+        "xr.DataArray",
+        "dask_series",
+        "pl.DataFrame",
+        "pl.LazyFrame",
+        "gluonts_ListDataset_series",
+        "gluonts_PandasDataset_series",
+        "dask_panel",
+        "polars_panel",
+        "gluonts_ListDataset_panel",
+        "gluonts_PandasDataset_panel",
+        "polars_eager_table",
+        "polars_lazy_table",
+    }
+    keys = {
+        k
+        for k in generate_convert_dict(soft_deps="all")
+        if k[0] not in legacy_soft_dep_mtypes and k[1] not in legacy_soft_dep_mtypes
+    }
 
     series_mtypes = generate_mtype_list(scitype="Series", soft_deps="all")
     panel_mtypes = generate_mtype_list(scitype="Panel", soft_deps="all")
@@ -245,6 +263,10 @@ def _get_all_supported_conversion_keys():
     for mtype in ("gluonts_ListDataset_series", "gluonts_PandasDataset_series"):
         _extend_key_set(keys, mtype, "pd.DataFrame", "Series", series_mtypes)
 
+    for mtype in ("dask_panel", "polars_panel"):
+        keys.add((mtype, "pd-multiindex", "Panel"))
+        keys.add(("pd-multiindex", mtype, "Panel"))
+        _extend_key_set(keys, mtype, "pd-multiindex", "Panel", panel_mtypes)
     for mtype in ("gluonts_ListDataset_panel", "gluonts_PandasDataset_panel"):
         keys.add(("pd-multiindex", mtype, "Panel"))
         keys.add((mtype, "pd-multiindex", "Panel"))
