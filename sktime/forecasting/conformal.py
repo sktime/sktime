@@ -329,10 +329,19 @@ class ConformalIntervals(BaseForecaster):
             elif self.method == "conformal_bonferroni":
                 alphas = 1 - coverage2
                 quantiles = 1 - alphas / len(fh)
-                pred_int_row = np.quantile(abs_resids, quantiles)
+                pred_int_row = self._conformal_threshold(
+                    abs_resids, quantiles, skip=coverage2 == 0
+                )
             elif self.method == "conformal":
                 quantiles = coverage2
-                pred_int_row = np.quantile(abs_resids, quantiles)
+                pred_int_row = self._conformal_threshold(
+                    abs_resids, quantiles, skip=coverage2 == 0
+                )
+
+            # coverage 0 is the median request of the predict_quantiles fallback;
+            # a symmetric interval y_pred +/- eps has zero width there
+            if self.method in ABS_RESIDUAL_BASED:
+                pred_int_row = np.where(coverage2 == 0, 0.0, pred_int_row)
 
             pred_int.loc[fh_ind] = pred_int_row
 
@@ -347,6 +356,40 @@ class ConformalIntervals(BaseForecaster):
             pred_int[col] = y_pred + sign * pred_int[col]
 
         return pred_int.convert_dtypes()
+
+    def _conformal_threshold(self, abs_resids, levels, skip=None):
+        """Return the finite-sample conformal threshold for each level.
+
+        Per [1]_, Section 3.2 and Algorithm 1, the threshold at level ``1 - alpha``
+        is the ``ceil((m + 1) * (1 - alpha))``-th smallest of the ``m`` absolute
+        residuals. If that rank exceeds ``m``, no finite threshold is valid and the
+        threshold is ``np.inf``. Entries where ``skip`` is True are set to 0,
+        ignoring their rank and never warning, e.g., coverage 0 (the median).
+        """
+        sorted_resids = np.sort(abs_resids)
+        m = len(sorted_resids)
+        # subtract a few ulps before ceil, so float error in (m + 1) * level
+        # (e.g. 10 * 0.7 = 7.000000000000001) cannot add a rank, while any
+        # genuine excess above an integer (e.g. level 0.700000000001) still does
+        scaled = (m + 1) * np.asarray(levels, dtype=float)
+        ranks = np.ceil(scaled - 4 * np.spacing(scaled)).astype(int)
+        ranks = np.maximum(ranks, 1)
+        skip = np.zeros(len(ranks), dtype=bool) if skip is None else np.asarray(skip)
+        too_few = (ranks > m) & ~skip
+        if too_few.any():
+            warn(
+                f"In ConformalIntervals, {m} calibration residuals are too few for "
+                f"the requested coverage, at which the conformal rank exceeds {m}; "
+                "returning infinite interval bounds. Use more calibration data "
+                "or a lower coverage.",
+                obj=self,
+                stacklevel=2,
+            )
+        thresholds = np.full(len(ranks), np.inf)
+        thresholds[skip] = 0.0
+        ok = ~too_few & ~skip
+        thresholds[ok] = sorted_resids[ranks[ok] - 1]
+        return thresholds
 
     def _parse_initial_window(self, y, initial_window=None):
         n_samples = len(y)
