@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 from sklearn.datasets import make_blobs
+from sklearn.utils import check_random_state
 
 __author__ = ["vagechirkov"]
 __all__ = ["make_moving_blobs"]
@@ -15,7 +16,11 @@ def make_moving_blobs(
     movement_mode="constant",
     movement_speed=0.1,
 ):
-    """Generate spatio-temporal data."""
+    """Generate spatio-temporal data.
+
+    The random_state parameter controls random movement and sampling within blobs.
+    """
+    rng = check_random_state(random_state)
     centers = np.array(centers_origin, dtype=float)
     n_orig_clusters = centers.shape[0]
     centers_ = centers.copy()
@@ -28,9 +33,7 @@ def make_moving_blobs(
         elif movement_mode == "random":
             # Brownian motion is not interesting for clustering
             # TODO: replace with a levy walk
-            centers_ += np.random.uniform(
-                -movement_speed, movement_speed, centers_.shape
-            )
+            centers_ += rng.uniform(-movement_speed, movement_speed, centers_.shape)
         else:
             raise ValueError(f"Unknown movement mode: {movement_mode}")
         centers = np.vstack((centers, centers_))
@@ -44,7 +47,7 @@ def make_moving_blobs(
         n_samples=n_samples * n_times * n_orig_clusters,
         centers=centers,
         cluster_std=cluster_std,
-        random_state=random_state,
+        random_state=rng,
     )
 
     # use center_cluster_map to get true labels
