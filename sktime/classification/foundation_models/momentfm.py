@@ -513,9 +513,9 @@ class MomentFMClassifier(BaseClassifier):
         # Move the data to the specified device
         X_ = from_numpy(X_).to(self._device).float()
 
-        input_mask = from_numpy(input_mask).to(self._device)
+        input_mask = from_numpy(input_mask).to(self._device).float()
 
-        outputs = self.model(x_enc=X_, mask=input_mask)
+        outputs = self.model(x_enc=X_, input_mask=input_mask)
         logits = outputs.logits
 
         # Get the predicted class
@@ -589,7 +589,7 @@ def _run_epoch(
         labels = data["labels"]
 
         with torch.cuda.amp.autocast():
-            output = model(x_enc=timeseries, mask=input_mask)
+            output = model(x_enc=timeseries, input_mask=input_mask)
         loss = criterion(output.logits, labels)
 
         accelerator.backward(loss)
@@ -620,7 +620,7 @@ def _run_epoch(
                 input_mask = data["input_mask"]
                 labels = data["labels"]
                 with torch.cuda.amp.autocast():
-                    output = model(x_enc=timeseries, mask=input_mask)
+                    output = model(x_enc=timeseries, input_mask=input_mask)
                 loss = criterion(output.logits, labels)
                 running_loss += loss.item()
         avg_loss = running_loss / len(val_dataloader)
