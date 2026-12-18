@@ -2,13 +2,16 @@
 
 import numpy as np
 import pytest
-from skbase.utils.dependencies import _check_soft_dependencies
 
+from sktime.classification.foundation_models.momentfm import MomentFMClassifier
+from sktime.tests.test_switch import run_test_for_class
 
-@pytest.mark.skipif(
-    not _check_soft_dependencies("torch", severity="none"),
-    reason="skip test if required soft dependency not available",
+pytestmark = pytest.mark.skipif(
+    not run_test_for_class(MomentFMClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
 )
+
+
 @pytest.mark.parametrize(
     "length, expected_pad",
     [
@@ -68,10 +71,6 @@ def test_momentfm_dataset_sequence_lengths(length, expected_pad):
     assert sample["input_mask"].device == torch.device("cpu")
 
 
-@pytest.mark.skipif(
-    not _check_soft_dependencies("torch", severity="none"),
-    reason="skip test if required soft dependency not available",
-)
 @pytest.mark.parametrize("label_shape", ["1d", "2d"])
 def test_momentfm_dataset_truncation_with_label_shapes(label_shape):
     """Test truncation works with both 1D and 2D labels."""
@@ -93,10 +92,6 @@ def test_momentfm_dataset_truncation_with_label_shapes(label_shape):
     assert dataset[0]["historical_X"].shape == (1, 512)
 
 
-@pytest.mark.skipif(
-    not _check_soft_dependencies("torch", severity="none"),
-    reason="skip test if required soft dependency not available",
-)
 def test_momentfm_dataset_single_sample_2d_labels():
     """Test that a single sample with 2D labels can be indexed."""
 

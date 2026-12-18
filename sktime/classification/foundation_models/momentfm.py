@@ -232,6 +232,7 @@ class MomentFMClassifier(BaseClassifier):
         # ---------------------
         "tests:vm": True,
         "tests:libs": ["sktime.libs.momentfm"],
+        "tests:specific": ["sktime.classification.tests.test_momentfm"],
         "tests:skip_by_name": [
             # see 8253
             "test_fit_idempotent",
