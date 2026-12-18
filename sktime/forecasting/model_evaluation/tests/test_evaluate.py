@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, RepeatedKFold
 
 from sktime.datasets import load_airline, load_longley
 
@@ -27,7 +27,9 @@ from sktime.datasets import load_airline, load_longley
 # commented out until bugs are resolved, see test_evaluate_error_score
 from sktime.forecasting.arima import ARIMA, AutoARIMA
 from sktime.forecasting.base._base import BaseForecaster
+from sktime.forecasting.compose import ForecastingPipeline, YfromX
 from sktime.forecasting.compose._reduce import DirectReductionForecaster
+from sktime.forecasting.croston import Croston
 from sktime.forecasting.dummy_global import DummyGlobalForecaster
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_evaluation import evaluate
@@ -36,6 +38,7 @@ from sktime.forecasting.model_evaluation._functions import (
     _get_column_order_and_datatype,
 )
 from sktime.forecasting.naive import NaiveForecaster
+from sktime.forecasting.stream import UpdateRefitsEvery
 from sktime.forecasting.tests._config import TEST_FHS, TEST_STEP_LENGTHS_INT
 from sktime.performance_metrics.forecasting import (
     MeanAbsoluteError,
@@ -53,16 +56,20 @@ from sktime.performance_metrics.forecasting.probabilistic import (
     PinballLoss,
 )
 from sktime.split import (
+    CutoffSplitter,
     ExpandingWindowSplitter,
     InstanceSplitter,
     SingleWindowSplitter,
     SlidingWindowSplitter,
 )
 from sktime.tests.test_switch import run_test_for_class
+from sktime.transformations.impute import Imputer
+from sktime.transformations.lag import Lag
 from sktime.utils._testing.estimator_checks import _assert_array_almost_equal
 from sktime.utils._testing.forecasting import make_forecasting_problem
 from sktime.utils._testing.hierarchical import _make_hierarchical
 from sktime.utils._testing.series import _make_series
+from sktime.utils.estimators import make_mock_estimator
 from sktime.utils.parallel import _get_parallel_test_fixtures
 
 METRICS = [MeanAbsolutePercentageError(symmetric=True), MeanAbsoluteScaledError()]
@@ -198,6 +205,129 @@ def test_evaluate_common_configs(
         expected[i] = scoring(y.iloc[test], f.predict(), y_train=y.iloc[train])
 
     np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("splitter", [ExpandingWindowSplitter, SlidingWindowSplitter])
+@pytest.mark.parametrize("index", [pd.RangeIndex(9), pd.date_range("2020", periods=9)])
+def test_evaluate_update_new(splitter, index):
+    """Overlapping training windows must not replay observations in Croston."""
+    y = pd.Series([8.0, 0.0, 0.0, 20.0, 0.0, 3.0, 0.0, 0.0, 15.0], index=index)
+    cv = splitter(1, 4)
+    scoring = MeanAbsoluteError()
+    result = evaluate(
+        Croston(smoothing=0.5),
+        cv,
+        y,
+        strategy="update-new",
+        scoring=scoring,
+        return_data=True,
+        error_score="raise",
+    )
+    expected = pd.Series([7.0, 7.0, 4.25, 4.25, 4.25], index=y.index[4:])
+    pd.testing.assert_series_equal(pd.concat(result["y_pred"].tolist()), expected)
+    np.testing.assert_allclose(
+        result["test_MeanAbsoluteError"], (y.iloc[4:] - expected).abs()
+    )
+    for actual, (train, _) in zip(result["y_train"], cv.split_series(y)):
+        pd.testing.assert_series_equal(actual, train)
+
+
+def test_evaluate_update_overlap_deprecation():
+    """The legacy strategy still passes full windows during the deprecation."""
+    y = pd.Series([8.0, 0.0, 0.0, 20.0, 0.0, 3.0])
+    cv = ExpandingWindowSplitter(initial_window=4, fh=1)
+    # TODO 1.5.0: remove this test once "update" only passes new observations.
+    with pytest.warns(DeprecationWarning, match='strategy="update-new"') as record:
+        result = evaluate(
+            Croston(smoothing=0.5),
+            cv,
+            y,
+            strategy="update",
+            return_data=True,
+            error_score="raise",
+        )
+    assert len(record) == 1
+    np.testing.assert_allclose(
+        pd.concat(result["y_pred"].tolist()), [7.0, 6.888888888888889]
+    )
+
+
+def test_evaluate_update_new_exogenous():
+    """Keep new covariates and covariates needed for new target observations."""
+    y = pd.Series(np.arange(8, dtype=float) * 2, name="y")
+    X = pd.DataFrame({"x": np.arange(9, dtype=float)})
+    cv = ExpandingWindowSplitter(initial_window=4, fh=1)
+    cv_X = CutoffSplitter(cutoffs=[3, 5, 6, 7], fh=1, window_length=4)
+    logged_forecaster = make_mock_estimator(YfromX, method_regex="^_update$")
+    result = evaluate(
+        logged_forecaster({"estimator": LinearRegression()}),
+        cv,
+        y,
+        X=X,
+        cv_X=cv_X,
+        strategy="update-new",
+        scoring=MeanAbsoluteError(),
+        return_model=True,
+        error_score="raise",
+    )
+    np.testing.assert_allclose(result["test_MeanAbsoluteError"], 0.0, atol=1e-12)
+    update_log = result["fitted_forecaster"].iloc[-1].log
+    assert [args["y"].index.tolist() for _, args in update_log] == [[4], [5], [6]]
+    assert [args["X"].index.tolist() for _, args in update_log] == [
+        [4, 5],
+        [5, 6],
+        [6, 7],
+    ]
+
+
+def test_evaluate_update_new_global():
+    """An instance that appears in another fold starts a fresh update history."""
+    y = pd.Series([8.0, 0.0, 0.0, 20.0, 0.0, 3.0, 0.0, 0.0, 15.0], name="y")
+    panel = pd.concat(
+        [y * i for i in range(1, 5)], keys=range(1, 5), names=["instance", "time"]
+    ).to_frame()
+    cv_global = InstanceSplitter(RepeatedKFold(n_splits=2, n_repeats=2, random_state=0))
+    result = evaluate(
+        Croston(smoothing=0.5),
+        ExpandingWindowSplitter(initial_window=4, fh=1),
+        panel,
+        cv_global=cv_global,
+        strategy="update-new",
+        return_data=True,
+        error_score="raise",
+    )
+    expected = pd.Series([7.0, 7.0, 4.25, 4.25, 4.25], index=range(4, 9))
+    assert len(result) == 20
+    for pred, test in zip(result["y_pred"], result["y_test"]):
+        pd.testing.assert_index_equal(pred.index, test.index)
+        instances = pred.index.get_level_values("instance")
+        times = pred.index.get_level_values("time")
+        np.testing.assert_allclose(
+            pred["y"], expected.loc[times].to_numpy() * instances
+        )
+
+
+def test_evaluate_update_new_lag_pipeline():
+    """Incremental updates use the preceding covariate to compute the lag."""
+    y = pd.Series([0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], name="y")
+    X = pd.DataFrame({"x": np.arange(len(y), dtype=float)})
+    pipeline = ForecastingPipeline(
+        [
+            Lag(1, index_out="original"),
+            Imputer(method="bfill"),
+            UpdateRefitsEvery(YfromX(LinearRegression()), refit_interval=0),
+        ]
+    )
+    result = evaluate(
+        pipeline,
+        ExpandingWindowSplitter(initial_window=4, fh=1),
+        y,
+        X=X,
+        strategy="update-new",
+        scoring=MeanAbsoluteError(),
+        error_score="raise",
+    )
+    np.testing.assert_allclose(result["test_MeanAbsoluteError"], 0, atol=1e-12)
 
 
 @pytest.mark.skipif(

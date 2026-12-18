@@ -735,19 +735,22 @@ class VectorizedDF:
                 return value
             return value, None
 
-        def explode(d: dict, iterate_as, iterate_cols):
+        def explode(d: dict, iterate_as, iterate_cols, align_rows=False):
             if not d:
                 yield from itertools.cycle([{}])
 
             def _to_iter(value):
                 X, e = _as_data_schema(value)
                 if isinstance(e, VectorizedDF):
-                    it = (
-                        inst
-                        for _, _, inst in e.items(
-                            X=X, iterate_as=iterate_as, iterate_cols=iterate_cols
-                        )
+                    items = e.items(
+                        X=X, iterate_as=iterate_as, iterate_cols=iterate_cols
                     )
+                    rows, _ = self.get_iter_indices()
+                    if align_rows and rows is not None:
+                        by_row = {row: inst for row, _, inst in items}
+                        it = (by_row.get(row) for row in rows)
+                    else:
+                        it = (inst for _, _, inst in items)
 
                     # repeat group for each column
                     if self.iterate_cols and not iterate_cols:
@@ -778,7 +781,12 @@ class VectorizedDF:
         vec_zip = zip(
             self.items(X=_as_data_schema(kwargs.get(varname_of_self))[0]),
             explode(args, iterate_as=iterate_as, iterate_cols=iterate_cols),
-            explode(args_rowvec, iterate_as=iterate_as, iterate_cols=False),
+            explode(
+                args_rowvec,
+                iterate_as=iterate_as,
+                iterate_cols=False,
+                align_rows=method == "update",
+            ),
             estimators,
         )
 

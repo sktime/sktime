@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_series_equal
 from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
+from sklearn.linear_model import LinearRegression
 
 from sktime.datatypes import check_is_mtype, convert
 from sktime.datatypes._utilities import get_cutoff, get_window
@@ -31,6 +32,29 @@ HIER_MTYPES = ["pd_multiindex_hier"]
 
 # list of parallelization backends to test
 BACKENDS = _get_parallel_test_fixtures("config")
+
+
+def test_vectorized_update_with_subset_of_instances():
+    """Only update the fitted instance with new targets and its covariates."""
+    index = pd.MultiIndex.from_product([["A", "B"], range(3)], names=["id", "time"])
+    y = pd.DataFrame({"y": [0.0, 2.0, 4.0, 0.0, 3.0, 6.0]}, index=index)
+    X = pd.DataFrame({"x": [0.0, 1.0, 2.0] * 2}, index=index)
+    f = YfromX(LinearRegression()).fit(y, X=X, fh=1)
+
+    y_new_index = pd.MultiIndex.from_tuples([("B", 3)], names=index.names)
+    y_new = pd.DataFrame({"y": [9.0]}, index=y_new_index)
+    x_new_index = pd.MultiIndex.from_tuples(
+        [("A", 4), ("B", 3), ("B", 4)], names=index.names
+    )
+    X_new = pd.DataFrame({"x": [99.0, 3.0, 4.0]}, index=x_new_index)
+    f.update(y_new, X=X_new)
+
+    x_pred_index = pd.MultiIndex.from_tuples([("A", 3), ("B", 3)], names=index.names)
+    X_pred = pd.DataFrame({"x": [3.0, 3.0]}, index=x_pred_index)
+    actual = f.predict(X=X_pred)
+    expected_index = pd.MultiIndex.from_tuples([("A", 3), ("B", 4)], names=index.names)
+    expected = pd.DataFrame({"y": [6.0, 12.0]}, index=expected_index)
+    pd.testing.assert_frame_equal(actual, expected)
 
 
 @pytest.mark.skipif(
