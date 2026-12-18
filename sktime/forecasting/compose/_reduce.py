@@ -56,6 +56,96 @@ def _concat_y_X(y, X):
     return z
 
 
+def _integer_index_steps(y_index):
+    """Return the steps of the integer time index of each series in y_index.
+
+    Parameters
+    ----------
+    y_index : pd.Index or pd.MultiIndex
+        for a MultiIndex, the last level is time and the other levels identify series
+
+    Returns
+    -------
+    set of int, the steps found; empty if the time index is not an integer index.
+    A series that is not evenly spaced has step 1.
+    """
+    from sktime.transformations.lag import _integer_index_step
+
+    if isinstance(y_index, pd.MultiIndex):
+        time_index = y_index.get_level_values(-1)
+        if not pd.api.types.is_integer_dtype(time_index):
+            return set()
+        instances = y_index.droplevel(-1)
+        return {
+            _integer_index_step(pd.Index(time_index[instances == instance]))
+            for instance in instances.unique()
+        }
+    if not pd.api.types.is_integer_dtype(y_index):
+        return set()
+    return {_integer_index_step(y_index)}
+
+
+def _check_fh_on_time_points(fh_rel, y_index):
+    """Check that relative horizons are time points of an integer index.
+
+    A relative horizon ``h`` on an integer index is the label ``cutoff + h``. On an
+    index with step ``s``, e.g., 0, 2, 4, ..., there is no time point at ``h`` unless
+    ``s`` divides ``h``, and no row of y to learn the horizon from.
+
+    Parameters
+    ----------
+    fh_rel : relative ForecastingHorizon
+    y_index : pd.Index or pd.MultiIndex
+        index of y; for a MultiIndex, the last level is time
+
+    Raises
+    ------
+    ValueError if a horizon lies between two time points of a series
+    """
+    for step in sorted(_integer_index_steps(y_index)):
+        off_grid = [int(h) for h in fh_rel if h % step != 0]
+        if off_grid:
+            raise ValueError(
+                f"The forecasting horizon {off_grid} lies between time points of "
+                f"the integer index of y, which has a step of {step}. Use horizons "
+                f"that are multiples of {step}."
+            )
+
+
+def _fh_in_time_points(fh_rel, y_index):
+    """Return relative forecasting horizons in time points.
+
+    A relative horizon ``h`` on an integer index is the label ``cutoff + h``. On an
+    integer index with step ``s``, e.g., 0, 2, 4, ..., the horizon ``h`` is
+    therefore ``h / s`` time points.
+
+    Parameters
+    ----------
+    fh_rel : relative ForecastingHorizon
+    y_index : pd.Index or pd.MultiIndex
+        index of y; for a MultiIndex, the last level is time
+
+    Returns
+    -------
+    list of int, horizons in time points
+
+    Raises
+    ------
+    ValueError if a horizon lies between two time points of a series, or if the
+    series in y_index have integer time indices with different steps
+    """
+    _check_fh_on_time_points(fh_rel, y_index)
+    steps = _integer_index_steps(y_index)
+    if len(steps) > 1:
+        raise ValueError(
+            "The series in y have integer time indices with different steps, "
+            f"{sorted(steps)}, so a horizon is a different number of time points "
+            "in each series. Use series with the same step."
+        )
+    step = steps.pop() if steps else 1
+    return [h // step for h in fh_rel]
+
+
 def _check_fh(fh):
     """Check fh prior to sliding-window transform."""
     assert fh.is_relative
@@ -2225,7 +2315,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
     def _fit_multioutput(self, y, X=None, fh=None):
         """Fit to training data."""
-        from sktime.transformations.lag import Lag, ReducerTransform
+        from sktime.transformations.lag import ReducerTransform, _LabelLag
         from sktime.utils.sklearn._tag_adapter import get_sklearn_tag
 
         impute_method = self.impute_method
@@ -2240,9 +2330,13 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         # lagger_y_to_y_ will lag y to obtain the sklearn y
         fh_rel = fh.to_relative(self.cutoff)
+        _check_fh_on_time_points(fh_rel, y.index)
         y_lags = list(fh_rel)
         y_lags = [-x for x in y_lags]
-        lagger_y_to_y = Lag(lags=y_lags, index_out="original", keep_column_names=True)
+        # a horizon is a distance in labels, so the targets move by labels
+        lagger_y_to_y = _LabelLag(
+            lags=y_lags, index_out="original", keep_column_names=True
+        )
         self.lagger_y_to_y_ = lagger_y_to_y
 
         yt = lagger_y_to_y.fit_transform(X=y)
@@ -2306,7 +2400,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
     def _fit_multiple(self, y, X=None, fh=None):
         """Fit to training data."""
-        from sktime.transformations.lag import Lag, ReducerTransform
+        from sktime.transformations.lag import ReducerTransform, _LabelLag
 
         impute_method = self.impute_method
         X_treatment = self.X_treatment
@@ -2317,8 +2411,12 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         # lagger_y_to_y_ will lag y to obtain the sklearn y
         fh_rel = fh.to_relative(self.cutoff)
+        _check_fh_on_time_points(fh_rel, y.index)
         y_lags = list(fh_rel)
         y_lags = [-x for x in y_lags]
+        # the offset for windows_identical counts rows, i.e., time points
+        steps = _integer_index_steps(y.index)
+        step = steps.pop() if len(steps) == 1 else 1
 
         # lagging behaviour is per fh, so w initialize dicts
         # copied to self.lagger_y_to_X/y_, by reference
@@ -2330,7 +2428,8 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
         self.estimators_ = []
 
         for lag in y_lags:
-            t = Lag(lags=lag, index_out="original", keep_column_names=True)
+            # a horizon is a distance in labels, so the targets move by labels
+            t = _LabelLag(lags=lag, index_out="original", keep_column_names=True)
             lagger_y_to_y[lag] = t
 
             yt = lagger_y_to_y[lag].fit_transform(X=y)
@@ -2362,7 +2461,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
             if windows_identical:
                 # determine offset for uniform window length
                 # convert to abs values to account for in-sample prediction
-                offset = np.abs(fh_rel.to_numpy()).max() - abs(lag)
+                offset = (np.abs(fh_rel.to_numpy()).max() - abs(lag)) // step
                 yt = yt[offset:]
                 Xtt = Xtt[offset:]
 
@@ -2383,7 +2482,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
     def _predict_multiple(self, X=None, fh=None):
         """Fit to training data."""
-        from sktime.transformations.lag import Lag
+        from sktime.transformations.lag import _LabelLag
 
         if X is not None and self._cur_X is not None:
             X_pool = X.combine_first(self._cur_X)
@@ -2400,6 +2499,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         fh_rel = fh.to_relative(self.cutoff)
         fh_abs = fh.to_absolute(self.cutoff)
+        _check_fh_on_time_points(fh_rel, self._cur_y.index)
         y_lags = list(fh_rel)
         y_abs = list(fh_abs)
 
@@ -2408,7 +2508,8 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
         for i, lag in enumerate(y_lags):
             predict_idx = y_abs[i]
 
-            lag_plus = Lag(lag, index_out="extend", keep_column_names=True)
+            # moves the features at the cutoff to the label cutoff + horizon
+            lag_plus = _LabelLag(lag, index_out="extend", keep_column_names=True)
 
             Xt = lagger_y_to_X[-lag].transform(X=self._cur_y, y=X_pool)
             Xtt = lag_plus.fit_transform(Xt)
@@ -2768,7 +2869,8 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         lagger_y_to_X = self.lagger_y_to_X_
 
         fh_rel = fh.to_relative(self.cutoff)
-        y_lags = list(fh_rel)
+        # in time points, one recursion step per time point
+        y_lags = _fh_in_time_points(fh_rel, self._cur_y.index)
 
         # for all positive fh
         y_lags_no_gaps = range(1, y_lags[-1] + 1)

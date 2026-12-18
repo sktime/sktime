@@ -488,3 +488,18 @@ def test_insample_with_numpy_input():
     forecaster.fit(y)
     y_pred = forecaster.predict(np.arange(0, 10))
     assert len(y_pred) == 10
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("fh", [[1], [1, 2, 3], [2, 4]])
+def test_naive_last_integer_index_with_step(fh):
+    """strategy="last" forecasts the last value on an index 0, 2, 4, ..."""
+    y = pd.Series([10.0, 20.0, 30.0], index=pd.RangeIndex(0, 6, 2))
+
+    y_pred = NaiveForecaster(strategy="last").fit(y).predict(fh=fh)
+
+    assert list(y_pred.index) == [4 + h for h in fh]
+    assert (y_pred == 30.0).all()
