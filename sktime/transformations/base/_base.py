@@ -988,7 +988,7 @@ class BaseTransformer(BaseEstimator):
 
         # otherwise, we delegate to the instances' get_fitted_params
         # instances' parameters are returned at dataframe-slice-like keys
-        fitted_params = {}
+        fitted_params = {"fit_time": self.fit_time_}
 
         # transformers contains a pd.DataFrame with the individual transformers
         transformers = self.transformers_

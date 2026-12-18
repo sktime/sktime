@@ -58,6 +58,7 @@ def test_transformer_fit_time(cls):
     with patch("sktime.base._base.perf_counter_ns", side_effect=[0, 12_000_000]):
         assert transformer.fit(X) is transformer
     assert transformer.fit_time_ == 12
+    assert transformer.get_fitted_params()["fit_time"] == 12
 
     transformer.transform(X)
     assert transformer.fit_time_ == 12
@@ -66,6 +67,16 @@ def test_transformer_fit_time(cls):
     assert transformer.fit_time_ == 3
     transformer.reset()
     assert transformer.fit_time_ == 0
+
+
+def test_vectorized_fit_time():
+    """Expose the overall fit time alongside the individual column timings."""
+    X = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [2.0, 3.0, 5.0]})
+    transformer = BoxCoxTransformer().fit(X)
+    for deep in (True, False):
+        params = transformer.get_fitted_params(deep=deep)
+        assert params["fit_time"] == transformer.fit_time_
+        assert sum(key.endswith("__fit_time") for key in params) == 2
 
 
 def test_failed_fit_does_not_record_duration():
