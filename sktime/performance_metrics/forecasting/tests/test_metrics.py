@@ -792,3 +792,23 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+def test_rmse_evaluate_by_index_single_observation(multioutput):
+    """Single-point RMSE equals the absolute error for each variable."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    index = pd.period_range("2024-01", periods=1, freq="M", name="time")
+    y_true = pd.DataFrame({"a": [3.0], "b": [1.0]}, index=index)
+    y_pred = pd.DataFrame({"a": [1.0], "b": [5.0]}, index=index)
+    metric = MeanSquaredError(square_root=True, multioutput=multioutput)
+
+    result = metric.evaluate_by_index(y_true, y_pred)
+
+    pd.testing.assert_index_equal(result.index, index)
+    if multioutput == "raw_values":
+        expected = pd.DataFrame({"a": [2.0], "b": [4.0]}, index=index)
+        pd.testing.assert_frame_equal(result, expected)
+    else:
+        np.testing.assert_allclose(result, [3.0])
