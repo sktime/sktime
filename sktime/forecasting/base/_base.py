@@ -2055,6 +2055,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         Set self._cutoff to pandas.Index containing latest index seen in ``y``.
         """
         cutoff_idx = get_cutoff(y, self.cutoff, return_index=True)
+        # an update with too few points to infer a freq, e.g., a single new
+        # observation, keeps the freq seen so far, so fh can still be made absolute
+        old_freq = getattr(self._cutoff, "freq", None)
+        if (
+            old_freq is not None
+            and getattr(cutoff_idx, "freq", 1) is None
+            and type(cutoff_idx) is type(self._cutoff)
+        ):
+            try:
+                cutoff_idx.freq = old_freq
+            except ValueError:
+                pass
         self._cutoff = cutoff_idx
 
     @property
