@@ -7,6 +7,7 @@ because we can generalise tags, _predict and _predict_proba
 __all__ = ["BaseDeepClassifier"]
 
 import os
+import random
 from abc import abstractmethod
 
 import numpy as np
@@ -39,7 +40,7 @@ class BaseDeepClassifier(BaseClassifier):
         "X_inner_mtype": "numpy3D",
         "capability:multivariate": True,
         "python_dependencies": "tensorflow",
-        "property:randomness": "stochastic",
+        "property:randomness": "derandomized",
         "capability:random_state": True,
         "authors": [
             "James-Large",
@@ -72,6 +73,35 @@ class BaseDeepClassifier(BaseClassifier):
         A compiled Keras Model
         """
         ...
+
+    def _set_seed(self):
+        """Seed python, numpy and tensorflow, if ``random_state`` is set.
+
+        ``tf.random.set_seed`` alone does not make keras 3 reproducible, since
+        layer initializers and the shuffling in ``fit`` also draw from python
+        and numpy randomness. ``keras.utils.set_random_seed`` seeds all of them.
+        """
+        if self.random_state is not None:
+            import tensorflow as tf
+
+            # keras requires a python int, e.g., np.int64 is rejected
+            tf.keras.utils.set_random_seed(int(self.random_state))
+
+    def fit(self, X, y):
+        # _set_seed reseeds the global python and numpy generators. Restore them
+        # after fit, so a seeded fit does not reset the caller's random state.
+        if self.random_state is None:
+            return super().fit(X, y)
+
+        py_state = random.getstate()
+        np_state = np.random.get_state()
+        try:
+            return super().fit(X, y)
+        finally:
+            random.setstate(py_state)
+            np.random.set_state(np_state)
+
+    fit.__doc__ = BaseClassifier.fit.__doc__
 
     def summary(self):
         """Summary function to return the losses/metrics for model fit.

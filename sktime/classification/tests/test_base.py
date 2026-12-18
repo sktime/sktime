@@ -3,6 +3,7 @@
 __author__ = ["mloning", "fkiraly", "TonyBagnall", "MatthewMiddlehurst", "achieveordie"]
 
 import pickle
+import random
 
 import numpy as np
 import pandas as pd
@@ -548,6 +549,47 @@ def test_deep_estimator_full(optimizer):
 
     # check if components are same
     assert full_dummy.__dict__ == deserialized_full.__dict__
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tensorflow", severity="none")
+    or not run_test_module_changed("sktime.classification"),
+    reason="skip test if required soft dependency not available",
+)
+def test_deep_classifier_random_state_reproducible():
+    """Check that fitting twice with the same random_state gives the same model.
+
+    Failure case of #3616: ``tf.random.set_seed`` alone left keras 3 initializers
+    and shuffling unseeded, so two fits differed.
+    """
+    from sktime.classification.deep_learning.cnn import CNNClassifier
+
+    X, y = make_classification_problem(n_instances=10, n_timepoints=20)
+    params = {"n_epochs": 2, "batch_size": 4, "avg_pool_size": 4}
+
+    probas = [
+        CNNClassifier(random_state=42, **params).fit(X, y).predict_proba(X)
+        for _ in range(2)
+    ]
+    np.testing.assert_array_equal(probas[0], probas[1])
+
+    # numpy integer seeds must work too, keras itself only accepts python int
+    proba_np_int = (
+        CNNClassifier(random_state=np.int64(42), **params).fit(X, y).predict_proba(X)
+    )
+    np.testing.assert_array_equal(probas[0], proba_np_int)
+
+    # a seeded fit must not reset the caller's global random state
+    py_state = random.getstate()
+    np.random.seed(0)
+    np_expected = np.random.rand()
+    np.random.seed(0)
+    CNNClassifier(random_state=42, **params).fit(X, y)
+    assert np.random.rand() == np_expected
+    assert random.getstate() == py_state
+
+    # random_state=None must still fit, without seeding
+    CNNClassifier(random_state=None, **params).fit(X, y)
 
 
 DUMMY_EST_PARAMETERS_FOO = [None, 10.3, "string", {"key": "value"}, lambda x: x**2]
