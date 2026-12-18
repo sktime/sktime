@@ -76,9 +76,13 @@ def test_cutoff_fh_splitter():
 @pytest.mark.parametrize("hierarchical", [False, True])
 @pytest.mark.parametrize("fh", [None, [1, 2], ForecastingHorizon([1, 2])])
 @pytest.mark.parametrize("method", ["split", "split_loc", "split_series"])
-def test_cutoff_fh_splitter_relative_cutoffs(hierarchical, fh, method):
+@pytest.mark.parametrize("index_kind", ["datetime", "period"])
+def test_cutoff_fh_splitter_relative_cutoffs(hierarchical, fh, method, index_kind):
     """Test relative cutoffs and horizons on single and hierarchical series."""
-    index = pd.date_range("2000-01-01", periods=8, freq="D")
+    if index_kind == "period":
+        index = pd.period_range("2000-01", periods=8, freq="M")
+    else:
+        index = pd.date_range("2000-01-01", periods=8, freq="D")
     if hierarchical:
         index = pd.MultiIndex.from_product([["a", "b"], index])
     y = pd.DataFrame(np.arange(len(index)), index=index)
@@ -101,3 +105,18 @@ def test_cutoff_fh_splitter_relative_cutoffs(hierarchical, fh, method):
         else:
             pd.testing.assert_frame_equal(train, y.iloc[expected_train])
             pd.testing.assert_frame_equal(test, y.iloc[expected_test])
+
+
+def test_cutoff_fh_splitter_does_not_mutate_shared_fh():
+    """Reusing a ForecastingHorizon across frequencies must not leak fh.freq."""
+    shared_fh = ForecastingHorizon([1, 2])
+    period_idx = pd.period_range("2000-01", periods=8, freq="M")
+    date_idx = pd.date_range("2000-01-01", periods=8, freq="D")
+
+    spl = CutoffFhSplitter([3], shared_fh)
+    _, period_test = next(spl.split_loc(period_idx))
+    _, date_test = next(spl.split_loc(date_idx))
+
+    assert shared_fh.freq is None
+    pd.testing.assert_index_equal(period_test, period_idx[4:6])
+    pd.testing.assert_index_equal(date_test, date_idx[4:6])
