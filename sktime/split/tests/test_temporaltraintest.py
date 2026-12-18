@@ -154,3 +154,25 @@ def test_temporal_train_test_split_hierarchical():
     # put the last 20 indices of the hierarchical data frame in test
     assert len(y_train.index.get_level_values(-1).unique()) == 9
     assert len(y_test.index.get_level_values(-1).unique()) == 3
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TemporalTrainTestSplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "splitter_kwargs, expected_train, expected_test",
+    [
+        ({"test_size": 0}, [0, 1, 2, 3, 4], []),
+        ({"train_size": 0.1, "test_size": 2, "anchor": "end"}, [], [3, 4]),
+    ],
+)
+def test_temporal_train_test_split_empty_end_anchored_fold(
+    splitter_kwargs, expected_train, expected_test
+):
+    """Check end-anchored splits when one fold has zero observations."""
+    y = pd.Series(range(5))
+    train, test = next(TemporalTrainTestSplitter(**splitter_kwargs).split(y))
+
+    np.testing.assert_array_equal(train, expected_train)
+    np.testing.assert_array_equal(test, expected_test)
