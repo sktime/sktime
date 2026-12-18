@@ -232,6 +232,7 @@ class MomentFMClassifier(BaseClassifier):
         # ---------------------
         "tests:vm": True,
         "tests:libs": ["sktime.libs.momentfm"],
+        "tests:specific": ["sktime.classification.tests.test_momentfm"],
         "tests:skip_by_name": [
             # see 8253
             "test_fit_idempotent",
@@ -512,9 +513,9 @@ class MomentFMClassifier(BaseClassifier):
         # Move the data to the specified device
         X_ = from_numpy(X_).to(self._device).float()
 
-        input_mask = from_numpy(input_mask).to(self._device)
+        input_mask = from_numpy(input_mask).to(self._device).float()
 
-        outputs = self.model(x_enc=X_, mask=input_mask)
+        outputs = self.model(x_enc=X_, input_mask=input_mask)
         logits = outputs.logits
 
         # Get the predicted class
@@ -588,7 +589,7 @@ def _run_epoch(
         labels = data["labels"]
 
         with torch.cuda.amp.autocast():
-            output = model(x_enc=timeseries, mask=input_mask)
+            output = model(x_enc=timeseries, input_mask=input_mask)
         loss = criterion(output.logits, labels)
 
         accelerator.backward(loss)
@@ -619,7 +620,7 @@ def _run_epoch(
                 input_mask = data["input_mask"]
                 labels = data["labels"]
                 with torch.cuda.amp.autocast():
-                    output = model(x_enc=timeseries, mask=input_mask)
+                    output = model(x_enc=timeseries, input_mask=input_mask)
                 loss = criterion(output.logits, labels)
                 running_loss += loss.item()
         avg_loss = running_loss / len(val_dataloader)
@@ -711,20 +712,17 @@ class MomentFMClassifierPytorchDataset(Dataset):
         self.y = from_numpy(y) if isinstance(y, np.ndarray) else y
         self.X = from_numpy(X) if isinstance(X, np.ndarray) else X
         self.seq_len = 512
-        self.shape = y.shape
+        self.pad_length = 0
         self.device = device
 
-        if X.shape[-1] > self.seq_len:
-            if len(self.shape) == 2:
-                self.X = X[:, -self.seq_len :]
-            elif len(self.shape) == 3:
-                self.X = X[:, :, -self.seq_len :]
-        elif X.shape[-1] < self.seq_len:
-            self.pad_length = self.seq_len - X.shape[-1]
+        if self.X.shape[-1] > self.seq_len:
+            self.X = self.X[..., -self.seq_len :]
+        elif self.X.shape[-1] < self.seq_len:
+            self.pad_length = self.seq_len - self.X.shape[-1]
 
         if len(self.y.shape) == 2:
             # in case its (n, 1) change it to (n,)
-            self.y = self.y.squeeze()
+            self.y = self.y.squeeze(-1)
 
     def __len__(self):
         """Return length of dataset."""
@@ -733,23 +731,28 @@ class MomentFMClassifierPytorchDataset(Dataset):
     def __getitem__(self, i):
         """Return dataset items from index i."""
         from torch import cat, ones, zeros
-        # batches must be returned in format (B, C, S)
+
+        # Batches must be returned in format (B, C, S)
         # where B = batch_size, C = channels, S = sequence_length
 
         historical_X = self.X[i, :, :].to(self.device)
         labels = self.y[i].long().to(self.device)
 
         if self.pad_length > 0:
-            self.input_mask = cat((ones(self.X.shape[-1]), zeros(self.pad_length)))
+            input_mask = cat(
+                (
+                    ones(self.X.shape[-1], device=self.device),
+                    zeros(self.pad_length, device=self.device),
+                )
+            )
             pad_shape = list(historical_X.shape)
             pad_shape[-1] = self.pad_length
-            pad = zeros(pad_shape).to(self.device)
+            pad = zeros(pad_shape, device=self.device)
             historical_X = cat((historical_X, pad), dim=-1)
         else:
-            self.input_mask = ones(self.seq_len).to(self.device)
-
+            input_mask = ones(self.seq_len, device=self.device)
         return {
             "labels": labels,
             "historical_X": historical_X.float(),
-            "input_mask": self.input_mask.float(),
+            "input_mask": input_mask.float(),
         }
