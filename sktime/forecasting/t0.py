@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from sklearn.utils import check_random_state
 
+from sktime.datatypes import update_data
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
@@ -505,7 +506,8 @@ class T0Forecaster(BaseForecaster):
         y : sktime time series in ``y_inner_mtype`` format
             New observations to append to the context.
         X : sktime time series in ``X_inner_mtype`` format, optional
-            New exogenous observations (ignored here, handled by base class).
+            New exogenous observations. Must be provided if and only if ``X``
+            was provided in ``fit``; appended to the stored past covariates.
         update_params : bool, optional (default=True)
             Ignored; included for interface compatibility.
 
@@ -513,6 +515,15 @@ class T0Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
+        fit_has_covariates = getattr(self, "_X_fit", None) is not None
+        if fit_has_covariates != (X is not None):
+            raise ValueError(
+                "Inconsistent exogenous data: fit and update must either "
+                "both provide X or both omit it. T0 conditions forecasts "
+                "on covariates spanning the full context window, so "
+                "covariate presence must match between fit and update."
+            )
+
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
 
@@ -524,10 +535,7 @@ class T0Forecaster(BaseForecaster):
 
         # keep the stored past covariates aligned with the extended context
         if X is not None:
-            if getattr(self, "_X_fit", None) is None:
-                self._X_fit = X
-            else:
-                self._X_fit = pd.concat([self._X_fit, X])
+            self._X_fit = update_data(getattr(self, "_X_fit", None), X)
 
         return self
 
