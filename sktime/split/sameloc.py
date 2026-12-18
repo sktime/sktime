@@ -57,8 +57,8 @@ class SameLocSplitter(BaseSplitter):
 
     these two are the same:
 
-    >>> list(cv_tpl.split(y_template)) # doctest: +SKIP
-    >>> list(splitter.split(y)) # doctest: +SKIP
+    >>> _ = list(cv_tpl.split(y_template))
+    >>> _ = list(splitter.split(y))
     """
 
     _tags = {
