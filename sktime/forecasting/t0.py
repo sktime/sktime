@@ -336,6 +336,10 @@ class T0Forecaster(BaseForecaster):
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
         self._y_index_names = y.index.names
+
+        # store past covariates for _build_future_covariates; the base class
+        # only maintains self._X when the "remember_data" config is True
+        self._X_fit = X
         return self
 
     def _predict(self, fh, X):
@@ -518,6 +522,13 @@ class T0Forecaster(BaseForecaster):
         ):
             self.context_ = self.context_[:, -self.context_length :]
 
+        # keep the stored past covariates aligned with the extended context
+        if X is not None:
+            if getattr(self, "_X_fit", None) is None:
+                self._X_fit = X
+            else:
+                self._X_fit = pd.concat([self._X_fit, X])
+
         return self
 
     def _build_future_covariates(self, X, n_series, context_len, horizon):
@@ -525,8 +536,8 @@ class T0Forecaster(BaseForecaster):
 
         T0 requires covariates spanning the context window and the horizon, i.e.
         shape ``(n_series, n_covariates, context_len + horizon)``. The context part
-        is taken from the exogenous data seen in ``fit`` (``self._X``), the horizon
-        part from the exogenous data ``X`` passed to ``predict``.
+        is taken from the exogenous data seen in ``fit`` (``self._X_fit``), the
+        horizon part from the exogenous data ``X`` passed to ``predict``.
 
         Returns ``None`` if no exogenous data is available.
         """
@@ -535,14 +546,14 @@ class T0Forecaster(BaseForecaster):
 
         import torch
 
-        if self._X is None:
+        if getattr(self, "_X_fit", None) is None:
             raise ValueError(
                 "X was not provided in fit but is provided in predict. "
                 "To use future covariates, provide past covariate values "
                 "in fit as well."
             )
 
-        past = self._X.values[-context_len:]  # (context_len, n_covariates)
+        past = self._X_fit.values[-context_len:]  # (context_len, n_covariates)
         future = X.values[:horizon]  # (horizon, n_covariates)
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
