@@ -37,6 +37,13 @@ This folder contains libraries directly distributed with, and maintained by, `sk
   Unofficial fork of the `shiyu-coder/Kronos` model code from
   https://github.com/shiyu-coder/Kronos. Licensed under MIT.
 
+* `kumo_forecast` - partial fork of NVIDIA Kumo Forecast inference, adapted
+  from [NVIDIA/Kumo-TS](https://github.com/NVIDIA/Kumo-TS) (commit
+  `ad459475d1302fc8365e7117e39837a8ecb6a7e3`, plus PR `#99` `input_mask` fix).
+  Unofficial fork of minimal inference code specific to `KumoForecaster`; no
+  official package is available on PyPI. Licensed under Apache 2.0 (with MIT
+  attribution for MOMENT-derived backbone layers).
+
 * `mira` - partial fork of MIRA, from [microsoft/MIRA](https://github.com/microsoft/MIRA).
   Unofficial fork of partial code specific to the forecaster. An official package on
   PyPI is not available. Licensed under MIT.
