@@ -394,7 +394,7 @@ class TabularToSeriesAdaptor(BaseTransformer):
         it_args = self._get_args(X, y, method="inverse_transform")
 
         if self.fit_in_transform:
-            Xt = self.transformer_.fit(X, **fit_args).inverse_transform(X, **it_args)
+            Xt = self.transformer_.fit(**fit_args).inverse_transform(**it_args)
         else:
             Xt = self.transformer_.inverse_transform(**it_args)
         return Xt
