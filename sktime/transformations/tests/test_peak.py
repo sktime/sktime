@@ -18,6 +18,19 @@ def _transformer():
     )
 
 
+@pytest.mark.parametrize("start, end", [([7], [8, 18]), ([7, 17], [8])])
+def test_peak_time_feature_rejects_unpaired_intervals(start, end):
+    """Reject unmatched boundaries instead of dropping a peak interval."""
+    index = pd.date_range("2026-01-01", periods=24, freq="h")
+    X = pd.DataFrame({"demand": range(24)}, index=index)
+    transformer = PeakTimeFeature(ts_freq="H", peak_hour_start=start, peak_hour_end=end)
+
+    with pytest.raises(
+        ValueError, match="peak_hour_start and peak_hour_end must have the same length"
+    ):
+        transformer.fit_transform(X)
+
+
 @pytest.mark.skipif(
     not run_test_for_class(PeakTimeFeature),
     reason="run test only if softdeps are present and incrementally (if requested)",
