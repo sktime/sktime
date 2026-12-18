@@ -6,6 +6,7 @@ __author__ = ["fkiraly", "bethrice44"]
 import numpy as np
 import pandas as pd
 import pytest
+from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.datasets import load_airline
 from sktime.datatypes import convert_to, scitype_to_mtype
@@ -152,3 +153,81 @@ def test_naive_variance_exponential_smoothing_short_series():
 
     assert isinstance(pred_var, pd.DataFrame)
     assert len(pred_var) == 2
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tsbootstrap>=0.1.0", severity="none"),
+    reason="skip test if required soft dependency tsbootstrap is not available",
+)
+def test_enbpi_update_params_false_preserves_models():
+    """Test EnbPIForecaster.update with update_params=False does not refit."""
+    from sktime.forecasting.enbpi import EnbPIForecaster
+    from sktime.forecasting.trend import TrendForecaster
+    from sktime.transformations.bootstrap import MovingBlockBootstrapTransformer
+
+    rng = np.random.default_rng(42)
+    y = pd.Series(np.arange(45, dtype=float) + rng.normal(scale=0.5, size=45))
+    y_train = y.iloc[:30]
+    y_update_1 = y.iloc[30:35]
+    y_update_2 = y.iloc[35:40]
+    y_update_3 = y.iloc[40:45]
+
+    forecaster = EnbPIForecaster(
+        forecaster=TrendForecaster(),
+        bootstrap_transformer=MovingBlockBootstrapTransformer(
+            block_length=5, n_series=3, return_indices=True, random_state=42
+        ),
+        random_state=42,
+    )
+    forecaster.fit(y_train, fh=[1, 2, 3])
+
+    ids_fit = [id(m) for m in forecaster.forecasters]
+    coefs_fit = [m.regressor_.coef_.copy() for m in forecaster.forecasters]
+    intercepts_fit = [float(m.regressor_.intercept_) for m in forecaster.forecasters]
+
+    # First update with update_params=False
+    forecaster.update(y_update_1, update_params=False)
+
+    assert [id(m) for m in forecaster.forecasters] == ids_fit
+    for m, coef, intercept in zip(forecaster.forecasters, coefs_fit, intercepts_fit):
+        np.testing.assert_allclose(m.regressor_.coef_, coef)
+        assert float(m.regressor_.intercept_) == pytest.approx(intercept)
+        assert m.cutoff == y_update_1.index[-1]
+    assert forecaster.cutoff == y_update_1.index[-1]
+
+    y_pred_1 = forecaster.predict()
+    y_int_1 = forecaster.predict_interval()
+    assert y_pred_1.index.equals(pd.RangeIndex(35, 38))
+    assert not y_pred_1.isna().any()
+    assert y_int_1.index.equals(pd.RangeIndex(35, 38))
+    assert y_int_1.shape == (3, 2)
+    assert not y_int_1.isna().any().any()
+
+    # Second consecutive update with update_params=False
+    forecaster.update(y_update_2, update_params=False)
+
+    assert [id(m) for m in forecaster.forecasters] == ids_fit
+    for m, coef, intercept in zip(forecaster.forecasters, coefs_fit, intercepts_fit):
+        np.testing.assert_allclose(m.regressor_.coef_, coef)
+        assert float(m.regressor_.intercept_) == pytest.approx(intercept)
+        assert m.cutoff == y_update_2.index[-1]
+    assert forecaster.cutoff == y_update_2.index[-1]
+
+    y_pred_2 = forecaster.predict()
+    y_int_2 = forecaster.predict_interval()
+    assert y_pred_2.index.equals(pd.RangeIndex(40, 43))
+    assert not y_pred_2.isna().any()
+    assert y_int_2.index.equals(pd.RangeIndex(40, 43))
+    assert y_int_2.shape == (3, 2)
+    assert not y_int_2.isna().any().any()
+
+    # Update with update_params=True refits component forecasters
+    forecaster.update(y_update_3, update_params=True)
+
+    assert [id(m) for m in forecaster.forecasters] != ids_fit
+    assert forecaster.cutoff == y_update_3.index[-1]
+    assert all(m.cutoff == y_update_3.index[-1] for m in forecaster.forecasters)
+    assert any(
+        not np.allclose(m.regressor_.coef_, coef)
+        for m, coef in zip(forecaster.forecasters, coefs_fit)
+    )

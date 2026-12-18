@@ -262,7 +262,11 @@ class EnbPIForecaster(BaseForecaster):
         self._cur_y = update_data(self._cur_y, y)
         if X is not None:
             self._cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
-        self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+        if update_params:
+            self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+        else:
+            for forecaster in self.forecasters:
+                forecaster.update(y=y, X=X, update_params=False)
         return self
 
     @classmethod
