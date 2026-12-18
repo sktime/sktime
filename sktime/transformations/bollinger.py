@@ -26,13 +26,11 @@ class Bollinger(BaseTransformer):
         moving average.
 
     memory : str, optional, default = "all"
-        how much of previously seen X to remember, for exact reconstruction of inverse.
+        How much history from ``fit`` and ``update`` to use in ``transform``.
 
-        * "all" : estimator remembers all X, inverse is correct for all indices seen
-        *  "latest" : estimator only remembers latest X necessary for future
-          reconstruction. Inverses at any time stamps after fit are correct,
-          but not past time stamps.
-        * "none" : estimator does not remember any X, inverse is direct cumsum
+        * "all" : retain all observations.
+        * "latest" : retain only the last ``window`` observations.
+        * "none" : compute the bands using only the data passed to ``transform``.
 
     Examples
     --------
@@ -62,7 +60,8 @@ class Bollinger(BaseTransformer):
         "capability:multivariate": True,
         "capability:inverse_transform": False,
         "capability:categorical_in_X": False,
-        "remember_data": True,
+        # Manage the rolling history in _fit and _update according to memory.
+        "remember_data": False,
     }
 
     def __init__(self, window, k=1, memory="all"):
@@ -104,6 +103,10 @@ class Bollinger(BaseTransformer):
 
         self._freq = get_cutoff(X, return_index=True)
         return self
+
+    def _update(self, X, y=None):
+        """Merge new observations before applying the memory limit."""
+        return self._fit(update_data(X=self._X, X_new=X))
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.

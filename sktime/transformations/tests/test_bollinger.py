@@ -6,6 +6,7 @@ __author__ = ["ishanpai"]
 __all__ = []
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
@@ -40,3 +41,28 @@ def test_bollinger_against_raw_implementation(window, k):
 def test_bollinger_input_error(window, k):
     with pytest.raises(ValueError):
         Bollinger(window=window, k=k)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Bollinger),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("memory", ["all", "latest", "none"])
+@pytest.mark.parametrize("update", [False, True])
+def test_bollinger_memory(memory, update):
+    """Check rolling bands across the fit, update and transform boundaries."""
+    prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0, 14.0, 13.0])
+    transformer = Bollinger(window=3, memory=memory).fit(prices.iloc[:3])
+    if update:
+        transformer.update(prices.iloc[3:4])
+
+    new = prices.iloc[4:] if update else prices.iloc[3:]
+    result = transformer.transform(new)
+
+    history = new if memory == "none" else prices
+    rolling = history.rolling(3)
+    mean, std = rolling.mean(), rolling.std()
+    expected = pd.DataFrame(
+        {"moving_average": mean, "upper": mean + std, "lower": mean - std}
+    )
+    pd.testing.assert_frame_equal(result, expected.loc[new.index])
