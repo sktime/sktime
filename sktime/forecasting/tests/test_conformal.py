@@ -122,19 +122,29 @@ def test_conformal_horizon_uses_h_step_residuals():
     y = pd.Series(np.cumsum(rng.normal(size=200)))
     f = ConformalIntervals(
         NaiveForecaster(strategy="last"),
-        method="empirical_residual",
+        method="empirical",
         initial_window=30,
     )
     f.fit(y, fh=[1, 2, 3])
     A = f.residuals_matrix_.to_numpy(dtype=float)
-    pred_int = f.predict_interval(coverage=0.9)
+    coverage = 0.9
+    y_pred = f.predict()
+    pred_int = f.predict_interval(coverage=coverage)
+
+    def offsets(resids):
+        resids = resids[~np.isnan(resids)]
+        lower = np.quantile(resids, 0.5 - 0.5 * coverage)
+        upper = np.quantile(resids, 0.5 + 0.5 * coverage)
+        return lower, upper
 
     for h in [1, 2, 3]:
-        resids_h = np.diagonal(A, offset=h - 1)
-        resids_h = resids_h[~np.isnan(resids_h)]
-        expected = np.quantile(np.abs(resids_h), 0.05)
+        point = y_pred.iloc[h - 1]
         row = pred_int.iloc[h - 1]
         lower = row.xs("lower", level=-1).iloc[0]
         upper = row.xs("upper", level=-1).iloc[0]
-        halfwidth = (upper - lower) / 2
-        assert halfwidth == pytest.approx(expected, rel=1e-6)
+        lo, hi = offsets(np.diagonal(A, offset=h - 1))
+        assert lower == pytest.approx(point + lo, rel=1e-6)
+        assert upper == pytest.approx(point + hi, rel=1e-6)
+        wrong_lo, wrong_hi = offsets(np.diagonal(A, offset=h))
+        assert lower != pytest.approx(point + wrong_lo, rel=1e-3)
+        assert upper != pytest.approx(point + wrong_hi, rel=1e-3)
