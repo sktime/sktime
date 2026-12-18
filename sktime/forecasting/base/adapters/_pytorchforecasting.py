@@ -86,10 +86,8 @@ class _PytorchForecastingAdapter(BaseForecaster):
         "tests:vm": True,
         # libs tag is set so child classes get tested if this file changes
         "tests:libs": ["sktime.forecasting.base.adapters._pytorchforecasting"],
-        "tests:skip_by_name": [
-            "test_save_estimators_to_file",
-            "test_persistence_via_pickle",
-        ],
+        "serialization:native_artifacts": ("best_model",),
+        "serialization:skip": ("_forecaster", "_trainer"),
     }
 
     def __init__(
@@ -140,6 +138,16 @@ class _PytorchForecastingAdapter(BaseForecaster):
                 }
             )
         super().__init__()
+
+    def __getstate__(self):
+        """Return state, without a class cached on the model that cannot be pickled.
+
+        ``pytorch-forecasting`` creates the class again at the next prediction.
+        """
+        best_model = self.__dict__.get("best_model")
+        if best_model is not None:
+            best_model.__dict__.pop("_output_class", None)
+        return super().__getstate__()
 
     @functools.cached_property
     @abc.abstractmethod

@@ -73,3 +73,35 @@ def test_tirex_airline_predictions_match_upstream(
     # where diffs is the observed relative difference across the runs in CI.
     np.testing.assert_allclose(y_pred[:3], expected_head, rtol=1.2e-3, atol=1e-4)
     np.testing.assert_allclose(y_pred[-3:], expected_tail, rtol=1.2e-3, atol=1e-4)
+
+
+def test_tirex_reload_after_load_uses_fit_device(monkeypatch):
+    """After save and load, predict reloads the model on the device used in fit."""
+    import torch
+
+    from sktime.base import load
+    from sktime.forecasting import tirex as tirex_module
+
+    devices = []
+
+    class _FakeModel:
+        def forecast(self, context, prediction_length):
+            return torch.zeros(1, prediction_length)
+
+    class _FakeLoader:
+        """Records the requested device instead of loading TiRex."""
+
+        def __init__(self, key, model, device):
+            devices.append(device)
+
+        def load(self):
+            return _FakeModel()
+
+    monkeypatch.setattr(tirex_module, "_cached_TiRex", _FakeLoader)
+
+    forecaster = TiRexForecaster(device="auto", license_accepted=True)
+    forecaster.fit(load_airline())
+    load(forecaster.save()).predict(fh=[1, 2])
+
+    assert len(devices) == 2
+    assert devices[0] == devices[1] != "auto"

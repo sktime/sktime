@@ -256,6 +256,7 @@ class PatchTSMixerForecaster(BaseForecaster):
         "capability:pred_int": False,
         "capability:pred_int:insample": False,
         "requires-fh-in-fit": False,
+        "serialization:native_artifacts": ("model",),
         "tests:vm": True,
         "tests:specific": ["sktime.forecasting.tests.test_patch_tsmixer"],
     }

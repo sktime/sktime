@@ -101,21 +101,35 @@ class _CachedMomentFMPipeline:
         MOMENTPipeline
             The initialised pipeline, ready for fine-tuning.
         """
-        from sktime.libs.momentfm import MOMENTPipeline
-
         if self._pipeline is None:
-            self._pipeline = MOMENTPipeline.from_pretrained(
-                self.pretrained_model_name_or_path,
-                model_kwargs={
-                    "task_name": "classification",
-                    "n_channels": self.n_channels,
-                    "num_class": self.num_class,
-                    "dropout": self.dropout,
-                    "device": self.device,
-                },
+            self._pipeline = _load_momentfm_pipeline(
+                pretrained_model_name_or_path=self.pretrained_model_name_or_path,
+                n_channels=self.n_channels,
+                num_class=self.num_class,
+                dropout=self.dropout,
+                device=self.device,
             )
-            self._pipeline.init()
         return self._pipeline
+
+
+def _load_momentfm_pipeline(
+    pretrained_model_name_or_path, n_channels, num_class, dropout, device
+):
+    """Load a new MOMENTPipeline from a checkpoint, with a new classification head."""
+    from sktime.libs.momentfm import MOMENTPipeline
+
+    pipeline = MOMENTPipeline.from_pretrained(
+        pretrained_model_name_or_path,
+        model_kwargs={
+            "task_name": "classification",
+            "n_channels": n_channels,
+            "num_class": num_class,
+            "dropout": dropout,
+            "device": device,
+        },
+    )
+    pipeline.init()
+    return pipeline
 
 
 class MomentFMClassifier(BaseClassifier):
@@ -140,8 +154,9 @@ class MomentFMClassifier(BaseClassifier):
     For information regarding licensing and use of the momentfm model please visit:
     https://huggingface.co/AutonLab/MOMENT-1-large
 
-    pretrained_model_name_or_path : str
-        Path to the pretrained Momentfm model. Default is AutonLab/MOMENT-1-large
+    pretrained_model_name_or_path : str or None
+        Path to the pretrained Momentfm model. If ``None``, initialize a model
+        from ``config``. Default is AutonLab/MOMENT-1-large.
 
     head_dropout : float
         Dropout value of classification head of the model. Values range between
@@ -190,6 +205,9 @@ class MomentFMClassifier(BaseClassifier):
         that they wish to set in dictionary form, so that parameters do not need
         to be individually set. If a parameter inside a config is a
         duplicate of one already passed in individually, it will be overwritten.
+        Required if ``pretrained_model_name_or_path`` is ``None``.
+        For randomly initialized T5 backbones, ``transformer_config`` may be supplied
+        as a dictionary of ``transformers.T5Config`` parameters.
 
     to_cpu_after_fit : bool, default = False
         After fitting and training, will return the `momentfm` model to the cpu.
@@ -228,10 +246,14 @@ class MomentFMClassifier(BaseClassifier):
             "transformers",
         ],
         "python_version": ">= 3.10",
+        "serialization:native_artifacts": ("model",),
         # testing configuration
         # ---------------------
         "tests:vm": True,
         "tests:libs": ["sktime.libs.momentfm"],
+        "tests:specific": [
+            "sktime.classification.foundation_models.tests.test_momentfm"
+        ],
         "tests:skip_by_name": [
             # see 8253
             "test_fit_idempotent",
@@ -269,23 +291,51 @@ class MomentFMClassifier(BaseClassifier):
         self.to_cpu_after_fit = to_cpu_after_fit
         super().__init__()
 
+    def _get_native_artifact_load_kwargs(self, name):
+        """Return kwargs needed to reload native artifacts from sktime bundles."""
+        if name != "model":
+            return {}
+
+        return {"model_kwargs": self._get_model_kwargs()}
+
+    def _get_model_kwargs(self):
+        """Return task-specific MOMENT model kwargs from fitted state."""
+        return {
+            "task_name": "classification",
+            "init_task_head": True,
+            "n_channels": getattr(self, "_n_channels", 1),
+            "num_class": self.n_classes_,
+            "dropout": self._config.get("head_dropout", self.head_dropout),
+            "device": getattr(self, "_device", "cpu"),
+        }
+
     def __getstate__(self):
         """Return state for pickling, excluding the unpicklable torch model.
 
         ``MOMENTPipeline`` inherits from ``PreTrainedModel``, which registers
         a local closure (``make_inputs_require_grads``) as a forward hook when
         gradient-checkpointing is enabled.  Local closures are not picklable,
-        so we strip ``self.model`` from the serialised state.  It will be
-        reloaded from the multiton cache on the first ``_predict`` call after
-        unpickling.
+        so we strip ``self.model`` from the serialised state.
+
+        The fitted weights are kept in the state instead, since a reload from
+        the checkpoint would lose the fine-tuning. On unpickling they are
+        loaded into a new model that is not shared with other estimators.
         """
-        state = self.__dict__.copy()
+        state = super().__getstate__()
+        model = state.get("model")
         state["model"] = None
+        if model is not None:
+            state["_model_state_dict"] = model.state_dict()
         return state
 
     def __setstate__(self, state):
         """Restore state from an unpickled state dictionary."""
+        state = dict(state)
+        model_state_dict = state.pop("_model_state_dict", None)
         self.__dict__.update(state)
+        if model_state_dict is not None:
+            self.model = self._load_model(use_cache=False)
+            self.model.load_state_dict(model_state_dict)
 
     def _get_momentfm_cache_key(self):
         """Build a unique cache key for the current model configuration.
@@ -308,7 +358,7 @@ class MomentFMClassifier(BaseClassifier):
             device=self._device,
         )
 
-    def _load_model(self):
+    def _load_model(self, use_cache=True):
         """Lazily load (or retrieve cached) MOMENTPipeline.
 
         Uses the multiton pattern via :class:`_CachedMomentFMPipeline` so that
@@ -316,20 +366,43 @@ class MomentFMClassifier(BaseClassifier):
         most once per unique combination of model path, number of channels,
         number of classes, dropout, and device.
 
+        Parameters
+        ----------
+        use_cache : bool, default=True
+            If False, load a new pipeline that is not shared with other estimators.
+
         Returns
         -------
         MOMENTPipeline
             Initialised pipeline ready for fine-tuning.
         """
+        if self._pretrained_model_name_or_path is None:
+            if self.config is None:
+                raise ValueError(
+                    "`config` must be provided when "
+                    "`pretrained_model_name_or_path=None`."
+                )
+            from sktime.libs.momentfm import MOMENTPipeline
+
+            model = MOMENTPipeline(
+                self._config,
+                model_kwargs=self._get_model_kwargs(),
+            )
+            model.init()
+            return model
+
+        kwargs = {
+            "pretrained_model_name_or_path": self._pretrained_model_name_or_path,
+            "n_channels": self._n_channels,
+            "num_class": self.n_classes_,
+            "dropout": self._config.get("head_dropout", self.head_dropout),
+            "device": self._device,
+        }
+        if not use_cache:
+            return _load_momentfm_pipeline(**kwargs)
+
         key = self._get_momentfm_cache_key()
-        return _CachedMomentFMPipeline(
-            key=key,
-            pretrained_model_name_or_path=self._pretrained_model_name_or_path,
-            n_channels=self._n_channels,
-            num_class=self.n_classes_,
-            dropout=self._config.get("head_dropout", self.head_dropout),
-            device=self._device,
-        ).load()
+        return _CachedMomentFMPipeline(key=key, **kwargs).load()
 
     def _fit(self, X, y):
         """MomentFMClassifier fit method.
@@ -365,17 +438,14 @@ class MomentFMClassifier(BaseClassifier):
         if self._device == "auto":
             self._device = accelerator.device
 
-        # store n_channels so _get_momentfm_cache_key can use it
-        self._n_channels = X.shape[1] if len(X.shape) == 3 else 1
-
         cur_epoch = 0
         max_epoch = self.epochs
+        self._n_channels = X.shape[1] if len(X.shape) == 3 else 1
 
         # Lazy init: load (or retrieve cached) MOMENTPipeline backbone.
         # Calling _load_model() ensures the expensive from_pretrained() call
         # is executed at most once per unique configuration (multiton pattern).
         self.model = self._load_model()
-
         # preparing the datasets
         y_train, y_test, X_train, X_test = temporal_train_test_split(
             y, X, train_size=1 - self.train_val_split, test_size=self.train_val_split
@@ -553,17 +623,43 @@ class MomentFMClassifier(BaseClassifier):
             `MyClass(**params)` or `MyClass(**params[i])` creates a valid test instance.
             `create_test_instance` uses the first (or only) dictionary in `params`
         """
-        params_set = []
-        params1 = {"to_cpu_after_fit": True, "train_val_split": 0.0, "batch_size": 64}
-        params_set.append(params1)
+        test_config = {
+            "seq_len": 512,
+            "patch_len": 8,
+            "patch_stride_len": 8,
+            "d_model": 8,
+            "transformer_backbone": "tiny-random-t5",
+            "transformer_type": "encoder_only",
+            "randomly_initialize_backbone": True,
+            "enable_gradient_checkpointing": False,
+            "dropout": 0.1,
+            "transformer_config": {
+                "d_model": 8,
+                "d_ff": 16,
+                "num_layers": 1,
+                "num_decoder_layers": 1,
+                "num_heads": 2,
+                "vocab_size": 32,
+            },
+        }
+        params1 = {
+            "pretrained_model_name_or_path": None,
+            "config": deepcopy(test_config),
+            "device": "cpu",
+            "to_cpu_after_fit": True,
+            "train_val_split": 0.0,
+            "batch_size": 64,
+        }
         params2 = {
+            "pretrained_model_name_or_path": None,
+            "config": deepcopy(test_config),
+            "device": "cpu",
             "batch_size": 128,
             "to_cpu_after_fit": True,
             "train_val_split": 0.0,
         }
-        params_set.append(params2)
 
-        return params_set
+        return [params1, params2]
 
 
 def _run_epoch(

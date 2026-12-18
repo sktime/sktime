@@ -185,6 +185,7 @@ class TimerS1Forecaster(BaseForecaster):
         # CI and test flags
         # -----------------
         "tests:vm": True,
+        "serialization:skip": ("model_",),
         "tests:libs": ["sktime.libs.timer_s1"],
         "tests:specific": ["sktime.forecasting.tests.test_timer_s1"],
     }

@@ -343,3 +343,35 @@ def test_timemoe_fh_and_context_match_upstream_reference(
         rtol=_RTOL,
         atol=1e-4,
     )
+
+
+def test_timemoe_refit_after_pretrain_saves_fine_tuned_model(tmp_path):
+    """After pretrain, fit and a second fit, save still keeps the fine-tuned model."""
+    from zipfile import ZipFile
+
+    from sktime.utils._testing.hierarchical import _make_hierarchical
+
+    # tiny randomly initialized checkpoint, nothing is downloaded
+    params = TimeMoEForecaster.get_test_params()[0]
+    checkpoint = tmp_path / "checkpoint"
+    TimeMoEForecaster(**params)._load_model().save_pretrained(checkpoint)
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(2,), min_timepoints=30, max_timepoints=30, random_state=0
+    )
+    forecaster = TimeMoEForecaster(
+        model_path=str(checkpoint),
+        device="cpu",
+        context_length=8,
+        stride=1,
+        validation_split=None,
+        training_args=params["training_args"],
+    )
+    forecaster.pretrain(y_panel)
+    forecaster.fit(load_airline())
+    forecaster.fit(load_airline())
+
+    forecaster.save(tmp_path / "saved")
+    with ZipFile(tmp_path / "saved.zip") as file:
+        names = file.namelist()
+    assert any(name.startswith("_artifacts/model_/") for name in names)

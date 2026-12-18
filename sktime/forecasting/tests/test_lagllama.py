@@ -97,3 +97,40 @@ def test_lagllama_predict_proba_matches_predict_quantiles(hierarchical):
     pd.testing.assert_frame_equal(
         quantiles, pred_dist.quantile(alpha), check_dtype=False
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LagLlamaForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("copy_method", ["save", "deepcopy"])
+def test_lagllama_fit_after_copy_uses_pretrained_network(copy_method):
+    """fit after save or deepcopy of a pretrained forecaster keeps the fine-tuning."""
+    from copy import deepcopy
+
+    import torch
+
+    from sktime.base import load
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(2,), min_timepoints=60, max_timepoints=60, random_state=0
+    )
+    forecaster = LagLlamaForecaster(
+        context_length=32,
+        num_samples=10,
+        device="cpu",
+        trainer_kwargs={"max_epochs": 1},
+    )
+    forecaster.pretrain(y_panel, fh=[1, 2, 3])
+
+    if copy_method == "save":
+        copied = load(forecaster.save())
+    else:
+        copied = deepcopy(forecaster)
+    copied.fit(load_airline(), fh=[1, 2, 3])
+
+    pretrained = forecaster.prediction_net_.state_dict()
+    used = copied.predictor_.prediction_net.state_dict()
+    assert used.keys() == pretrained.keys()
+    for name, value in pretrained.items():
+        assert torch.equal(used[name].cpu(), value.cpu()), name

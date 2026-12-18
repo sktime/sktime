@@ -541,6 +541,7 @@ class TinyTimeMixerForecaster(BaseForecaster):
         "property:randomness": "stochastic",
         "capability:random_state": False,
         "capability:pretrain": True,
+        "serialization:native_artifacts": ("model_",),
         # testing configuration
         # ---------------------
         "tests:vm": True,

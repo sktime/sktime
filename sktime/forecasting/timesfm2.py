@@ -342,6 +342,7 @@ class TimesFM2Forecaster(BaseForecaster):
         "capability:insample": False,
         "capability:pred_int": True,
         "capability:pretrain": True,
+        "serialization:skip": ("model_",),
         # test and CI flags
         # -----------------
         "tests:vm": True,
@@ -390,6 +391,20 @@ class TimesFM2Forecaster(BaseForecaster):
 
         super().__init__()
 
+    def __dynamic_tags__(self):
+        """Set serialization tags conditional on model reconstruction."""
+        if (
+            self.model_path is None
+            or self.config is not None
+            or self.peft_config is not None
+        ):
+            self.set_tags(
+                **{
+                    "serialization:native_artifacts": ("model_",),
+                    "serialization:skip": (),
+                }
+            )
+
     def _pretrain(self, y, X=None, fh=None):
         """Pretrain forecaster on panel/global data (first batch).
 
@@ -412,6 +427,12 @@ class TimesFM2Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
+        self.set_tags(
+            **{
+                "serialization:native_artifacts": ("model_",),
+                "serialization:skip": (),
+            }
+        )
         self.model_ = self._load_model()
 
         context_length = self.model_.config.context_length
@@ -503,6 +524,14 @@ class TimesFM2Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
+        # a refit after pretrain resets the tags but keeps the fine-tuned model_
+        if self.state == "pretrained":
+            self.set_tags(
+                **{
+                    "serialization:native_artifacts": ("model_",),
+                    "serialization:skip": (),
+                }
+            )
         self.model_ = self._load_model()
         self.context_ = y
 
@@ -553,6 +582,7 @@ class TimesFM2Forecaster(BaseForecaster):
             Point predictions
         """
         self.model_ = self._load_model()
+        self.model_.eval()
 
         fh, preds_idx = self._validate_predict_fh(fh)
 
@@ -604,6 +634,7 @@ class TimesFM2Forecaster(BaseForecaster):
                 at quantile probability in second col index, for the row index.
         """
         self.model_ = self._load_model()
+        self.model_.eval()
 
         quantiles = self.model_.config.quantiles
 
@@ -734,6 +765,32 @@ class TimesFM2Forecaster(BaseForecaster):
 
         return self.model_
 
+    def _load_base_model_for_peft(self):
+        """Load the base TimesFM model needed to restore a PEFT adapter.
+
+        Not taken from the cache: PEFT injects the adapter into this model, which
+        would change the cached model that other forecasters share.
+        """
+        return _TimesFM2Loader(
+            key=None,
+            model_path=self.model_path,
+            config=self.config,
+            device_map=self.device_map,
+            dtype=self.dtype,
+            quantization_config=self.quantization_config,
+            peft_config=None,
+        ).load()
+
+    def _get_native_artifact_load_kwargs(self, name):
+        """Return native artifact load kwargs."""
+        if (
+            name == "model_"
+            and self.model_path is not None
+            and self.peft_config is not None
+        ):
+            return {"model": self._load_base_model_for_peft()}
+        return {}
+
     def _get_unique_key(self):
         """Build cache key for the multiton model loader.
 
@@ -821,13 +878,12 @@ class TimesFM2Forecaster(BaseForecaster):
         ]
 
 
-@_multiton
-class _CachedTimesFM2:
-    """Multiton-backed cache wrapper for a loaded TimesFM model.
+class _TimesFM2Loader:
+    """Loader for a TimesFM model, cached version is ``_CachedTimesFM2``.
 
-    Instances are keyed externally (via :class:`TimesFM2Forecaster`) so that
-    repeated forecasters with equivalent loading parameters can share a single
-    model instance in memory.
+    In ``_CachedTimesFM2``, instances are keyed externally (via
+    :class:`TimesFM2Forecaster`) so that repeated forecasters with equivalent
+    loading parameters can share a single model instance in memory.
 
     Parameters
     ----------
@@ -952,6 +1008,9 @@ class _CachedTimesFM2:
             model = model.to(dtype=self.dtype)
 
         return model
+
+
+_CachedTimesFM2 = _multiton(_TimesFM2Loader)
 
 
 def _get_timesfm_model_class(config):

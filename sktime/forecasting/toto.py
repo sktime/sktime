@@ -113,6 +113,7 @@ class TotoForecaster(BaseForecaster):
         "capability:insample": False,
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
+        "serialization:skip": ("forecaster_", "_series"),
         "capability:non_contiguous_X": False,
         # contribution and dependency tags
         "authors": [
@@ -226,6 +227,22 @@ class TotoForecaster(BaseForecaster):
             "scale_factor_exponent": self.scale_factor_exponent,
         }
 
+    def _get_series(self):
+        """Return Toto masked time series, rebuilding skipped wrapper if needed."""
+        if hasattr(self, "_series") and self._series is not None:
+            return self._series
+
+        from toto.data.util.dataset import MaskedTimeseries
+
+        return MaskedTimeseries(
+            series=self.input_series,
+            padding_mask=self._padding_mask,
+            id_mask=self._id_mask,
+            timestamp_seconds=self.timestamp_seconds,
+            time_interval_seconds=self.time_interval_seconds,
+            num_exogenous_variables=self._num_exog_,
+        )
+
     def __getstate__(self):
         """Return state for pickling, handling unpickleable Toto model."""
         state = self.__dict__.copy()
@@ -271,7 +288,6 @@ class TotoForecaster(BaseForecaster):
         self._cur_y = y
         self._cur_X = X
         import torch
-        from toto.data.util.dataset import MaskedTimeseries
 
         if self.device is None:
             self._device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -300,15 +316,6 @@ class TotoForecaster(BaseForecaster):
         self.time_interval_seconds = torch.full(
             (self.input_series.shape[0],), 60 * 15, dtype=torch.float32
         ).to(self._device)
-
-        self._series = MaskedTimeseries(
-            series=self.input_series,
-            padding_mask=self._padding_mask,
-            id_mask=self._id_mask,
-            timestamp_seconds=self.timestamp_seconds,
-            time_interval_seconds=self.time_interval_seconds,
-            num_exogenous_variables=self._num_exog_,
-        )
 
         # Load the model eagerly at fit-time so it is ready for predict.
         self.forecaster_ = self._load_forecaster()
@@ -478,6 +485,10 @@ class TotoForecaster(BaseForecaster):
             device=self._device,
         )
         cached.forecaster = _TotoInference(lightning_module.model)
+        # a forecaster_ from an earlier fit holds the old model. Remove it, so that
+        # the next fit loads the fine-tuned model from the cache. It is not set here:
+        # pretrain would track it, and clone would then deepcopy the whole model.
+        self.__dict__.pop("forecaster_", None)
 
         # Record the device as a picklable pretrained attribute
         self.pretrain_device_ = self._device
@@ -515,18 +526,14 @@ class TotoForecaster(BaseForecaster):
 
         future_exog = self._build_future_exog(X, prediction_length)
 
-        forecaster = _CachedTotoForecaster(
-            key=self._get_toto_key(),
-            toto_kwargs=self._get_toto_kwargs(),
-            device=self._device,
-        ).load_from_checkpoint()
+        self.forecaster_ = self._load_forecaster()
 
         torch.manual_seed(self._seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(self._seed)
 
-        forecast = forecaster.forecast(
-            self._series,
+        forecast = self.forecaster_.forecast(
+            self._get_series(),
             prediction_length=prediction_length,
             num_samples=self.num_samples,
             samples_per_batch=self.samples_per_batch,
@@ -669,18 +676,14 @@ class TotoForecaster(BaseForecaster):
 
         future_exog = self._build_future_exog(X, prediction_length)
 
-        forecaster = _CachedTotoForecaster(
-            key=self._get_toto_key(),
-            toto_kwargs=self._get_toto_kwargs(),
-            device=self._device,
-        ).load_from_checkpoint()
+        self.forecaster_ = self._load_forecaster()
 
         torch.manual_seed(self._seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(self._seed)
 
-        forecast = forecaster.forecast(
-            self._series,
+        forecast = self.forecaster_.forecast(
+            self._get_series(),
             prediction_length=prediction_length,
             num_samples=self.num_samples,
             samples_per_batch=self.samples_per_batch,

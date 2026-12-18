@@ -78,6 +78,7 @@ class MantisForecaster(BaseForecaster):
         "X_inner_mtype": "pd.DataFrame",
         "requires-fh-in-fit": False,
         "property:randomness": "stochastic",
+        "serialization:skip": ("trainer_",),
         # CI and testing tags
         # -------------------
         "tests:vm": True,

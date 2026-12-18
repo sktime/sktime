@@ -134,6 +134,7 @@ class TiRexForecaster(BaseForecaster):
         "capability:multivariate": False,
         "capability:exogenous": False,
         "requires-fh-in-fit": False,
+        "serialization:skip": ("model_",),
         "capability:insample": False,
         # CI and test flags
         # -----------------
@@ -254,6 +255,12 @@ class TiRexForecaster(BaseForecaster):
             Point forecasts, same type as seen in _fit (as in "y_inner_mtype" tag).
         """
         # implement here
+        if not hasattr(self, "model_") or self.model_ is None:
+            # same resolved device as in _fit, not "auto"
+            key = _tirex_cache_key(self.model, self._device)
+            self.model_ = _cached_TiRex(
+                key=key, model=self.model, device=self._device
+            ).load()
 
         y = self._cur_y
         context_values = y.to_numpy()[None, :]
