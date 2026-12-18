@@ -5,9 +5,11 @@
 __author__ = ["fkiraly", "mloning"]
 __all__ = ["FeatureUnion"]
 
+import numpy as np
 import pandas as pd
 
 from sktime.base._meta import _HeterogenousMetaEstimator
+from sktime.datatypes._utilities import _is_monotonic_time_index
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.multiindex import flatten_multiindex
 
@@ -241,6 +243,20 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
         Xt = pd.concat(
             Xt_list, axis=1, keys=transformer_names, names=["transformer", "variable"]
         )
+
+        # An outer join can append earlier time points after later ones.
+        output_scitype = self.get_tag("scitype:transform-output")
+        if output_scitype in ("Series", "Panel") and not _is_monotonic_time_index(
+            Xt.index
+        ):
+            if isinstance(Xt.index, pd.MultiIndex):
+                # Order by time without changing the first-seen instance order.
+                index = Xt.index.set_names([None] * Xt.index.nlevels)
+                instances, _ = index.droplevel(-1).factorize(use_na_sentinel=False)
+                order = np.lexsort((index.get_level_values(-1), instances))
+                Xt = Xt.iloc[order]
+            else:
+                Xt = Xt.sort_index(kind="stable")
 
         if self.flatten_transform_index:
             Xt.columns = flatten_multiindex(Xt.columns)
