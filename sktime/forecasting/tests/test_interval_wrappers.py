@@ -279,3 +279,10 @@ def test_enbpi_update_params_false_backfill_preserves_calibration():
     f_backfill.update(y.iloc[[41]], update_params=True)
     assert len(f_backfill._calib_y) == len(f_backfill._cur_y)
     assert f_backfill.indexes.shape[1] == len(f_backfill._calib_y)
+
+    # Updating with only an earlier timestamp (9) keeps cutoffs at 39 and fh at 40..42
+    f_earlier = _make_forecaster().fit(y_train, fh=[1, 2, 3])
+    f_earlier.update(y.iloc[[9]], update_params=False)
+    assert f_earlier.cutoff == y_train.index[-1]
+    assert all(m.cutoff == y_train.index[-1] for m in f_earlier.forecasters)
+    assert f_earlier.predict().index.equals(pd.RangeIndex(40, 43))

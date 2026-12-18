@@ -266,8 +266,17 @@ class EnbPIForecaster(BaseForecaster):
         if update_params:
             self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
         else:
+            self._set_cutoff_from_y(self._cur_y)
             for forecaster in self.forecasters:
-                forecaster.update(y=y, X=X, update_params=False)
+                cutoff = forecaster.cutoff
+                if cutoff is None:
+                    y_new = y
+                else:
+                    cutoff_val = cutoff[0] if isinstance(cutoff, pd.Index) else cutoff
+                    y_new = y.loc[y.index > cutoff_val]
+                if len(y_new) > 0:
+                    X_new = X.loc[X.index.isin(y_new.index)] if X is not None else None
+                    forecaster.update(y=y_new, X=X_new, update_params=False)
         return self
 
     @classmethod
