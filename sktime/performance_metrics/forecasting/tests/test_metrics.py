@@ -792,3 +792,53 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "bad_sp",
+    [0, -1, -2, 1.5, True, False, np.bool_(True), np.timedelta64(1, "D"), "1"],
+)
+def test_mase_invalid_sp_raises(bad_sp):
+    """MeanAbsoluteScaledError and mean_absolute_scaled_error reject invalid sp."""
+    from sktime.performance_metrics.forecasting import (
+        MeanAbsoluteScaledError,
+        mean_absolute_scaled_error,
+    )
+
+    y_train = pd.Series([10.0, 15.0, 12.0, 20.0, 10.0, 15.0])
+    y_true = pd.Series([15.0, 12.0])
+    y_pred = pd.Series([14.0, 13.0])
+
+    with pytest.raises(ValueError, match="positive integer"):
+        MeanAbsoluteScaledError(sp=bad_sp)(y_true, y_pred, y_train=y_train)
+    with pytest.raises(ValueError, match="positive integer"):
+        mean_absolute_scaled_error(y_true, y_pred, sp=bad_sp, y_train=y_train)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_mase_numpy_int_sp_accepted():
+    """MeanAbsoluteScaledError accepts positive NumPy integer sp values."""
+    from sktime.performance_metrics.forecasting import (
+        MeanAbsoluteScaledError,
+        mean_absolute_scaled_error,
+    )
+
+    y_train = pd.Series([10.0, 15.0, 12.0, 20.0, 10.0, 15.0])
+    y_true = pd.Series([15.0, 12.0])
+    y_pred = pd.Series([14.0, 13.0])
+
+    assert np.isclose(
+        MeanAbsoluteScaledError(sp=np.int64(2))(y_true, y_pred, y_train=y_train),
+        MeanAbsoluteScaledError(sp=2)(y_true, y_pred, y_train=y_train),
+    )
+    assert np.isclose(
+        mean_absolute_scaled_error(y_true, y_pred, sp=np.int64(2), y_train=y_train),
+        mean_absolute_scaled_error(y_true, y_pred, sp=2, y_train=y_train),
+    )
