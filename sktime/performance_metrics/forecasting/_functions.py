@@ -2775,6 +2775,8 @@ def _exp_minus_linear(z):
         z = z.astype("float64")
     small = np.abs(z) <= 0.25
     direct = np.expm1(z) - z
+    if not small.any():
+        return np.asarray(direct)
     # series only on small values, so large inputs do not overflow here
     zs = np.where(small, z, 0)
     # sum_{k>=2} z**k / k! = z**2 / 2 * (1 + z / 3 * (1 + z / 4 * (1 + ...)))
