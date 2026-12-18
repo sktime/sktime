@@ -1235,13 +1235,17 @@ def median_squared_error(
     np.float64(0.85)
     """  # noqa: E501
     _, y_true, y_pred, multioutput = _check_reg_targets(y_true, y_pred, multioutput)
+    # promote to float64 so that integer dtypes cannot overflow in subtraction
+    squared_errors = np.square(
+        np.asarray(y_pred, dtype="float64") - np.asarray(y_true, dtype="float64")
+    )
     if horizon_weight is None:
-        output_errors = np.median(np.square(y_pred - y_true), axis=0)
+        output_errors = np.median(squared_errors, axis=0)
 
     else:
         check_consistent_length(y_true, horizon_weight)
         output_errors = _weighted_percentile(
-            np.square(y_pred - y_true), sample_weight=horizon_weight
+            squared_errors, sample_weight=horizon_weight
         )
 
     if square_root:
