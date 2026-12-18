@@ -2,16 +2,16 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implements a composite Time series Forest Regressor that accepts a pipeline."""
 
-__author__ = ["mloning", "AyushmaanSeth"]
+__author__ = ["mloning", "AyushmaanSeth", "shubham5080"]
 __all__ = ["ComposableTimeSeriesForestRegressor"]
 
 import numbers
 
 import numpy as np
 from sklearn.ensemble._base import _partition_estimators
-from sklearn.ensemble._forest import (
+from sktime.base._panel.forest._composable import (
     _generate_unsampled_indices,
-    _get_n_samples_bootstrap,
+    _n_samples_bootstrap,
 )
 from sklearn.metrics import r2_score
 from sklearn.pipeline import Pipeline
@@ -20,7 +20,6 @@ from sklearn.tree import DecisionTreeRegressor
 from sktime.base._panel.forest._composable import BaseTimeSeriesForest
 from sktime.regression.base import BaseRegressor
 from sktime.utils.slope_and_trend import _slope
-from sktime.utils.validation.panel import check_X, check_X_y
 from sktime.utils.warnings import warn
 
 
@@ -171,8 +170,14 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
     """
 
     _tags = {
+        # packaging info
+        # --------------
+        "authors": ["mloning", "AyushmaanSeth", "shubham5080"],
         "python_dependencies": ["joblib"],
-        "X_inner_mtype": "nested_univ",  # nested pd.DataFrame
+        # estimator type
+        # --------------
+        # equal-length panels; drop outdated nested_univ (part of #10716)
+        "X_inner_mtype": "numpy3D",
         "capability:random_state": True,
         "property:randomness": "derandomized",
         # CI and test flags
@@ -200,7 +205,6 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
         warm_start=False,
         max_samples=None,
     ):
-        self.estimator = estimator
         # Assign values, even though passed on to base estimator below,
         # necessary here for cloning
         self.criterion = criterion
@@ -227,6 +231,10 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
             max_samples=max_samples,
         )
         BaseRegressor.__init__(self)
+
+        # sklearn BaseForest uses the name ``estimator`` for its base tree;
+        # restore the user pipeline after that init so it is not wiped.
+        self.estimator = estimator
 
         # We need to add is-fitted state when inheriting from scikit-learn
         self._is_fitted = False
@@ -328,28 +336,19 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
             self.__setattr__(pname, pval)
 
     def _predict(self, X):
-        """Predict class for X.
-
-        The predicted class of an input sample is a vote by the trees in
-        the forest, weighted by their probability estimates. That is,
-        the predicted class is the one with highest mean probability
-        estimate across the trees.
+        """Predict regression targets for X.
 
         Parameters
         ----------
-        X : array-like or sparse matrix of shape (n_samples, n_features)
-            The input samples. Internally, its dtype will be converted to
-            ``dtype=np.float32``. If a sparse matrix is provided, it will be
-            converted into a sparse ``csr_matrix``.
+        X : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints)
+            Equal-length panel in numpy3D format (``X_inner_mtype``).
 
         Returns
         -------
-        y : array-like of shape (n_samples,) or (n_samples, n_outputs)
-            The predicted classes.
+        y : array-like of shape (n_instances,) or (n_instances, n_outputs)
+            The predicted targets.
         """
         from joblib import Parallel, delayed
-
-        X = check_X(X, enforce_univariate=True)
 
         X = self._validate_X_predict(X)
 
@@ -365,20 +364,20 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
 
     def _set_oob_score(self, X, y):
         """Compute out-of-bag scores."""
-        X, y = check_X_y(X, y, enforce_univariate=True)
-
+        # X is numpy3D; instance count comes from y (same as bootstrap sizing).
         n_samples = y.shape[0]
 
         predictions = np.zeros((n_samples, self.n_outputs_))
         n_predictions = np.zeros((n_samples, self.n_outputs_))
 
-        n_samples_bootstrap = _get_n_samples_bootstrap(n_samples, self.max_samples)
+        n_samples_bootstrap = _n_samples_bootstrap(n_samples, self.max_samples)
 
         for estimator in self.estimators_:
             final_estimator = estimator.steps[-1][1]
             unsampled_indices = _generate_unsampled_indices(
                 final_estimator.random_state, n_samples, n_samples_bootstrap
             )
+            # numpy3D: axis 0 is instances
             p_estimator = estimator.predict(X[unsampled_indices, :], check_input=False)
 
             if self.n_outputs_ == 1:

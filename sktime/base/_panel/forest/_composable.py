@@ -2,9 +2,10 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implements base class for time series forests."""
 
-__author__ = ["mloning", "AyushmaanSeth"]
+__author__ = ["mloning", "AyushmaanSeth", "shubham5080"]
 __all__ = ["BaseTimeSeriesForest"]
 
+import inspect
 from abc import abstractmethod
 from warnings import catch_warnings, simplefilter
 
@@ -15,14 +16,58 @@ from sklearn.base import clone
 from sklearn.ensemble._forest import (
     MAX_INT,
     BaseForest,
-    _generate_sample_indices,
-    _get_n_samples_bootstrap,
+    _generate_sample_indices as _sk_generate_sample_indices,
+    _generate_unsampled_indices as _sk_generate_unsampled_indices,
+    _get_n_samples_bootstrap as _sk_get_n_samples_bootstrap,
 )
 from sklearn.exceptions import DataConversionWarning
 from sklearn.utils import check_array, check_random_state, compute_sample_weight
 
 from sktime.utils.random_state import set_random_state
 from sktime.utils.warnings import warn
+
+
+def _call_with_optional_sample_weight(func, *args, sample_weight=None):
+    """Call a sklearn forest helper that gained ``sample_weight`` in 1.9+."""
+    if "sample_weight" in inspect.signature(func).parameters:
+        return func(*args, sample_weight)
+    return func(*args)
+
+
+def _n_samples_bootstrap(n_samples, max_samples, sample_weight=None):
+    """sklearn ``_get_n_samples_bootstrap`` across versions."""
+    return _call_with_optional_sample_weight(
+        _sk_get_n_samples_bootstrap,
+        n_samples,
+        max_samples,
+        sample_weight=sample_weight,
+    )
+
+
+def _generate_sample_indices(
+    random_state, n_samples, n_samples_bootstrap, sample_weight=None
+):
+    """sklearn ``_generate_sample_indices`` across versions."""
+    return _call_with_optional_sample_weight(
+        _sk_generate_sample_indices,
+        random_state,
+        n_samples,
+        n_samples_bootstrap,
+        sample_weight=sample_weight,
+    )
+
+
+def _generate_unsampled_indices(
+    random_state, n_samples, n_samples_bootstrap, sample_weight=None
+):
+    """sklearn ``_generate_unsampled_indices`` across versions."""
+    return _call_with_optional_sample_weight(
+        _sk_generate_unsampled_indices,
+        random_state,
+        n_samples,
+        n_samples_bootstrap,
+        sample_weight=sample_weight,
+    )
 
 
 def _parallel_build_trees(
@@ -45,14 +90,19 @@ def _parallel_build_trees(
     final_estimator = tree.steps[-1][1]
 
     if forest.bootstrap:
-        n_samples = X.shape[0]
+        # Instance count from y — X.shape[0] is wrong for some panel mtypes
+        # (e.g. pd-multiindex rows are time points, not instances).
+        n_samples = y.shape[0]
         if sample_weight is None:
             curr_sample_weight = np.ones((n_samples,), dtype=np.float64)
         else:
             curr_sample_weight = sample_weight.copy()
 
         indices = _generate_sample_indices(
-            final_estimator.random_state, n_samples, n_samples_bootstrap
+            final_estimator.random_state,
+            n_samples,
+            n_samples_bootstrap,
+            sample_weight=sample_weight,
         )
         sample_counts = np.bincount(indices, minlength=n_samples)
         curr_sample_weight *= sample_counts
@@ -184,9 +234,11 @@ class BaseTimeSeriesForest(BaseForest):
             else:
                 sample_weight = expanded_class_weight
 
-        # Get bootstrap sample size
-        n_samples_bootstrap = _get_n_samples_bootstrap(
-            n_samples=X.shape[0], max_samples=self.max_samples
+        # Get bootstrap sample size from instance count (y), not X.shape[0]
+        n_samples_bootstrap = _n_samples_bootstrap(
+            n_samples=y.shape[0],
+            max_samples=self.max_samples,
+            sample_weight=sample_weight,
         )
 
         # Check parameters
