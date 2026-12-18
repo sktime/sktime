@@ -110,6 +110,75 @@ def test_linex_class():
     assert np.allclose(linex_error(y_true, y_pred), 0.30917568000716666)
 
 
+def _linex_reference(z):
+    """High precision value of exp(z) - z - 1 for a float z, as a float."""
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 80
+        d = Decimal(float(z))
+        return float(d.exp() - d - 1)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_linex_small_residuals_are_accurate_and_non_negative(dtype):
+    """Linex loss exp(z) - z - 1 must stay non-negative and accurate near zero.
+
+    Failure case: the direct formula cancels all digits for small ``z``, so a
+    float32 residual of 3e-8 gave a negative loss while a perfect forecast gave 0.
+    """
+    from sktime.performance_metrics.forecasting import (
+        MeanLinexError,
+        mean_linex_error,
+    )
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    # both signs and zero, ordinary and small residuals
+    errors = np.array([3e-8, -3e-8, 1e-4, -1e-4, 0.1, -0.1, 0.3, -0.3, 2.0, -2.0, 0.0])
+    errors = errors.astype(dtype)
+    zeros = np.zeros_like(errors)
+    for a in [1.0, -1.0]:
+        loss = _linex_error(errors, zeros, a=a)
+        assert loss.dtype == dtype
+        assert np.all(loss >= 0)
+        expected = [_linex_reference(a * float(e)) for e in errors]
+        rtol = 1e-5 if dtype == np.float32 else 1e-12
+        assert np.allclose(loss, expected, rtol=rtol, atol=0)
+        assert loss[-1] == 0
+
+    # aggregate metric and class, the case reported for float32
+    y = np.full(3, 3e-8, dtype=dtype)
+    for metric in [MeanLinexError(), MeanLinexError(a=-1)]:
+        assert metric(y, y) == 0
+        for sign in [1, -1]:
+            loss = metric(sign * y, np.zeros_like(y))
+            assert loss > 0
+            a = metric.get_params()["a"]
+            expected = _linex_reference(a * sign * float(y[0]))
+            assert np.isclose(loss, expected, rtol=rtol, atol=0)
+    assert mean_linex_error(y, np.zeros_like(y), b=2) > 0
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_linex_extreme_residuals_unchanged():
+    """Large residuals keep the behaviour of the direct formula."""
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    zeros = np.zeros(3)
+    with np.errstate(over="ignore"):
+        loss = _linex_error(np.array([800.0, -800.0, np.nan]), zeros)
+    assert np.isinf(loss[0])
+    assert np.isclose(loss[1], 799.0)
+    assert np.isnan(loss[2])
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",

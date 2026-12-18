@@ -2757,8 +2757,32 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
         raise ValueError("`b` must be an int or float greater than zero.")
     error = y_true - y_pred
     a_error = a * error
-    linex_error = b * (np.exp(a_error) - a_error - 1)
+    linex_error = b * _exp_minus_linear(a_error)
     return linex_error
+
+
+def _exp_minus_linear(z):
+    """Calculate exp(z) - z - 1 without cancellation error near zero.
+
+    Computing ``np.exp(z) - z - 1`` directly loses all significant digits for
+    small ``z``, and can return a negative value although the result is
+    non-negative for every real ``z``. For ``|z| <= 0.25`` the Taylor series
+    ``z**2/2 + z**3/6 + ...`` is used, otherwise ``np.expm1(z) - z``.
+    Floating-point inputs retain their dtype.
+    """
+    z = np.asarray(z)
+    if not np.issubdtype(z.dtype, np.floating):
+        z = z.astype("float64")
+    small = np.abs(z) <= 0.25
+    direct = np.expm1(z) - z
+    # series only on small values, so large inputs do not overflow here
+    zs = np.where(small, z, 0)
+    # sum_{k>=2} z**k / k! = z**2 / 2 * (1 + z / 3 * (1 + z / 4 * (1 + ...)))
+    acc = np.ones_like(zs)
+    for k in range(18, 2, -1):
+        acc = 1 + acc * zs / k
+    series = zs * zs / 2 * acc
+    return np.where(small, series, direct)
 
 
 def mean_squared_log_error(
