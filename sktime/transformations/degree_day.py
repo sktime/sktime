@@ -158,7 +158,7 @@ class DegreeDayFeatures(BaseTransformer):
         else:
             tmax, tmin = self._extract_tmax_tmin(X)
             tmax, tmin = self._handle_inverted_min_max(X, tmax, tmin)
-            tmean = (tmax + tmin) / 2.0
+            tmean = (tmax.astype(float) + tmin.astype(float)) / 2.0
 
         hdd = (self.base_temp - tmean).clip(lower=0)
         cdd = (tmean - self.base_temp).clip(lower=0)
