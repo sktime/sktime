@@ -161,6 +161,9 @@ class KLDivergenceSingleExponential(_KLDivergenceLaplaceBase):
             rolling_var = (
                 pd.DataFrame(y_true_vals).expanding().var(ddof=0).to_numpy()
             ).reshape(y_true_vals.shape)
+            # pandas skips NaN; keep every later variance NaN, as before
+            seen_non_finite = np.cumsum(~np.isfinite(y_true_vals), axis=0) > 0
+            rolling_var = np.where(seen_non_finite, np.nan, rolling_var)
 
             sigma = np.zeros_like(y_true_vals, dtype=np.float64)
             sigma[1:] = np.sqrt(np.maximum(rolling_var[: n - 1], 0.0))

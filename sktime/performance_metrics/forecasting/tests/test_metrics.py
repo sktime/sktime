@@ -569,6 +569,47 @@ def test_kl_metrics_shift_invariant(metric_name, window):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize(
+    "metric_name",
+    [
+        "KLDivergenceNormal",
+        "KLDivergenceSingleExponential",
+        "KLDivergenceDoubleExponential",
+    ],
+)
+def test_kl_metrics_expanding_scale_after_nan(metric_name):
+    """Test that a NaN in y_true makes every later expanding-window scale NaN.
+
+    The expanding window covers all earlier values, so once a value is missing
+    the scale is undefined. pandas' expanding variance would skip the NaN.
+    """
+    from sktime.performance_metrics import forecasting
+
+    metric = getattr(forecasting, metric_name)()
+    if hasattr(metric, "_compute_rolling_var"):
+        compute_scale = metric._compute_rolling_var
+    else:
+        compute_scale = metric._compute_rolling_scale
+    eps = np.finfo(np.float64).eps
+
+    y_true = np.array([3.0, 5.0, np.nan, 7.0, 4.0, 6.0])
+    # the scale at index i uses y_true[:i], so it is NaN from index 3 on
+    expected_nan = [False, False, False, True, True, True]
+
+    scale = compute_scale(y_true, eps)
+    np.testing.assert_array_equal(np.isnan(scale), expected_nan)
+
+    # multivariate: only the column with the NaN is affected
+    y_true_2d = np.column_stack([y_true, np.arange(6.0)])
+    scale_2d = compute_scale(y_true_2d, eps)
+    np.testing.assert_array_equal(np.isnan(scale_2d[:, 0]), expected_nan)
+    assert not np.isnan(scale_2d[:, 1]).any()
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_theilu2_class():
     """Test TheilU2 (Theil's U2 statistic).
 
