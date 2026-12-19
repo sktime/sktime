@@ -67,7 +67,7 @@ class _PredictProbaMixin:
             # now columns of pred need to be multiplied
             # to match the multi-index of int_idx
             nc = len(coverage)
-            pred_int = pred_int.iloc[:, np.repeat(np.arange(pred_int.shape[1]), nc)]
+            pred_int = pred.iloc[:, np.repeat(np.arange(pred.shape[1]), nc)]
             # now duplicate every column for lower / upper
             # not two copies but duplicate columns next to each other
             pred_int = pred_int.iloc[:, np.repeat(np.arange(pred_int.shape[1]), 2)]
@@ -145,7 +145,7 @@ class _PredictProbaMixin:
             # now columns of pred need to be multiplied
             # to match the multi-index of int_idx
             na = len(alpha)
-            pred_q = pred_int.iloc[:, np.repeat(np.arange(pred_q.shape[1]), na)]
+            pred_q = pred.iloc[:, np.repeat(np.arange(pred.shape[1]), na)]
             pred_q.columns = int_idx
 
             return pred_q

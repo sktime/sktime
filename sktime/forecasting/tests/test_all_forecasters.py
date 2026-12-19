@@ -489,9 +489,7 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         y_train = _make_series(n_columns=n_columns, index_type=index_type)
         object_instance.fit(y_train, fh=fh_int_oos)
 
-        pred_ints = object_instance.predict_interval(
-            fh=fh_int_oos, coverage=coverage
-        )
+        pred_ints = object_instance.predict_interval(fh=fh_int_oos, coverage=coverage)
         _check_predict_intervals(
             pred_ints,
             y_train,
@@ -962,9 +960,7 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         y_pred_int = object_instance.predict_interval(X=X_test)
 
         assert isinstance(y_pred_int, pd.DataFrame)
-        assert check_is_mtype(
-            y_pred_int, "pd_multiindex_hier", msg_return_dict="list"
-        )
+        assert check_is_mtype(y_pred_int, "pd_multiindex_hier", msg_return_dict="list")
 
         if len(y_pred_int.index) == len(X_test.index):
             assert np.all(y_pred_int.index == X_test.index)
@@ -974,9 +970,7 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         y_pred_q = object_instance.predict_quantiles(X=X_test)
 
         assert isinstance(y_pred_q, pd.DataFrame)
-        assert check_is_mtype(
-            y_pred_q, "pd_multiindex_hier", msg_return_dict="list"
-        )
+        assert check_is_mtype(y_pred_q, "pd_multiindex_hier", msg_return_dict="list")
 
         if len(y_pred_q.index) == len(X_test.index):
             assert np.all(y_pred_q.index == X_test.index)
