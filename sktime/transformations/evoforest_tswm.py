@@ -823,14 +823,14 @@ class EvoForestTSWM(BaseTransformer):
         # packaging info
         # --------------
         "python_dependencies": "numba",
-        "authors": ["EvoForest"],
+        "authors": ["EvoForest", "shubham5080"],
         # estimator type
         # --------------
         "object_type": "transformer",
         "scitype:transform-input": "Series",
         "scitype:transform-output": "Primitives",
         "scitype:instancewise": True,
-        "X_inner_mtype": "nested_univ",
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         "y_inner_mtype": "None",
         "fit_is_empty": True,
         "capability:multivariate": True,
@@ -850,11 +850,14 @@ class EvoForestTSWM(BaseTransformer):
             raise ValueError(
                 f"pooling must be 'full' or 'pruned', got {self.pooling!r}"
             )
+        # X: pd.DataFrame with MultiIndex (instance, time); columns = channels
+        instance_idx = X.index.get_level_values(0).unique()
+        cols = list(X.columns)
         instances = [
-            [np.asarray(row[c], dtype=float) for c in X.columns]
-            for _, row in X.iterrows()
+            [np.asarray(X.xs(i, level=0)[c], dtype=float) for c in cols]
+            for i in instance_idx
         ]
-        return pd.DataFrame(_encode(instances, self.pooling), index=X.index)
+        return pd.DataFrame(_encode(instances, self.pooling), index=instance_idx)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
