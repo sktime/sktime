@@ -2,9 +2,10 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implements base class for time series forests."""
 
-__author__ = ["mloning", "AyushmaanSeth"]
+__author__ = ["mloning", "AyushmaanSeth", "shubham5080"]
 __all__ = ["BaseTimeSeriesForest"]
 
+import inspect
 from abc import abstractmethod
 from warnings import catch_warnings, simplefilter
 
@@ -15,14 +16,80 @@ from sklearn.base import clone
 from sklearn.ensemble._forest import (
     MAX_INT,
     BaseForest,
-    _generate_sample_indices,
-    _get_n_samples_bootstrap,
+)
+from sklearn.ensemble._forest import (
+    _generate_sample_indices as _sk_generate_sample_indices,
+)
+from sklearn.ensemble._forest import (
+    _generate_unsampled_indices as _sk_generate_unsampled_indices,
+)
+from sklearn.ensemble._forest import (
+    _get_n_samples_bootstrap as _sk_get_n_samples_bootstrap,
 )
 from sklearn.exceptions import DataConversionWarning
 from sklearn.utils import check_array, check_random_state, compute_sample_weight
 
 from sktime.utils.random_state import set_random_state
 from sktime.utils.warnings import warn
+
+
+def _call_with_optional_sample_weight(func, *args, sample_weight=None):
+    """Call a sklearn forest helper that gained ``sample_weight`` in 1.9+."""
+    if "sample_weight" in inspect.signature(func).parameters:
+        return func(*args, sample_weight)
+    return func(*args)
+
+
+def _take_instances(X, indices):
+    """Subset a panel ``X`` by instance indices, keeping bootstrap repeats.
+
+    ``X[indices]`` is invalid for nested pandas panels (it selects columns).
+    numpy3D uses axis 0; nested / 2D frames use ``iloc``.
+    """
+    indices = np.asarray(indices)
+    if isinstance(X, np.ndarray):
+        return X[indices]
+    if isinstance(X, pd.DataFrame):
+        return X.iloc[indices].reset_index(drop=True)
+    if isinstance(X, (list, tuple)):
+        return [X[i] for i in indices]
+    return X[indices]
+
+
+def _n_samples_bootstrap(n_samples, max_samples, sample_weight=None):
+    """Sklearn ``_get_n_samples_bootstrap`` across versions."""
+    return _call_with_optional_sample_weight(
+        _sk_get_n_samples_bootstrap,
+        n_samples,
+        max_samples,
+        sample_weight=sample_weight,
+    )
+
+
+def _generate_sample_indices(
+    random_state, n_samples, n_samples_bootstrap, sample_weight=None
+):
+    """Sklearn ``_generate_sample_indices`` across versions."""
+    return _call_with_optional_sample_weight(
+        _sk_generate_sample_indices,
+        random_state,
+        n_samples,
+        n_samples_bootstrap,
+        sample_weight=sample_weight,
+    )
+
+
+def _generate_unsampled_indices(
+    random_state, n_samples, n_samples_bootstrap, sample_weight=None
+):
+    """Sklearn ``_generate_unsampled_indices`` across versions."""
+    return _call_with_optional_sample_weight(
+        _sk_generate_unsampled_indices,
+        random_state,
+        n_samples,
+        n_samples_bootstrap,
+        sample_weight=sample_weight,
+    )
 
 
 def _parallel_build_trees(
@@ -45,14 +112,19 @@ def _parallel_build_trees(
     final_estimator = tree.steps[-1][1]
 
     if forest.bootstrap:
-        n_samples = X.shape[0]
+        # Instance count from y — X.shape[0] is wrong for some panel mtypes
+        # (e.g. pd-multiindex rows are time points, not instances).
+        n_samples = y.shape[0]
         if sample_weight is None:
             curr_sample_weight = np.ones((n_samples,), dtype=np.float64)
         else:
             curr_sample_weight = sample_weight.copy()
 
         indices = _generate_sample_indices(
-            final_estimator.random_state, n_samples, n_samples_bootstrap
+            final_estimator.random_state,
+            n_samples,
+            n_samples_bootstrap,
+            sample_weight=sample_weight,
         )
         sample_counts = np.bincount(indices, minlength=n_samples)
         curr_sample_weight *= sample_counts
@@ -63,7 +135,9 @@ def _parallel_build_trees(
                 curr_sample_weight *= compute_sample_weight("auto", y, indices)
         elif class_weight == "balanced_subsample":
             curr_sample_weight *= compute_sample_weight("balanced", y, indices)
-        tree.fit(X, y)
+        # Fit on the bootstrap sample so OOB rows are unseen by this tree.
+        # Duplicate indices encode with-replacement draws (sklearn forest parity).
+        tree.fit(_take_instances(X, indices), y[indices])
     else:
         tree.fit(X, y)
 
@@ -143,6 +217,8 @@ class BaseTimeSeriesForest(BaseForest):
         from joblib import Parallel, delayed
         from scipy.sparse import issparse
 
+        self._bootstrap_sample_weight = None
+
         # Validate or convert input data
         if sample_weight is not None:
             sample_weight = check_array(sample_weight, ensure_2d=False)
@@ -184,9 +260,19 @@ class BaseTimeSeriesForest(BaseForest):
             else:
                 sample_weight = expanded_class_weight
 
-        # Get bootstrap sample size
-        n_samples_bootstrap = _get_n_samples_bootstrap(
-            n_samples=X.shape[0], max_samples=self.max_samples
+        # Persist the latest draw weight, and keep a per-tree copy so warm-start
+        # refits can replay each retained tree's original bootstrap weights.
+        # ``balanced_subsample`` with bootstrap leaves this None, matching fit.
+        self._bootstrap_sample_weight = sample_weight
+        stored_weight = (
+            None if sample_weight is None else np.array(sample_weight, copy=True)
+        )
+
+        # Get bootstrap sample size from instance count (y), not X.shape[0]
+        n_samples_bootstrap = _n_samples_bootstrap(
+            n_samples=y.shape[0],
+            max_samples=self.max_samples,
+            sample_weight=sample_weight,
         )
 
         # Check parameters
@@ -200,6 +286,9 @@ class BaseTimeSeriesForest(BaseForest):
         if not self.warm_start or not hasattr(self, "estimators_"):
             # Free allocated memory, if any
             self.estimators_ = []
+            self._bootstrap_sample_weights = []
+        elif not hasattr(self, "_bootstrap_sample_weights"):
+            self._bootstrap_sample_weights = [None] * len(self.estimators_)
 
         n_more_estimators = self.n_estimators - len(self.estimators_)
 
@@ -251,6 +340,9 @@ class BaseTimeSeriesForest(BaseForest):
 
             # Collect newly grown trees
             self.estimators_.extend(trees)
+            self._bootstrap_sample_weights.extend(
+                [None if stored_weight is None else stored_weight.copy() for _ in trees]
+            )
 
         if self.oob_score:
             self._set_oob_score(X, y)
