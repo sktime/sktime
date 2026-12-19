@@ -4154,6 +4154,39 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+# Distribution tags
+# -----------------
+
+
+class capabilities__exact(_BaseTag):
+    """Capability: methods returning numerically exact results for a distribution.
+
+    - String name: ``"capabilities:exact"``
+    - Public capability tag
+    - Values: string or list of strings
+    - Example: ``["mean", "var", "pdf", "log_pdf", "cdf", "ppf"]``
+
+    Lists the distribution methods (such as ``"mean"``, ``"var"``, ``"energy"``,
+    ``"pdf"``, ``"log_pdf"``, ``"cdf"``, ``"ppf"``) that are implemented
+    analytically and return numerically exact results, rather than relying on
+    Monte Carlo or numerical approximation (see ``"capabilities:approx"``).
+
+    This tag applies to probability distribution objects (``"distribution"``
+    scitype) inheriting from ``BaseDistribution``.
+    """
+
+    _tags = {
+        "tag_name": "capabilities:exact",
+        "parent_type": "distribution",
+        "tag_type": ("list", "str"),
+        "short_descr": (
+            "methods provided by the distribution that return numerically "
+            "exact results"
+        ),
+        "user_facing": True,
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4196,12 +4229,6 @@ ESTIMATOR_TAG_REGISTER = [
     # -------------------------
     # these tags will be moved to skpro
     # some to be converted to configs, see skpro issue #269
-    (
-        "capabilities:exact",
-        "distribution",
-        ("list", "str"),
-        "methods provided by the distribution that return numerically exact results",
-    ),
     (
         "capabilities:approx",
         "distribution",

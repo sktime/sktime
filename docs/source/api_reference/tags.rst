@@ -309,6 +309,23 @@ This section lists tags applying to time series splitters (``"splitter"`` type).
     split_hierarchical
 
 
+.. _distribution_tags:
+
+Tags for distributions
+----------------------
+
+This section lists tags applying to probability distributions (``"distribution"`` type).
+
+.. currentmodule:: sktime.registry._tags
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: function.rst
+    :nosignatures:
+
+    capabilities__exact
+
+
 Common developer tags
 ---------------------
 
