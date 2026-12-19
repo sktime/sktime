@@ -14,6 +14,42 @@ __all__ = ["EnbPIForecaster"]
 __author__ = ["benheid"]
 
 
+def _build_forward_index(cur_index, n):
+    """Build a length-``n`` forward index continuing after ``cur_index[-1]``."""
+    if isinstance(cur_index, pd.RangeIndex):
+        step = cur_index.step
+        start = cur_index[-1] + step
+        return pd.RangeIndex(
+            start=start, stop=start + n * step, step=step, name=cur_index.name
+        )
+    if isinstance(cur_index, pd.DatetimeIndex):
+        freq = cur_index.freq or pd.infer_freq(cur_index)
+        if freq is None:
+            raise ValueError(
+                "Cannot infer frequency for DatetimeIndex when updating "
+                "EnbPIForecaster with indexless NumPy data."
+            )
+        new_index = pd.date_range(
+            start=cur_index[-1], periods=n + 1, freq=freq, name=cur_index.name
+        )[1:]
+        if new_index.dtype != cur_index.dtype and hasattr(new_index, "as_unit"):
+            new_index = new_index.as_unit(cur_index.unit)
+        return new_index
+    if isinstance(cur_index, pd.PeriodIndex):
+        return pd.period_range(
+            start=cur_index[-1] + 1, periods=n, freq=cur_index.freq, name=cur_index.name
+        )
+    if pd.api.types.is_integer_dtype(cur_index.dtype):
+        start = cur_index[-1] + 1
+        return pd.Index(
+            range(start, start + n), dtype=cur_index.dtype, name=cur_index.name
+        )
+    raise ValueError(
+        f"Cannot align indexless NumPy update with index type "
+        f"{type(cur_index).__name__}."
+    )
+
+
 class EnbPIForecaster(BaseForecaster):
     """
     Ensemble Bootstrap Prediction Interval Forecaster.
@@ -176,6 +212,7 @@ class EnbPIForecaster(BaseForecaster):
 
     def _fit(self, X, y, fh=None):
         self._cur_y = y
+        self._calib_y = y.copy()
         self._cur_X = X
         self._fh = fh
         self._y_ix_names = y.index.names
@@ -221,7 +258,7 @@ class EnbPIForecaster(BaseForecaster):
         for forecaster in self.forecasters:
             preds.append(forecaster.predict(fh=fh, X=X).values)
 
-        train_targets = self._cur_y.copy()
+        train_targets = self._calib_y.copy()
         train_targets.index = pd.RangeIndex(len(train_targets))
         intervals = []
         for cov in coverage:
@@ -259,10 +296,48 @@ class EnbPIForecaster(BaseForecaster):
         """
         from sktime.datatypes import update_data
 
-        self._cur_y = update_data(self._cur_y, y)
+        is_indexless = getattr(self, "_y_mtype_last_seen", None) == "np.ndarray"
+        if is_indexless and len(self._cur_y) > 0:
+            y_orig_index = y.index
+            new_index = _build_forward_index(self._cur_y.index, len(y))
+            y = y.copy()
+            y.index = new_index
+            if X is not None:
+                if X.index.equals(y_orig_index):
+                    X = X.copy()
+                    X.index = new_index
+                elif (
+                    isinstance(X.index, pd.RangeIndex)
+                    and X.index.start == 0
+                    and X.index.step == 1
+                ):
+                    X = X.copy()
+                    X.index = _build_forward_index(self._cur_y.index, len(X))
+
+        new_cur_y = update_data(self._cur_y, y)
         if X is not None:
-            self._cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
-        self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+            new_cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
+        else:
+            new_cur_X = self._cur_X
+
+        if update_params:
+            self._cur_y = new_cur_y
+            self._cur_X = new_cur_X
+            self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+        else:
+            self._set_cutoff_from_y(new_cur_y)
+            self._cur_y = new_cur_y
+            self._cur_X = new_cur_X
+            for forecaster in self.forecasters:
+                cutoff = forecaster.cutoff
+                if cutoff is None:
+                    y_new = y
+                else:
+                    cutoff_val = cutoff[0] if isinstance(cutoff, pd.Index) else cutoff
+                    y_new = y.loc[y.index > cutoff_val]
+                if len(y_new) > 0:
+                    X_new = X.loc[X.index.isin(y_new.index)] if X is not None else None
+                    forecaster.update(y=y_new, X=X_new, update_params=False)
         return self
 
     @classmethod
