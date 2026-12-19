@@ -1957,9 +1957,9 @@ def median_squared_percentage_error(
         If 'uniform_average', errors of all outputs are averaged with uniform weight.
 
     square_root : bool, default=False
-        Whether to take the square root of the mean squared error.
-        If True, returns root mean squared error (RMSPE)
-        If False, returns mean squared error (MSPE)
+        Whether to take the square root of the median squared percentage error.
+        If True, returns root median squared percentage error (RMdSPE)
+        If False, returns median squared percentage error (MdSPE)
 
     symmetric : bool, default=False
         Calculates symmetric version of metric if True.
