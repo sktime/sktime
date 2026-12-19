@@ -56,4 +56,4 @@ def test_glob_selects_non_contiguous_lags():
         y[t] = 0.5 * y[t - 1] + 0.4 * y[t - 4] + eps[t]
 
     selector = ARLagOrderSelector(maxlag=6, glob=True).fit(pd.Series(y))
-    assert selector.selected_model_ == [1, 4]
+    np.testing.assert_array_equal(selector.selected_model_, [1, 4])
