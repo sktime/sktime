@@ -68,6 +68,8 @@ class PolynomialTrendForecaster(BaseForecaster):
         The formulas are standard and are based on an OLS regression model fitted to
         the data. The formulas in [1] assume a regression with
         intercept and are modified appropriately if with_intercept is False.
+        If False, probablistic forecasts assume a delta distribution
+        centered at the point forecast.
 
     Attributes
     ----------
@@ -296,10 +298,7 @@ class PolynomialTrendForecaster(BaseForecaster):
     def _predict_var(self, fh=None, X=None, cov=False):
         """Compute the variance at each forecast horizon."""
         if not self.prediction_intervals:
-            raise ValueError(
-                "Prediction intervals were not calculated during fit. \
-                Set prediction_intervals=True at initialization."
-            )
+            super()._predict_var(fh=fh, X=X, cov=cov)
 
         # 1. get X (design matrix) and M = (X^t X)^-1
         # the term x_0^t M x_0 below is invariant under affine reparametrization
