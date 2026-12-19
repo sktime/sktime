@@ -3,6 +3,7 @@
 __author__ = ["mloning"]
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
@@ -146,6 +147,62 @@ def test_tsf_predictions(n_estimators, n_intervals):
     b = clf2.predict_proba(X_test)
 
     np.testing.assert_array_equal(a, b)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tsf_panel_conversion():
+    """Keep NumPy panels 3D and preserve time labels on nested inputs (#10716)."""
+    clf = ComposableTimeSeriesForestClassifier()
+    values = np.arange(12).reshape(3, 1, 4)
+    np.testing.assert_array_equal(clf._check_convert_X_for_predict(values), values)
+
+    dates = pd.date_range("2020-01-01", periods=4)
+    nested = pd.DataFrame(
+        {"x": [pd.Series(row, index=dates) for row in values[:, 0]]},
+        index=["b", "a", "c"],
+    )
+    panel = clf._check_convert_X_for_predict(nested)
+    assert panel.index.equals(pd.MultiIndex.from_product([nested.index, dates]))
+    np.testing.assert_array_equal(panel["x"], values.ravel())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tsf_panel_oob():
+    """Bootstrap and compute out-of-bag predictions on whole series."""
+    values = np.random.default_rng(42).normal(size=(12, 1, 10))
+    labels = np.arange(12) % 2
+    dates = pd.date_range("2020-01-01", periods=10)
+    index = pd.MultiIndex.from_product([np.arange(10, 22), dates])
+    panel = pd.DataFrame({"x": values.ravel()}, index=index)
+    params = dict(
+        n_estimators=10,
+        bootstrap=True,
+        oob_score=True,
+        class_weight="balanced",
+        max_samples=0.5,
+        random_state=0,
+    )
+    from_array = ComposableTimeSeriesForestClassifier(**params).fit(values, labels)
+    from_frame = ComposableTimeSeriesForestClassifier(**params).fit(panel, labels)
+
+    assert from_frame.feature_importances_.index.equals(dates)
+    np.testing.assert_allclose(from_frame.oob_decision_function_.sum(axis=1), 1)
+    np.testing.assert_allclose(
+        from_frame.oob_decision_function_, from_array.oob_decision_function_
+    )
+    np.testing.assert_allclose(
+        from_frame.predict_proba(panel), from_array.predict_proba(values)
+    )
+
+    # The panel has 120 rows but only 12 instances available to sample.
+    with pytest.raises(ValueError, match="max_samples"):
+        from_frame.set_params(max_samples=13).fit(panel, labels)
 
 
 @pytest.mark.skipif(
