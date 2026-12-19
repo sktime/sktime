@@ -2777,8 +2777,8 @@ def _exp_minus_linear(z, scale=1):
     small ``z``, and can return a negative value although the result is
     non-negative for every real ``z``. For ``|z| <= 0.25`` the Taylor series
     ``z**2/2 + z**3/6 + ...`` is used, otherwise ``np.expm1(z) - z``.
-    ``scale`` is applied before ``z`` is squared, so a tiny ``z`` with a large
-    ``scale`` does not underflow to zero. Floating-point inputs retain their dtype.
+    Apply large scales before squaring and small scales after evaluating
+    the series to avoid premature underflow.
     """
     z = np.asarray(z)
     if not np.issubdtype(z.dtype, np.floating):
@@ -2793,7 +2793,10 @@ def _exp_minus_linear(z, scale=1):
     acc = np.ones_like(zs)
     for k in range(18, 2, -1):
         acc = 1 + acc * zs / k
-    series = (scale * zs) * zs / 2 * acc
+    if scale < 1:
+        series = (zs * zs / 2 * acc) * scale
+    else:
+        series = (scale * zs) * zs / 2 * acc
     return np.where(small, series, scale * direct)
 
 

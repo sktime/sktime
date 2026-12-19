@@ -264,6 +264,22 @@ def test_linex_scale_applied_before_squaring_tiny_residual(dtype, sign):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("residual", [-0.25, 0.25])
+def test_linex_small_scale(residual):
+    """Scaling before the series can round a representable loss to zero."""
+    from sktime.performance_metrics.forecasting import mean_linex_error
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    y_true, y_pred = np.array([residual]), np.zeros(1)
+    expected = np.nextafter(0.0, 1.0)
+    assert _linex_error(y_true, y_pred, b=1e-322)[0] == expected
+    assert mean_linex_error(y_true, y_pred, b=1e-322) == expected
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_linex_extreme_residuals_unchanged():
     """Large residuals keep the behaviour of the direct formula."""
     from sktime.performance_metrics.forecasting._functions import _linex_error
