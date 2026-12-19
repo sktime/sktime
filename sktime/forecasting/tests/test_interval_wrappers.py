@@ -329,3 +329,80 @@ def test_enbpi_update_params_false_indexless_numpy():
     assert len(f_dt._cur_y) == 31
     assert f_dt._cur_y.index[-1] == expected_cutoff
     assert all(m.cutoff[0] == expected_cutoff for m in f_dt.forecasters)
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tsbootstrap>=0.1.0", severity="none"),
+    reason="skip test if required soft dependency tsbootstrap is not available",
+)
+def test_enbpi_update_params_false_indexless_numpy_columns_and_X_index():
+    """Test indexless NumPy updates preserve y/X columns and align integer X index."""
+    from sklearn.linear_model import LinearRegression
+
+    from sktime.forecasting.compose import YfromX
+    from sktime.forecasting.enbpi import EnbPIForecaster
+    from sktime.forecasting.trend import TrendForecaster
+    from sktime.transformations.bootstrap import MovingBlockBootstrapTransformer
+
+    def _make_forecaster(base_forecaster):
+        return EnbPIForecaster(
+            forecaster=base_forecaster,
+            bootstrap_transformer=MovingBlockBootstrapTransformer(
+                block_length=5, n_series=3, return_indices=True, random_state=42
+            ),
+            random_state=42,
+        )
+
+    # 1. Named training y preserves column name on indexless NumPy update (no NaNs)
+    y_named = pd.Series(np.arange(30, dtype=float), name="target")
+    f_named = _make_forecaster(TrendForecaster()).fit(y_named, fh=[1, 2, 3])
+    f_named.update(np.array([30.0]), update_params=False)
+
+    assert list(f_named._cur_y.columns) == ["target"]
+    assert len(f_named._cur_y) == 31
+    assert not f_named._cur_y.isna().any().any()
+    f_named.update(np.array([31.0]), update_params=True)
+    assert list(f_named._cur_y.columns) == ["target"]
+    assert len(f_named._cur_y) == 32
+    assert not f_named._cur_y.isna().any().any()
+
+    # 2. Equivalent non-RangeIndex zero-based integer index for X aligns with y
+    X_train_rng = pd.DataFrame(
+        {"x1": np.arange(30, dtype=float)}, index=pd.RangeIndex(30)
+    )
+    f_x_rng = _make_forecaster(TrendForecaster()).fit(y_named, X=X_train_rng, fh=[1])
+    X_upd_int = pd.DataFrame({"x1": [30.0, 31.0]}, index=pd.Index([0, 1]))
+    f_x_rng.update(np.array([30.0]), X=X_upd_int, update_params=False)
+
+    assert f_x_rng.cutoff.equals(pd.RangeIndex(30, 31))
+    assert f_x_rng._cur_X.loc[0, "x1"] == 0.0
+    assert f_x_rng._cur_X.loc[30, "x1"] == 30.0
+    assert f_x_rng._cur_X.loc[31, "x1"] == 31.0
+    assert all(m.cutoff.equals(pd.RangeIndex(30, 31)) for m in f_x_rng.forecasters)
+
+    # Same check end-to-end with an exogenous component forecaster (YfromX)
+    idx_dt = pd.date_range("2020-01-01", periods=30, freq="D")
+    y_dt = pd.Series(np.arange(30, dtype=float), index=idx_dt, name="target")
+    X_dt = pd.DataFrame({"x1": np.arange(30, dtype=float)}, index=idx_dt)
+    f_x_idx = _make_forecaster(YfromX(LinearRegression())).fit(y_dt, X=X_dt, fh=[1])
+    f_x_idx.update(np.array([30.0]), X=X_upd_int, update_params=False)
+
+    expected_cutoff = pd.Timestamp("2020-01-31")
+    expected_next = pd.Timestamp("2020-02-01")
+    assert f_x_idx.cutoff[0] == expected_cutoff
+    assert f_x_idx._cur_X.loc[expected_cutoff, "x1"] == 30.0
+    assert f_x_idx._cur_X.loc[expected_next, "x1"] == 31.0
+    assert all(m.cutoff[0] == expected_cutoff for m in f_x_idx.forecasters)
+
+    # 3. NumPy X update preserves fitted X column names (no NaN columns)
+    f_x_np = _make_forecaster(YfromX(LinearRegression())).fit(y_dt, X=X_dt, fh=[1])
+    f_x_np.update(np.array([30.0]), X=np.array([[30.0]]), update_params=False)
+
+    assert list(f_x_np._cur_X.columns) == ["x1"]
+    assert len(f_x_np._cur_X) == 31
+    assert not f_x_np._cur_X.isna().any().any()
+    assert f_x_np._cur_X.loc[expected_cutoff, "x1"] == 30.0
+    f_x_np.update(np.array([31.0]), X=np.array([[31.0]]), update_params=True)
+    assert list(f_x_np._cur_X.columns) == ["x1"]
+    assert len(f_x_np._cur_X) == 32
+    assert not f_x_np._cur_X.isna().any().any()

@@ -50,6 +50,17 @@ def _build_forward_index(cur_index, n):
     )
 
 
+def _is_zero_based_int_index(index):
+    """Return True if ``index`` is equivalent to ``pd.RangeIndex(len(index))``."""
+    if isinstance(index, pd.RangeIndex):
+        return index.start == 0 and index.step == 1
+    return (
+        len(index) > 0
+        and pd.api.types.is_integer_dtype(index.dtype)
+        and index.equals(pd.RangeIndex(len(index)))
+    )
+
+
 class EnbPIForecaster(BaseForecaster):
     """
     Ensemble Bootstrap Prediction Interval Forecaster.
@@ -302,17 +313,23 @@ class EnbPIForecaster(BaseForecaster):
             new_index = _build_forward_index(self._cur_y.index, len(y))
             y = y.copy()
             y.index = new_index
+            if y.shape[1] == self._cur_y.shape[1]:
+                y.columns = self._cur_y.columns
             if X is not None:
                 if X.index.equals(y_orig_index):
                     X = X.copy()
                     X.index = new_index
-                elif (
-                    isinstance(X.index, pd.RangeIndex)
-                    and X.index.start == 0
-                    and X.index.step == 1
-                ):
+                elif _is_zero_based_int_index(X.index):
                     X = X.copy()
                     X.index = _build_forward_index(self._cur_y.index, len(X))
+                if (
+                    self._cur_X is not None
+                    and X.shape[1] == self._cur_X.shape[1]
+                    and _is_zero_based_int_index(X.columns)
+                    and not X.columns.equals(self._cur_X.columns)
+                ):
+                    X = X.copy()
+                    X.columns = self._cur_X.columns
 
         new_cur_y = update_data(self._cur_y, y)
         if X is not None:
