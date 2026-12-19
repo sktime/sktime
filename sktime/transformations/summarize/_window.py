@@ -10,6 +10,7 @@ import pandas as pd
 from sktime.split import ExpandingWindowSplitter, SlidingWindowSplitter
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.multiindex import flatten_multiindex
+from sktime.utils.validation import is_int
 
 
 class WindowSummarizer(BaseTransformer):
@@ -32,12 +33,12 @@ class WindowSummarizer(BaseTransformer):
         the argument ``window``.
         For the function ``lag``, the argument ``window`` is an integer or a list of
         integers giving the ``lag`` values to be used.
-        For all other functions, the argument ``window`` is a list with the arguments
-        ``lag`` and ``window length``. ``lag`` defines how far back in the past the
-        window
-        starts, ``window length`` gives the length of the window across which to apply
-        the
-        function. For multiple different windows, provide a list of lists.
+        For all other functions, specify a single window as ``[lag, window_length]``
+        or multiple windows as a list of such pairs. The lag sets how far back the
+        window starts and the window length sets the number of observations.
+        For example, ``{"mean": [1, 7]}`` and ``{"mean": [[1, 7]]}`` both compute
+        the mean of the previous seven observations. In contrast, ``{"lag": [1, 7]}``
+        produces two lagged features.
 
         Please see below a graphical representation of the logic using the following
         symbols:
@@ -278,16 +279,20 @@ class WindowSummarizer(BaseTransformer):
             self._target_cols = self.target_cols
 
         # Convert lag config dictionary to pandas dataframe
-        if self.lag_feature is None:
-            func_dict = pd.DataFrame(
-                {
-                    "lag": [1],
-                }
-            ).T.reset_index()
-        else:
-            func_dict = pd.DataFrame.from_dict(
-                self.lag_feature, orient="index"
-            ).reset_index()
+        lag_feature = (
+            {"lag": [1]} if self.lag_feature is None else self.lag_feature.copy()
+        )
+        for summarizer, windows in lag_feature.items():
+            if summarizer == "lag":
+                if is_int(windows):
+                    lag_feature[summarizer] = [windows]
+            elif (
+                isinstance(windows, (list, tuple))
+                and len(windows) == 2
+                and all(is_int(value) for value in windows)
+            ):
+                lag_feature[summarizer] = [windows]
+        func_dict = pd.DataFrame.from_dict(lag_feature, orient="index").reset_index()
 
         func_dict = pd.melt(
             func_dict, id_vars="index", value_name="window", ignore_index=False
