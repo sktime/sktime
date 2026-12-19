@@ -360,6 +360,28 @@ def test_plot_lags_arguments(y_airline, lags, suptitle):
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(plot_lags)
+    or not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("lags", [[2], (2,), np.array([2])])
+def test_plot_lags_single_sequence(y_airline, lags):
+    """Tests that plot_lags handles length-1 sequences without AttributeError."""
+    _check_soft_dependencies("matplotlib")
+
+    import matplotlib
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    matplotlib.use("agg")
+
+    fig, ax = plot_lags(y_airline, lags=lags)
+    assert isinstance(fig, plt.Figure)
+    assert isinstance(ax, np.ndarray)
+    plt.close()
+
+
+@pytest.mark.skipif(
     not run_test_for_class(plot_correlations)
     or not _check_soft_dependencies("matplotlib", severity="none"),
     reason="run test only if softdeps are present and incrementally (if requested)",
