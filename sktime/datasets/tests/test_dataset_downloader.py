@@ -1,5 +1,9 @@
 import shutil
 import time
+from functools import partial
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+from zipfile import ZipFile
 
 import pytest
 
@@ -7,18 +11,35 @@ from sktime.datasets._dataset_downloader import HuggingFaceDownloader, URLDownlo
 
 HF_REPO_NAME = "sktime/tsc-datasets"
 FOLDER_NAME = "Beef"
-URL = ["https://timeseriesclassification.com/aeon-toolkit/Beef.zip"]
 EXPECTED_FILES = ["Beef_TRAIN.ts", "Beef_TEST.ts"]
 
 
+@pytest.fixture(params=["huggingface", "url"])
+def strategy(request, tmp_path):
+    """Exercise URL downloads over HTTP without depending on the UEA server."""
+    if request.param == "huggingface":
+        yield HuggingFaceDownloader(HF_REPO_NAME, FOLDER_NAME)
+        return
+
+    archive = tmp_path / f"{FOLDER_NAME}.zip"
+    with ZipFile(archive, "w") as dataset:
+        for name in EXPECTED_FILES:
+            dataset.writestr(name, "test data")
+
+    handler = partial(SimpleHTTPRequestHandler, directory=tmp_path)
+    with HTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield URLDownloader(
+                [f"http://127.0.0.1:{server.server_port}/{archive.name}"]
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 @pytest.mark.datadownload
-@pytest.mark.parametrize(
-    "strategy",
-    [
-        HuggingFaceDownloader(HF_REPO_NAME, FOLDER_NAME),
-        URLDownloader(URL),
-    ],
-)
 def test_downloader_strategy_behavior(tmp_path, strategy):
     """Test different dataset download strategies."""
     download_path = tmp_path / "test_data"
