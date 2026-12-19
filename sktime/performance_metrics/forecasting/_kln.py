@@ -172,7 +172,8 @@ class KLDivergenceNormal(BaseForecastingErrorMetric):
                 pd.DataFrame(y_true_vals).expanding().var(ddof=0).to_numpy()
             ).reshape(y_true_vals.shape)
             # pandas skips NaN; keep every later variance NaN, as before
-            seen_non_finite = np.cumsum(~np.isfinite(y_true_vals), axis=0) > 0
+            y_float = np.asarray(y_true_vals, dtype=np.float64)
+            seen_non_finite = np.cumsum(~np.isfinite(y_float), axis=0) > 0
             rolling_var = np.where(seen_non_finite, np.nan, rolling_var)
 
             s_sq = np.zeros_like(y_true_vals, dtype=np.float64)

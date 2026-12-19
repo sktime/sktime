@@ -610,6 +610,24 @@ def test_kl_metrics_expanding_scale_after_nan(metric_name):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+def test_kln_object_dtype():
+    """Test that KLDivergenceNormal gives the same result for object-dtype data."""
+    from sktime.performance_metrics.forecasting import KLDivergenceNormal
+
+    metric = KLDivergenceNormal()
+
+    y_true = pd.DataFrame({"a": [3.0, 5.0, 2.0, 7.0, 4.0, 6.0]})
+    y_pred = pd.DataFrame({"a": [3.0, 5.0, 3.0, 6.0, 5.0, 5.5]})
+    expected = metric(y_true, y_pred)
+
+    result = metric(y_true.astype(object), y_pred.astype(object))
+    assert np.isclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_theilu2_class():
     """Test TheilU2 (Theil's U2 statistic).
 
