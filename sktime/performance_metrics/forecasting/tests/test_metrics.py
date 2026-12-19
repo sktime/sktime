@@ -571,6 +571,48 @@ def test_theilu2_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("invalid_sp", [0, -1, 1.5, "1", True, None])
+def test_theilu2_invalid_sp_raises(invalid_sp):
+    """TheilU2 must reject sp that is not an integer >= 1.
+
+    Previously, sp=0 and sp=-1 silently returned wrong values, and
+    non-integer sp raised an unrelated TypeError from slicing.
+    """
+    from sktime.performance_metrics.forecasting import TheilU2
+
+    y_train = np.array([5.0, 0.5, 4.0, 6.0, 3.0, 5.0, 2.0])
+    y_true = np.array([3.0, -0.5, 2.0, 7.0, 2.0])
+    y_pred = np.array([2.5, 0.0, 2.0, 8.0, 1.25])
+
+    metric = TheilU2(sp=invalid_sp)
+    match = "Seasonal periodicity sp must be an integer >= 1"
+    with pytest.raises(ValueError, match=match):
+        metric(y_true, y_pred, y_train=y_train)
+    with pytest.raises(ValueError, match=match):
+        metric.evaluate_by_index(y_true, y_pred, y_train=y_train)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_theilu2_numpy_integer_sp():
+    """TheilU2 must accept numpy integer sp, same result as python int."""
+    from sktime.performance_metrics.forecasting import TheilU2
+
+    y_train = np.array([5.0, 0.5, 4.0, 6.0, 3.0, 5.0, 2.0])
+    y_true = np.array([3.0, -0.5, 2.0, 7.0, 2.0])
+    y_pred = np.array([2.5, 0.0, 2.0, 8.0, 1.25])
+
+    expected = TheilU2(sp=2)(y_true, y_pred, y_train=y_train)
+    result = TheilU2(sp=np.int64(2))(y_true, y_pred, y_train=y_train)
+    assert np.allclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_evaluate_by_index_returns_correct_index():
     """Test that evaluate_by_index returns results with the correct index.
 
