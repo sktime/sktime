@@ -24,7 +24,7 @@ def convert_from_multiindex_to_listdataset(trainDF, class_val_list=None):
     import pandas as pd
 
     # New dependency from Gluon-ts
-    from gluonts.dataset.common import ListDataset
+    from gluonts.dataset.common import ListDataset  # type: ignore
 
     from sktime.datatypes import convert_to
 
@@ -46,7 +46,7 @@ def convert_from_multiindex_to_listdataset(trainDF, class_val_list=None):
     # Find start date for each instance
     start_date = [
         str(trainDF.loc[instance, dimension_name[0]].index[0].date())
-        for instance, dim in trainDF.iterrows()
+        for instance in trainDF.index
     ]
 
     if class_val_list is not None:
@@ -60,7 +60,7 @@ def convert_from_multiindex_to_listdataset(trainDF, class_val_list=None):
         one_dim_target = True
 
     all_instance_list = []
-    for instance, _dim_name in trainDF.iterrows():
+    for instance in trainDF.index:
         one_instance_list = []
         for dim in range(num_dimensions):
             tmp = list(trainDF.loc[instance, dimension_name[dim]].to_numpy())
