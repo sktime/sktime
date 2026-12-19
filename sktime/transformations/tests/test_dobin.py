@@ -230,3 +230,58 @@ def test_zero_variance():
 
     assert np.allclose(coords_expected, coords_actual)
     assert np.allclose(basis_expected, basis_actual)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DOBIN),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "n_obs",
+    [1, 2],
+    ids=["n_obs_1", "n_obs_2"],
+)
+def test_dobin_auto_k_too_few_observations_raises(n_obs):
+    """Test that DOBIN raises a clear ValueError when auto k_ >= n_obs.
+
+    With k=None, DOBIN computes k_ = min(20, max(n_obs // 20, 2)), which yields
+    k_ = 2 for small inputs. For n_obs <= 2, this would pass n_neighbors = 3
+    to NearestNeighbors and raise a cryptic sklearn error.
+    """
+    rng = np.random.default_rng(42)
+    X = rng.standard_normal((n_obs, 3))
+    with pytest.raises(ValueError, match="k < n_obs"):
+        DOBIN().fit(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DOBIN),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "n_obs, k",
+    [(3, 3), (4, 5)],
+    ids=["k_eq_n_obs", "k_gt_n_obs"],
+)
+def test_dobin_explicit_k_too_large_raises(n_obs, k):
+    """Test that DOBIN raises a clear ValueError when user passes k >= n_obs.
+
+    When the user explicitly sets k equal to or larger than the number of
+    observations, NearestNeighbors would fail with a cryptic sklearn message.
+    The fix raises an informative ValueError before entering fit.
+    """
+    rng = np.random.default_rng(42)
+    X = rng.standard_normal((n_obs, 2))
+    with pytest.raises(ValueError, match="k < n_obs"):
+        DOBIN(k=k).fit(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DOBIN),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_dobin_small_n_obs_with_valid_k():
+    """Test that DOBIN works for n_obs < 4 when a valid k < n_obs is passed."""
+    X = np.array([[0.0, 0.0], [1.0, 0.5], [4.0, 3.0]])
+    res = DOBIN(k=1).fit_transform(X)
+    assert res.shape == (3, 2)
