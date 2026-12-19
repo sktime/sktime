@@ -294,6 +294,7 @@ class BaseTimeSeriesForest(BaseForest):
         from sktime.transformations.summarize import (
             RandomIntervalFeatureExtractor,
         )
+        from sktime.transformations.summarize._extract import _check_features
 
         if not isinstance(
             self.estimators_[0].steps[0][1], RandomIntervalFeatureExtractor
@@ -312,7 +313,8 @@ class BaseTimeSeriesForest(BaseForest):
         n_timepoints = len(time_index)
 
         # The extractor keeps only the first column for each interval and name.
-        feature_names = list(dict.fromkeys(f.__name__ for f in transformer.features))
+        features = _check_features(transformer.features)
+        feature_names = list(dict.fromkeys(f.__name__ for f in features))
         n_features = len(feature_names)
 
         # preallocate array for feature importances

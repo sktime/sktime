@@ -24,14 +24,13 @@ from sktime.utils._testing.panel import make_classification_problem
     reason="skip test if required soft dependency not available",
 )
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("repeat_feature", [False, True])
-def test_feature_importances_unequal_interval_counts(reverse, repeat_feature):
+@pytest.mark.parametrize(
+    "features", [None, [np.mean, np.std], [np.mean, np.mean, np.std]]
+)
+def test_feature_importances_unequal_interval_counts(reverse, features):
     """Deduplication can leave different numbers of intervals per tree (#5692)."""
 
     def tree(intervals, importances):
-        features = [np.mean, np.std]
-        if repeat_feature:
-            features.insert(1, np.mean)
         extractor = RandomIntervalFeatureExtractor(features=features)
         extractor._time_index = np.arange(4)
         extractor.intervals_ = np.array(intervals)
@@ -39,16 +38,22 @@ def test_feature_importances_unequal_interval_counts(reverse, repeat_feature):
         return Pipeline([("transform", extractor), ("clf", classifier)])
 
     # The extractor orders columns by feature, then by interval.
-    trees = [
-        tree([(0, 2), (2, 4)], [0.1, 0.2, 0.3, 0.4]),
-        tree([(1, 3)], [0.6, 0.4]),
-    ]
+    if features is None:
+        trees = [tree([(0, 2), (2, 4)], [0.4, 0.6]), tree([(1, 3)], [1.0])]
+        names = ["mean"]
+        expected = np.array([[0.4], [1.4], [1.6], [0.6]]) / 3
+    else:
+        trees = [
+            tree([(0, 2), (2, 4)], [0.1, 0.2, 0.3, 0.4]),
+            tree([(1, 3)], [0.6, 0.4]),
+        ]
+        names = ["mean", "std"]
+        expected = np.array([[0.1, 0.3], [0.7, 0.7], [0.8, 0.8], [0.2, 0.4]]) / 3
     forest = ComposableTimeSeriesForestClassifier(n_estimators=2)
     forest.estimators_ = trees[::-1] if reverse else trees
 
-    expected = np.array([[0.1, 0.3], [0.7, 0.7], [0.8, 0.8], [0.2, 0.4]]) / 3
     actual = forest.feature_importances_
-    assert list(actual.columns) == ["mean", "std"]
+    assert list(actual.columns) == names
     np.testing.assert_allclose(actual, expected)
 
 
