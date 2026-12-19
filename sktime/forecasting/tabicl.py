@@ -210,6 +210,15 @@ def _get_cached_tabicl_regressor_class(TabICLRegressor):
     return CachedTabICLRegressor
 
 
+def __getattr__(name):
+    """Reconstruct the cached TabICL regressor class when unpickling."""
+    if name == "_CachedTabICLRegressor":
+        from tabicl import TabICLRegressor
+
+        return _get_cached_tabicl_regressor_class(TabICLRegressor)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 class TabICLForecaster(_DelegatedForecaster):
     """TabICL-TS foundation model forecaster via tabular reduction.
 

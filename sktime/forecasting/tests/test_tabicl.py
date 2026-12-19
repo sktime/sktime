@@ -1,7 +1,10 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Tests for TabICLForecaster."""
 
+import pickle
+import subprocess
 import sys
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import numpy as np
@@ -906,3 +909,58 @@ def test_real_tabicl_fit_predict_cpu(kv_cache):
     assert len(y_pred) == 3
     assert not y_pred.isna().any()
     assert np.all(np.isfinite(y_pred.to_numpy()))
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tabicl>=2.0.3", severity="none"),
+    reason="tabicl>=2.0.3 not installed",
+)
+@pytest.mark.skipif(
+    not run_test_for_class(TabICLForecaster),
+    reason="run integration test only when TabICL VM tests are enabled",
+)
+def test_real_tabicl_pickle_load_in_fresh_process(tmp_path):
+    """A fitted forecaster with real TabICL can be restored in a fresh process."""
+    y = load_airline().iloc[:24]
+    forecaster = TabICLForecaster(
+        n_estimators=1,
+        batch_size=1,
+        kv_cache=False,
+        device="cpu",
+        random_state=42,
+        strategy="recursive",
+        window_length=4,
+    )
+    forecaster.fit(y, fh=[1, 2])
+
+    pickle_path = tmp_path / "tabicl_forecaster.pkl"
+    with pickle_path.open("wb") as file:
+        pickle.dump(forecaster, file)
+
+    script = """
+import pickle
+import sys
+from sktime.forecasting.tabicl import TabICLForecaster
+
+with open(sys.argv[1], "rb") as file:
+    forecaster = pickle.load(file)
+assert isinstance(forecaster, TabICLForecaster)
+prediction = forecaster.predict(fh=[1, 2])
+assert len(prediction) == 2
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(pickle_path),
+        ],
+        cwd=str(Path(__file__).resolve().parents[3]),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, (
+        "Fresh-process TabICL deserialization failed.\n"
+        f"stdout:\n{result.stdout}\n"
+        f"stderr:\n{result.stderr}"
+    )
