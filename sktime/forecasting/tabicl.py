@@ -7,10 +7,7 @@ __all__ = ["TabICLForecaster"]
 from pathlib import Path
 
 from sktime.forecasting.base._delegate import _DelegatedForecaster
-from sktime.utils.dependencies import _safe_import
 from sktime.utils.singleton import _multiton
-
-TabICLRegressor = _safe_import("tabicl.TabICLRegressor")
 
 
 def _tabicl_checkpoint_cache_key(model_path, allow_auto_download, checkpoint_version):
@@ -124,8 +121,8 @@ class _CachedTabICLCheckpoint:
         return self._checkpoint, self.model_path_
 
 
-class _CachedTabICLRegressor(TabICLRegressor):
-    """TabICL regressor with immutable checkpoint loading state cached."""
+class _CachedTabICLRegressorMixin:
+    """Mixin adding immutable checkpoint loading state caching to TabICL."""
 
     def __init__(
         self,
@@ -195,6 +192,22 @@ class _CachedTabICLRegressor(TabICLRegressor):
         self.model_ = TabICL(**config)
         self.model_.load_state_dict(checkpoint["state_dict"])
         self.model_.eval()
+
+
+def _get_cached_tabicl_regressor_class(TabICLRegressor):
+    """Return a cached-checkpoint subclass of the installed TabICL regressor."""
+    cached_class = globals().get("_CachedTabICLRegressor")
+    if cached_class is not None and issubclass(cached_class, TabICLRegressor):
+        return cached_class
+
+    class CachedTabICLRegressor(_CachedTabICLRegressorMixin, TabICLRegressor):
+        pass
+
+    CachedTabICLRegressor.__name__ = "_CachedTabICLRegressor"
+    CachedTabICLRegressor.__qualname__ = "_CachedTabICLRegressor"
+    CachedTabICLRegressor.__module__ = __name__
+    globals()["_CachedTabICLRegressor"] = CachedTabICLRegressor
+    return CachedTabICLRegressor
 
 
 class TabICLForecaster(_DelegatedForecaster):
@@ -556,7 +569,8 @@ class TabICLForecaster(_DelegatedForecaster):
         )
 
         if getattr(TabICLRegressor, "__module__", "").startswith("tabicl"):
-            regressor = _CachedTabICLRegressor(**regressor_params)
+            cached_regressor_class = _get_cached_tabicl_regressor_class(TabICLRegressor)
+            regressor = cached_regressor_class(**regressor_params)
         else:
             regressor = TabICLRegressor(**regressor_params)
 

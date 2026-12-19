@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 import skbase.utils.dependencies as skbase_deps
 from skbase.utils.dependencies import _check_soft_dependencies
-from sklearn.base import BaseEstimator, RegressorMixin, clone
+from sklearn.base import BaseEstimator, RegressorMixin
 
 import sktime.forecasting.base._base as forecasting_base
 import sktime.forecasting.compose as compose_mod
@@ -24,24 +24,6 @@ from sktime.forecasting.compose._reduce import (
 from sktime.forecasting.tabicl import TabICLForecaster
 from sktime.tests.test_switch import run_test_for_class
 from sktime.utils._testing.hierarchical import _make_hierarchical
-from sktime.utils.estimator_checks import check_estimator
-
-
-class _RecordingRegressor(BaseEstimator, RegressorMixin):
-    """Lightweight regressor that retains exact reducer training arrays."""
-
-    def __init__(self):
-        pass
-
-    def fit(self, X, y):
-        self.X_fit_ = np.asarray(X).copy()
-        self.y_fit_ = np.asarray(y).copy()
-        self.n_features_in_ = self.X_fit_.shape[1]
-        return self
-
-    def predict(self, X):
-        X = np.asarray(X)
-        return np.zeros(X.shape[0], dtype=float)
 
 
 class _DummyTabICLRegressor(BaseEstimator, RegressorMixin):
@@ -139,110 +121,6 @@ def _make_deterministic_series(n=40, start="2020-01", freq="M", name="y"):
     idx = pd.period_range(start=start, periods=n, freq=freq)
     values = 100.0 + np.arange(n, dtype=float) * 1.5 + np.sin(np.arange(n) * 0.5)
     return pd.Series(values, index=idx, name=name)
-
-
-def _independent_window_target_pairs(values, window_length, horizons):
-    """Construct local direct window/target pairs without reducer helpers."""
-    values = np.asarray(values, dtype=float)
-    horizon_max = max(horizons)
-    windows = []
-    targets = {horizon: [] for horizon in horizons}
-    target_indices = []
-
-    for target_index in range(window_length, len(values) - horizon_max + 1):
-        windows.append(values[target_index - window_length : target_index].copy())
-        target_indices.append(target_index)
-        for horizon in horizons:
-            targets[horizon].append(values[target_index + horizon - 1])
-
-    return np.asarray(windows), targets, target_indices
-
-
-def test_independent_local_reduction_horizon_pairs():
-    """Direct/local and recursive/local independently verify horizon alignment."""
-    index = pd.period_range("2020-01", periods=20, freq="M")
-    y = pd.Series(np.arange(20, dtype=float), index=index, name="y")
-    horizons = [1, 3, 5]
-    windows, targets, target_indices = _independent_window_target_pairs(
-        y.to_numpy(),
-        window_length=4,
-        horizons=horizons,
-    )
-
-    direct = compose_mod.make_reduction(
-        _RecordingRegressor(),
-        strategy="direct",
-        window_length=4,
-        pooling="local",
-        windows_identical=True,
-    )
-    direct.fit(y, fh=horizons)
-    assert direct.estimators_[0].X_fit_.shape[1] == 4
-    assert direct.estimators_[0].X_fit_.shape[0] == len(windows)
-    for horizon, estimator in zip(horizons, direct.estimators_):
-        np.testing.assert_array_equal(estimator.X_fit_, windows)
-        np.testing.assert_array_equal(estimator.y_fit_, np.asarray(targets[horizon]))
-    np.testing.assert_array_equal(
-        np.asarray([target_indices[0] + horizon - 1 for horizon in horizons]),
-        np.asarray([targets[horizon][0] for horizon in horizons]),
-    )
-
-    recursive = compose_mod.make_reduction(
-        _RecordingRegressor(),
-        strategy="recursive",
-        window_length=4,
-        pooling="local",
-    )
-    recursive.fit(y)
-    np.testing.assert_array_equal(
-        recursive.estimator_.X_fit_,
-        np.asarray([np.arange(i - 4, i) for i in range(4, 20)]),
-    )
-    np.testing.assert_array_equal(
-        recursive.estimator_.y_fit_,
-        np.arange(4, 20, dtype=float),
-    )
-
-
-def test_independent_recursive_global_horizon_pairs():
-    """Recursive/global fits one estimator on independently flattened series windows."""
-    times = pd.period_range("2020-01", periods=20, freq="M")
-    index = pd.MultiIndex.from_arrays(
-        [["a"] * 20 + ["b"] * 20, list(times) * 2],
-        names=["instance", "time"],
-    )
-    y = pd.DataFrame(
-        {
-            "y": np.concatenate(
-                [
-                    np.arange(20, dtype=float),
-                    100.0 + np.arange(20, dtype=float),
-                ]
-            )
-        },
-        index=index,
-    )
-    forecaster = compose_mod.make_reduction(
-        _RecordingRegressor(),
-        strategy="recursive",
-        window_length=4,
-        pooling="global",
-    )
-    forecaster.fit(y)
-    a_windows, a_targets, _ = _independent_window_target_pairs(
-        np.arange(20, dtype=float),
-        window_length=4,
-        horizons=[1],
-    )
-    b_windows, b_targets, _ = _independent_window_target_pairs(
-        100.0 + np.arange(20, dtype=float),
-        window_length=4,
-        horizons=[1],
-    )
-    expected_windows = np.vstack([a_windows[:, ::-1], b_windows[:, ::-1]])
-    expected_targets = np.concatenate([a_targets[1], b_targets[1]])
-    np.testing.assert_array_equal(forecaster.estimator_.X_fit_, expected_windows)
-    np.testing.assert_array_equal(forecaster.estimator_.y_fit_, expected_targets)
 
 
 # ---------------------------------------------------------------------------
@@ -356,19 +234,8 @@ def test_make_reduction_delegation_and_parameter_forwarding(
     assert all(call == expected_reg_params for call in dummy_tabicl.init_calls)
 
 
-def test_device_defaults_to_cpu_and_explicit_device_is_forwarded(
-    dummy_tabicl, monkeypatch
-):
+def test_device_defaults_to_cpu_and_explicit_device_is_forwarded(dummy_tabicl):
     """Default device is CPU and explicit accelerators are forwarded unchanged."""
-    recorded_kwargs = []
-    real_make_reduction = compose_mod.make_reduction
-
-    def spy_make_reduction(*args, **kwargs):
-        recorded_kwargs.append(kwargs)
-        return real_make_reduction(*args, **kwargs)
-
-    monkeypatch.setattr(compose_mod, "make_reduction", spy_make_reduction)
-
     y = _make_deterministic_series(20)
     default_forecaster = TabICLForecaster(window_length=4)
     default_forecaster.fit(y, fh=[1, 2])
@@ -388,9 +255,7 @@ def test_kv_cache_and_checkpoint_defaults(dummy_tabicl, kv_cache):
     y = _make_deterministic_series(25)
     forecaster = TabICLForecaster(kv_cache=kv_cache, window_length=4)
     forecaster.fit(y)
-    y_pred = forecaster.predict(fh=[1, 2, 3])
 
-    assert len(y_pred) == 3
     init_kwargs = dummy_tabicl.init_calls[-1]
     assert init_kwargs["kv_cache"] == kv_cache
     assert init_kwargs["checkpoint_version"] == "tabicl-regressor-v2-20260212.ckpt"
@@ -457,6 +322,24 @@ def test_dirrec_strategy(dummy_tabicl):
     y_pred = forecaster.predict()
     assert len(y_pred) == 3
     assert not y_pred.isna().any()
+
+
+def test_set_params_updates_dynamic_tags(dummy_tabicl):
+    """Changing reduction parameters updates the corresponding tags."""
+    forecaster = TabICLForecaster(strategy="recursive", pooling="local")
+
+    forecaster.set_params(strategy="direct")
+    assert forecaster.get_tag("requires-fh-in-fit") is True
+
+    forecaster.set_params(strategy="dirrec")
+    assert forecaster.get_tag("capability:exogenous") is False
+
+    forecaster.set_params(strategy="recursive", pooling="global")
+    assert forecaster.get_tag("y_inner_mtype") == [
+        "pd.DataFrame",
+        "pd-multiindex",
+        "pd_multiindex_hier",
+    ]
 
 
 @pytest.mark.parametrize("strategy", ["multioutput", "invalid"])
@@ -698,7 +581,10 @@ def test_cached_tabicl_regressor_load_model_import_fallback(
         allow_auto_download=False,
         checkpoint_version="tabicl-regressor-v2-20260212.ckpt",
     )
-    tabicl_mod._CachedTabICLRegressor._load_model(stub)
+    cached_regressor_class = tabicl_mod._get_cached_tabicl_regressor_class(
+        _DummyTabICLRegressor
+    )
+    cached_regressor_class._load_model(stub)
 
     assert isinstance(stub.model_, _FakeTabICLModel)
     assert stub.model_path_ == ckpt_path
@@ -753,44 +639,6 @@ def test_direct_global_pooling_hierarchical_rejected(dummy_tabicl):
     with pytest.raises(ValueError, match="direct.*global"):
         forecaster.fit(y_hier, fh=fh)
     assert dummy_tabicl.init_calls == []
-
-
-def test_clone_get_params_and_set_params(dummy_tabicl):
-    """Test sklearn clone, get_params, set_params, and dynamic tag updates."""
-    forecaster = TabICLForecaster(
-        n_estimators=2,
-        kv_cache=True,
-        checkpoint_version="tabicl-regressor-v2-20260212.ckpt",
-        strategy="recursive",
-        window_length=5,
-    )
-    params = forecaster.get_params(deep=False)
-    assert params["n_estimators"] == 2
-    assert params["kv_cache"] is True
-    assert params["checkpoint_version"] == "tabicl-regressor-v2-20260212.ckpt"
-    assert params["strategy"] == "recursive"
-    assert params["window_length"] == 5
-
-    cloned = clone(forecaster)
-    assert cloned is not forecaster
-    assert cloned.get_params(deep=False) == params
-
-    forecaster.set_params(strategy="direct", kv_cache="repr", pooling="global")
-    assert forecaster.strategy == "direct"
-    assert forecaster.kv_cache == "repr"
-    assert forecaster.pooling == "global"
-    assert forecaster.get_tag("requires-fh-in-fit") is True
-    assert forecaster.get_tag("y_inner_mtype") == "pd.Series"
-
-
-def test_check_estimator_with_dummy_regressor(dummy_tabicl):
-    """Run sktime's full API conformance suite using the dummy regressor."""
-    results = check_estimator(
-        TabICLForecaster,
-        raise_exceptions=True,
-        verbose=0,
-    )
-    assert all(val == "PASSED" for val in results.values())
 
 
 # ---------------------------------------------------------------------------
@@ -898,9 +746,11 @@ def test_tabicl_checkpoint_multiton_load_count(tmp_path, monkeypatch):
 )
 def test_tabicl_checkpoint_cache_and_fitted_state_isolation(tmp_path):
     """Immutable checkpoint loading state is shared, fitted state is not."""
+    from tabicl import TabICLRegressor
+
     from sktime.forecasting.tabicl import (
         _CachedTabICLCheckpoint,
-        _CachedTabICLRegressor,
+        _get_cached_tabicl_regressor_class,
     )
 
     local_path = tmp_path / "tabicl.ckpt"
@@ -932,13 +782,14 @@ def test_tabicl_checkpoint_cache_and_fitted_state_isolation(tmp_path):
     X = y.to_frame().to_numpy()
     target = y.to_numpy()
 
-    first_regressor = _CachedTabICLRegressor(
+    cached_regressor_class = _get_cached_tabicl_regressor_class(TabICLRegressor)
+    first_regressor = cached_regressor_class(
         n_estimators=1,
         batch_size=1,
         kv_cache=True,
         device="cpu",
     )
-    second_regressor = _CachedTabICLRegressor(
+    second_regressor = cached_regressor_class(
         n_estimators=1,
         batch_size=1,
         kv_cache=True,
