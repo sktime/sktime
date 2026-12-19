@@ -41,8 +41,11 @@ def VMD(f, alpha, tau, K, DC, init, tol):
         the collection of decomposed modes
     u_hat : array_like
         spectra of the modes
-    omega : array_like
-        estimated mode center-frequencies
+    omega : ndarray of shape (n_iterations, K)
+        History of mode center frequencies in cycles per sample.
+        Each column corresponds to a mode in ``u``. Multiply the last row
+        by the sampling rate in Hz to obtain the final estimates in Hz:
+        ``omega[-1] * sampling_rate_hz``.
 
     References
     ----------
