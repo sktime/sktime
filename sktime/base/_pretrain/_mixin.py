@@ -149,9 +149,12 @@ class _PretrainMixin:
 
         # Also register attrs named by pretrain:fitted_params (e.g. ``network``),
         # which may not end in ``_`` and would otherwise be dropped on reset/clone.
-        tag_attrs = self.get_tag(
-            "pretrain:fitted_params", tag_value_default=None, raise_error=False
-        ) or []
+        tag_attrs = (
+            self.get_tag(
+                "pretrain:fitted_params", tag_value_default=None, raise_error=False
+            )
+            or []
+        )
         for attr in tag_attrs:
             if hasattr(self, attr) and attr not in self._pretrained_attrs:
                 self._pretrained_attrs.append(attr)
