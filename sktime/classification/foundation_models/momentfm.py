@@ -481,25 +481,36 @@ class MomentFMClassifier(BaseClassifier):
 
         X_ = deepcopy(X)
 
-        # if length of time series is greater than 512, then we will
-        # use the most recent 512 time steps
+        # Truncate sequences longer than 512.
         if X_.shape[-1] > 512:
             if len(X_.shape) == 2:
                 X_ = X_[:, -512:]
-            elif len(X.shape) == 3:
+            elif len(X_.shape) == 3:
                 X_ = X_[:, :, -512:]
-            input_mask = np.ones(X_.shape[-1])
 
-        # if length of time series is less than 512, then we will pad
-        if X_.shape[-1] < 512:
+            input_mask = np.ones((X_.shape[0], 512))
+
+        # Pad sequences shorter than 512.
+        elif X_.shape[-1] < 512:
             pad_length = 512 - X_.shape[-1]
+
             pad_shape = list(X_.shape)
             pad_shape[-1] = pad_length
             pad = np.zeros(pad_shape)
+
+            input_mask = np.concatenate(
+                (
+                    np.ones((X_.shape[0], X_.shape[-1])),
+                    np.zeros((X_.shape[0], pad_length)),
+                ),
+                axis=-1,
+            )
+
             X_ = np.concatenate((X_, pad), axis=-1)
-            input_mask = np.concatenate((np.ones(X.shape[-1]), np.zeros(pad_length)))
+
+        # Sequence is already 512.
         else:
-            input_mask = np.ones(X_.shape[-1])
+            input_mask = np.ones((X_.shape[0], 512))
 
         # Reload from multiton cache if the model was cleared by unpickling
         # (``__getstate__`` sets ``self.model = None`` to avoid pickling the
@@ -512,7 +523,6 @@ class MomentFMClassifier(BaseClassifier):
 
         # Move the data to the specified device
         X_ = from_numpy(X_).to(self._device).float()
-
         input_mask = from_numpy(input_mask).to(self._device).float()
 
         outputs = self.model(x_enc=X_, input_mask=input_mask)
