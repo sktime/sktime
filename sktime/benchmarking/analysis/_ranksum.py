@@ -21,6 +21,21 @@ class RankSumTest(BaseBenchmarkAnalyzer):
     -------
     pandas.DataFrame
         Columns ``["estimator_1", "estimator_2", "statistic", "p_val"]``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.benchmarking.analysis import RankSumTest
+    >>> results = pd.DataFrame(
+    ...     {
+    ...         "validation_id": ["d1", "d2", "d3", "d4", "d5"] * 2,
+    ...         "model_id": ["m1"] * 5 + ["m2"] * 5,
+    ...         "mae_mean": [0.10, 0.19, 0.14, 0.17, 0.12]
+    ...         + [0.31, 0.26, 0.35, 0.28, 0.33],
+    ...     }
+    ... )
+    >>> test = RankSumTest(metric="mae")
+    >>> res = test.evaluate(results)
     """
 
     _tags = {"property:analyzer_type": "pairwise"}
