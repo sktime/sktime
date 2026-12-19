@@ -144,7 +144,5 @@ def test_lag_fit_transform_column_names(X, index_out, lags):
 )
 def test_lag_empty_lags_raises_clear_error():
     """Test that empty lags raises an informative ValueError, see issue #12076."""
-    y = pd.Series([1, 2, 3])
-
     with pytest.raises(ValueError, match="at least one lag"):
-        Lag(lags=[]).fit_transform(y)
+        Lag(lags=[])
