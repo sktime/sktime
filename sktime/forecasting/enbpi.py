@@ -177,6 +177,9 @@ class EnbPIForecaster(BaseForecaster):
     def _fit(self, X, y, fh=None):
         self._cur_y = y
         self._cur_X = X
+        # Calibration targets must stay aligned with the cached bootstrap
+        # indices and in-sample predictions until the next parameter refit.
+        self._calibration_y = y.copy()
         self._fh = fh
         self._y_ix_names = y.index.names
 
@@ -221,7 +224,7 @@ class EnbPIForecaster(BaseForecaster):
         for forecaster in self.forecasters:
             preds.append(forecaster.predict(fh=fh, X=X).values)
 
-        train_targets = self._cur_y.copy()
+        train_targets = self._calibration_y.copy()
         train_targets.index = pd.RangeIndex(len(train_targets))
         intervals = []
         for cov in coverage:
@@ -262,7 +265,13 @@ class EnbPIForecaster(BaseForecaster):
         self._cur_y = update_data(self._cur_y, y)
         if X is not None:
             self._cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
-        self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+        if update_params:
+            self.fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+        else:
+            # Advance each component's state without regenerating bootstraps or
+            # replacing learned parameters and their calibration predictions.
+            for forecaster in self.forecasters:
+                forecaster.update(y=y, X=X, update_params=False)
         return self
 
     @classmethod
