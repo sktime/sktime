@@ -36,9 +36,12 @@ class InstanceSplitter(BaseSplitter):
     >>> from sktime.utils._testing.hierarchical import _make_hierarchical
     >>> from sklearn.model_selection import KFold
     >>>
-    >>> y = _make_hierarchical()
+    >>> y = _make_hierarchical(
+    ...     hierarchy_levels=(3,), min_timepoints=4, max_timepoints=4
+    ... )
     >>> splitter = InstanceSplitter(KFold(n_splits=3))
-    >>> list(splitter.split(y))  # doctest: +SKIP
+    >>> list(splitter.split(y))  # doctest: +NORMALIZE_WHITESPACE
+    [(array([ 4,  5,  6,  7,  8,  9, 10, 11]), array([0, 1, 2, 3])), (array([ 0,  1,  2,  3,  8,  9, 10, 11]), array([4, 5, 6, 7])), (array([0, 1, 2, 3, 4, 5, 6, 7]), array([ 8,  9, 10, 11]))]
     """
 
     _tags = {
