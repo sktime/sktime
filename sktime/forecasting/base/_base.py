@@ -969,13 +969,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             if marginal=True, will be marginal distribution by time point
             if marginal=False and implemented by method, will be joint
         """
-        if not self.get_tag("capability:pred_int"):
-            raise NotImplementedError(
-                f"{self.__class__.__name__} does not have the capability to return "
-                "fully probabilistic predictions. If you "
-                "think this estimator should have the capability, please open "
-                "an issue on sktime."
-            )
         self.check_is_fitted()
 
         if hasattr(self, "_is_vectorized") and self._is_vectorized:
