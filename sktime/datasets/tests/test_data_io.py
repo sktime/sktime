@@ -84,14 +84,12 @@ def test_load_UCR_UEA_dataset():
     assert X.shape == (42, 1) and y.shape == (42,)
 
 
-def test_load_UCR_UEA_local():
-    """Tests load_UCR_UEA_dataset looks for local file if extract_path is set.
-
-    A FileNotFoundError indicates the function looked for the file and everything up
-    to that point went fine.
-    """
-    with pytest.raises(FileNotFoundError):
-        load_UCR_UEA_dataset(name="UnitTest", extract_path=" ")
+def test_load_UCR_UEA_local(tmp_path):
+    """Check that an explicit path takes precedence over the bundled dataset."""
+    extract_path = str(tmp_path / "missing")
+    with pytest.raises(FileNotFoundError) as exc_info:
+        load_UCR_UEA_dataset(name="UnitTest", extract_path=extract_path)
+    assert exc_info.value.filename == extract_path
 
 
 _CHECKS = {
