@@ -196,13 +196,29 @@ def test_bollinger_correction_keeps_frequency(memory, freq):
     assert transformer.transform(prices.iloc[4:])["moving_average"].iloc[0] == 16
 
 
+@pytest.mark.parametrize("memory", ["all", "latest"])
 @_requires_bollinger
-def test_bollinger_insert_invalidates_frequency():
-    """An insertion can break regular spacing without changing the last date."""
+def test_bollinger_append_keeps_business_days(memory):
+    """A Thursday update without frequency metadata still skips the weekend."""
+    dates = pd.date_range("2025-01-06", periods=6, freq="B")
+    prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0, 17.0], index=dates)
+    transformer = Bollinger(window=2, memory=memory).fit(prices.iloc[:3])
+    transformer.update(pd.Series([11.0], index=pd.to_datetime(["2025-01-09"])))
+    transformer.update(prices.iloc[4:].to_numpy())
+    result = transformer.transform(prices.iloc[5:])
+    assert result["moving_average"].iloc[0] == 16
+
+
+@pytest.mark.parametrize(
+    "timestamps", [["2025-01-02 18:00"], ["2025-01-05"], ["2025-01-04", "2025-01-04"]]
+)
+@_requires_bollinger
+def test_bollinger_update_invalidates_frequency(timestamps):
+    """An insertion, a gap or a repeated date can break regular spacing."""
     dates = pd.date_range("2025-01-01", periods=3, freq="D")
     prices = pd.Series([10.0, 12.0, 9.0], index=dates)
     transformer = Bollinger(window=2, memory="latest").fit(prices)
-    transformer.update(pd.Series([11.0], index=pd.to_datetime(["2025-01-02 18:00"])))
+    transformer.update(pd.Series(11.0, index=pd.to_datetime(timestamps)))
     with pytest.raises(ValueError, match="indexed update"):
         transformer.update(np.array([15.0]))
 

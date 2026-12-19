@@ -143,17 +143,22 @@ class Bollinger(BaseTransformer):
             return self
 
         history = self._with_history(X)
-        # A correction can drop the frequency or turn business days into
-        # calendar days. Preserve it only if the full timeline is unchanged.
+        # Merging can drop the frequency or infer calendar days from weekdays.
+        # Let pandas validate the previous calendar against every timestamp.
         if (
             self._history is not None
             and isinstance(self._history_cutoff, pd.DatetimeIndex)
             and self._history_cutoff.freq is not None
-            and history.index.equals(self._history.index)
+            and isinstance(history.index, pd.DatetimeIndex)
+            and history.index.freq != self._history_cutoff.freq
         ):
-            history.index = pd.DatetimeIndex(
-                history.index, freq=self._history_cutoff.freq
-            )
+            try:
+                history.index = pd.DatetimeIndex(
+                    history.index, freq=self._history_cutoff.freq
+                )
+            except ValueError:
+                # A gap or a repeated timestamp can invalidate the calendar.
+                pass
 
         # Inferring a datetime frequency may require more than the retained window.
         self._history_cutoff = get_cutoff(history, return_index=True)
