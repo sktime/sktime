@@ -4559,6 +4559,17 @@
         "doc",
         "maintenance"
       ]
+    },
+    {
+      "login": "ayaan-goel",
+      "name": "Ayaan Goel",
+      "avatar_url": "https://avatars.githubusercontent.com/u/145151789?v=4",
+      "profile": "https://github.com/ayaan-goel",
+      "contributions": [
+        "bug",
+        "code",
+        "test"
+      ]
     }
   ]
 }

@@ -105,12 +105,12 @@ def plot_critical_difference(
     ---------
     scores : np.array
         scores (either accuracies or errors) of dataset x strategy
-        (best strategy is in most left column)
     labels : list of str
-        list with names of the strategies
+        list with names of the strategies, in the order of the columns of ``scores``
     cliques : lists of bit vectors,
         e.g. [[0,1,1,1,0,0] [0,0,0,0,1,1]]
-        statistically similar cliques of strategies
+        statistically similar cliques of strategies,
+        in the order of the columns of ``scores``
         optional (default: None, in this case cliques will be computed)
     is_errors : bool
         indicates whether scores are passed as errors (default) or accuracies
@@ -183,6 +183,13 @@ def plot_critical_difference(
 
     # Step 2: calculate average rank per strategy
     avranks = ranked_data.mean(axis=0)
+
+    # the cliques and the drawing below need the strategies sorted by average rank
+    order = np.argsort(avranks, kind="stable")
+    avranks = avranks[order]
+    labels = [labels[i] for i in order]
+    if cliques is not None:
+        cliques = [[clique[i] for i in order] for clique in cliques]
 
     # Step 3 : check whether Friedman test is significant
     is_significant = _check_friedman(n_strategies, n_datasets, ranked_data, alpha)
@@ -378,7 +385,8 @@ def plot_critical_difference(
 
         if cliques is None:
             # calculate critical difference with Nemenyi
-            cd = qalpha[n_strategies] * np.sqrt(
+            # qalpha starts at one strategy, so k strategies are at index k - 1
+            cd = qalpha[n_strategies - 1] * np.sqrt(
                 n_strategies * (n_strategies + 1) / (6 * n_datasets)
             )
 
@@ -591,7 +599,7 @@ def plot_critical_difference(
         positions = np.where(np.array(clq) == 1)[0]
         min_idx = np.array(positions).min()
         max_idx = np.array(positions).max()
-        if not (min_idx >= len(labels) / 2 and achieved_half):
+        if min_idx >= len(labels) / 2 and not achieved_half:
             start = cline + 0.25
             achieved_half = True
         _line(

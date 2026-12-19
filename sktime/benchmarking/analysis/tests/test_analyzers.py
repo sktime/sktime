@@ -2,6 +2,8 @@
 
 __author__ = ["viktorkaz", "mloning"]
 
+from itertools import permutations
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -253,6 +255,61 @@ def test_critical_difference_diagram():
 
     fig, ax = cd.plot(_make_results_df())
     assert fig is not None and ax is not None
+
+
+def _get_drawn_cliques(scores_by_model):
+    """Return the sets of models that are connected in the plot."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    cd = CriticalDifferenceDiagram()
+    results = _make_results_df(scores_by_model)
+    ranks = cd.evaluate(results).set_index("model_id")["rank"]
+    fig, ax = cd.plot(results)
+    plt.close(fig)
+
+    # default layout: width 10, textspace 2.5, lowest rank on the right
+    n_models = len(ranks)
+    positions = 0.75 - 0.5 * (ranks - 1) / (n_models - 1)
+    lines = [line for line in ax.lines if line.get_linewidth() == 4]
+    heights = [line.get_ydata()[0] for line in lines]
+    assert len(set(heights)) == len(heights), "cliques are drawn over each other"
+    bars = [line.get_xdata() for line in lines]
+    return {
+        frozenset(positions.index[positions.between(min(b) - 0.001, max(b) + 0.001)])
+        for b in bars
+    }
+
+
+# average ranks are 1.1, 2.1, 3.2, 3.6 for 10 datasets, the critical difference is 1.48
+CD_SCORES = {
+    "first": [1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
+    "second": [2, 2, 2, 2, 2, 2, 2, 3, 3, 1],
+    "third": [3, 3, 3, 3, 3, 3, 4, 4, 2, 4],
+    "fourth": [4, 4, 4, 4, 4, 4, 3, 2, 4, 3],
+}
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="matplotlib not installed",
+)
+@pytest.mark.parametrize("order", list(permutations(CD_SCORES)))
+def test_critical_difference_cliques(order):
+    """Cliques match the Nemenyi test and do not depend on the order of the models."""
+    # models are sorted by name, so the prefix sets the order of the columns
+    scores = {f"{i}_{model}": CD_SCORES[model] for i, model in enumerate(order)}
+    cliques = {
+        frozenset(model.split("_")[1] for model in clique)
+        for clique in _get_drawn_cliques(scores)
+    }
+    assert cliques == {
+        frozenset(["first", "second"]),
+        frozenset(["second", "third"]),
+        frozenset(["third", "fourth"]),
+    }
 
 
 # --------------------------------------------------------------------------- #
