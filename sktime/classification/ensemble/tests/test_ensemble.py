@@ -184,3 +184,26 @@ def test_bagging_does_not_reseed_global_numpy_rng():
             "fit mutated the process-global numpy RNG state "
             f"(random_state={random_state!r})"
         )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tsf_bootstrap_proba_aligns_missing_classes():
+    """Bootstrap trees may omit classes; predict_proba stays forest-aligned."""
+    X_local, y_local = make_classification_problem(
+        n_instances=12, n_classes=3, n_timepoints=10, random_state=0
+    )
+    clf = ComposableTimeSeriesForestClassifier(
+        n_estimators=8,
+        bootstrap=True,
+        max_samples=1,
+        oob_score=True,
+        random_state=0,
+    )
+    clf.fit(X_local, y_local)
+    proba = clf.predict_proba(X_local)
+    assert proba.shape == (X_local.shape[0], 3)
+    np.testing.assert_allclose(proba.sum(axis=1), 1.0)
+    assert clf.oob_decision_function_.shape == (X_local.shape[0], 3)

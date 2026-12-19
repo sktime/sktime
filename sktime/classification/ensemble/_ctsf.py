@@ -1,6 +1,6 @@
 """Composable time series forest."""
 
-__author__ = ["mloning", "AyushmaanSeth"]
+__author__ = ["mloning", "AyushmaanSeth", "shubham5080"]
 __all__ = ["ComposableTimeSeriesForestClassifier"]
 
 import numbers
@@ -8,21 +8,43 @@ import numbers
 import numpy as np
 from joblib import Parallel, delayed
 from sklearn.ensemble._base import _partition_estimators
-from sklearn.ensemble._forest import (
-    _generate_unsampled_indices,
-    _get_n_samples_bootstrap,
-)
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.utils import compute_sample_weight
 from sklearn.utils.multiclass import check_classification_targets
 
-from sktime.base._panel.forest._composable import BaseTimeSeriesForest
+from sktime.base._panel.forest._composable import (
+    BaseTimeSeriesForest,
+    _generate_unsampled_indices,
+    _n_samples_bootstrap,
+)
 from sktime.classification.base import BaseClassifier
 from sktime.transformations.summarize import RandomIntervalFeatureExtractor
 from sktime.utils.slope_and_trend import _slope
 from sktime.utils.validation.panel import check_X, check_X_y
 from sktime.utils.warnings import warn
+
+
+def _align_tree_proba(proba, tree_classes, forest_classes):
+    """Expand a tree's probability columns onto the forest class order.
+
+    Bootstrap samples can omit classes, so a tree may return fewer columns
+    than ``forest.classes_``. Missing classes get probability 0.
+    """
+    proba = np.asarray(proba)
+    # During OOB, single-output ``classes_`` is still wrapped as a one-element list.
+    if isinstance(forest_classes, list) and len(forest_classes) == 1:
+        forest_classes = forest_classes[0]
+    if isinstance(tree_classes, list) and len(tree_classes) == 1:
+        tree_classes = tree_classes[0]
+    forest_classes = np.asarray(forest_classes).ravel()
+    tree_classes = np.asarray(tree_classes).ravel()
+    aligned = np.zeros((proba.shape[0], len(forest_classes)), dtype=np.float64)
+    for j, cls in enumerate(tree_classes):
+        matches = np.flatnonzero(forest_classes == cls)
+        if matches.size:
+            aligned[:, matches[0]] = proba[:, j]
+    return aligned
 
 
 class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier):
@@ -465,11 +487,34 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
         # Assign chunk of trees to jobs
         n_jobs, _, _ = _partition_estimators(self.n_estimators, self.n_jobs)
 
-        all_proba = Parallel(n_jobs=n_jobs, verbose=self.verbose)(
+        raw_proba = Parallel(n_jobs=n_jobs, verbose=self.verbose)(
             delayed(e.predict_proba)(X) for e in self.estimators_
         )
 
-        return np.sum(all_proba, axis=0) / len(self.estimators_)
+        if self.n_outputs_ == 1:
+            all_proba = [
+                _align_tree_proba(
+                    proba,
+                    estimator.steps[-1][1].classes_,
+                    self.classes_,
+                )
+                for estimator, proba in zip(self.estimators_, raw_proba)
+            ]
+            return np.sum(all_proba, axis=0) / len(self.estimators_)
+
+        aligned = []
+        for estimator, proba in zip(self.estimators_, raw_proba):
+            tree_classes = estimator.steps[-1][1].classes_
+            aligned.append(
+                [
+                    _align_tree_proba(proba[k], tree_classes[k], self.classes_[k])
+                    for k in range(self.n_outputs_)
+                ]
+            )
+        return [
+            np.sum([p[k] for p in aligned], axis=0) / len(self.estimators_)
+            for k in range(self.n_outputs_)
+        ]
 
     def _set_oob_score(self, X, y):
         """Compute out-of-bag score."""
@@ -485,7 +530,7 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
             np.zeros((n_samples, n_classes_[k])) for k in range(self.n_outputs_)
         ]
 
-        n_samples_bootstrap = _get_n_samples_bootstrap(n_samples, self.max_samples)
+        n_samples_bootstrap = _n_samples_bootstrap(n_samples, self.max_samples)
 
         for estimator in self.estimators_:
             final_estimator = estimator.steps[-1][1]
@@ -495,7 +540,20 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
             p_estimator = estimator.predict_proba(X.iloc[unsampled_indices, :])
 
             if self.n_outputs_ == 1:
-                p_estimator = [p_estimator]
+                p_estimator = [
+                    _align_tree_proba(
+                        p_estimator, final_estimator.classes_, self.classes_
+                    )
+                ]
+            else:
+                p_estimator = [
+                    _align_tree_proba(
+                        p_estimator[k],
+                        final_estimator.classes_[k],
+                        self.classes_[k],
+                    )
+                    for k in range(self.n_outputs_)
+                ]
 
             for k in range(self.n_outputs_):
                 predictions[k][unsampled_indices, :] += p_estimator[k]
