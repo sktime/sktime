@@ -311,8 +311,8 @@ class BaseTimeSeriesForest(BaseForest):
         time_index = transformer._time_index
         n_timepoints = len(time_index)
 
-        # get feature names, features are the same for all trees
-        feature_names = [feature.__name__ for feature in transformer.features]
+        # The extractor keeps only the first column for each interval and name.
+        feature_names = list(dict.fromkeys(f.__name__ for f in transformer.features))
         n_features = len(feature_names)
 
         # preallocate array for feature importances

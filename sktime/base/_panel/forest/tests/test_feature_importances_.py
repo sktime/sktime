@@ -24,11 +24,15 @@ from sktime.utils._testing.panel import make_classification_problem
     reason="skip test if required soft dependency not available",
 )
 @pytest.mark.parametrize("reverse", [False, True])
-def test_feature_importances_unequal_interval_counts(reverse):
+@pytest.mark.parametrize("repeat_feature", [False, True])
+def test_feature_importances_unequal_interval_counts(reverse, repeat_feature):
     """Deduplication can leave different numbers of intervals per tree (#5692)."""
 
     def tree(intervals, importances):
-        extractor = RandomIntervalFeatureExtractor(features=[np.mean, np.std])
+        features = [np.mean, np.std]
+        if repeat_feature:
+            features.insert(1, np.mean)
+        extractor = RandomIntervalFeatureExtractor(features=features)
         extractor._time_index = np.arange(4)
         extractor.intervals_ = np.array(intervals)
         classifier = SimpleNamespace(feature_importances_=np.array(importances))
@@ -43,7 +47,9 @@ def test_feature_importances_unequal_interval_counts(reverse):
     forest.estimators_ = trees[::-1] if reverse else trees
 
     expected = np.array([[0.1, 0.3], [0.7, 0.7], [0.8, 0.8], [0.2, 0.4]]) / 3
-    np.testing.assert_allclose(forest.feature_importances_, expected)
+    actual = forest.feature_importances_
+    assert list(actual.columns) == ["mean", "std"]
+    np.testing.assert_allclose(actual, expected)
 
 
 @pytest.mark.skipif(
