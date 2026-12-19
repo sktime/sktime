@@ -231,7 +231,8 @@ class BaseParamFitter(BaseEstimator):
         _check_estimator_deps(self)
 
         # check X is not None
-        assert X is not None, "X cannot be None, but found None"
+        if X is None:
+            raise ValueError("X cannot be None, but found None")
 
         # if fit is called, estimator is reset, including fitted state
         self.reset()
