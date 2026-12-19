@@ -223,6 +223,47 @@ def test_linex_low_precision_scales_before_rounding(dtype, kwargs, out_dtype):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_linex_scale_applied_before_squaring_tiny_residual(dtype, sign):
+    """A tiny scaled residual must not underflow before b is applied.
+
+    z = 1e-170 squares to 1e-340, below the float64 range, but b = 1e100 scales
+    the true loss b * z**2 / 2 back to a representable 5e-241. float32 uses
+    y=1 and a=1e-170 (a numpy float64 scalar promotes the result to float64),
+    float64 uses the residual 1e-170 directly. Both signs of z must agree.
+    """
+    from decimal import Decimal
+
+    from sktime.performance_metrics.forecasting import mean_linex_error
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    b = np.float64(1e100)
+    if dtype == np.float32:
+        y_true, residual, a = np.array([1], dtype=dtype), 1, np.float64(sign * 1e-170)
+        kwargs = {"a": a}
+    else:
+        y_true, residual, a = np.array([sign * 1e-170], dtype=dtype), sign * 1e-170, 1.0
+        kwargs = {}
+    z = Decimal(float(a)) * Decimal(float(residual))
+    expected = float(Decimal(float(b)) * z * z / 2)
+    assert 4.9e-241 < expected < 5.1e-241
+
+    kwargs["b"] = b
+    zeros = np.zeros_like(y_true)
+    raw = _linex_error(y_true, zeros, **kwargs)
+    assert raw.dtype == np.float64
+    assert raw[0] > 0
+    np.testing.assert_allclose(raw, [expected], rtol=1e-12, atol=0)
+    loss = mean_linex_error(y_true, zeros, **kwargs)
+    assert loss > 0
+    np.testing.assert_allclose(loss, expected, rtol=1e-12, atol=0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_linex_extreme_residuals_unchanged():
     """Large residuals keep the behaviour of the direct formula."""
     from sktime.performance_metrics.forecasting._functions import _linex_error

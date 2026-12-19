@@ -2763,21 +2763,22 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
         out_dtype = np.result_type(
             error_dtype, getattr(a, "dtype", a), getattr(b, "dtype", b)
         )
-        loss = b * _exp_minus_linear(a * np.asarray(error, dtype=np.float64))
+        loss = _exp_minus_linear(a * np.asarray(error, dtype=np.float64), scale=b)
         return loss.astype(out_dtype)
     a_error = a * error
-    linex_error = b * _exp_minus_linear(a_error)
+    linex_error = _exp_minus_linear(a_error, scale=b)
     return linex_error
 
 
-def _exp_minus_linear(z):
-    """Calculate exp(z) - z - 1 without cancellation error near zero.
+def _exp_minus_linear(z, scale=1):
+    """Calculate scale * (exp(z) - z - 1) without cancellation error near zero.
 
     Computing ``np.exp(z) - z - 1`` directly loses all significant digits for
     small ``z``, and can return a negative value although the result is
     non-negative for every real ``z``. For ``|z| <= 0.25`` the Taylor series
     ``z**2/2 + z**3/6 + ...`` is used, otherwise ``np.expm1(z) - z``.
-    Floating-point inputs retain their dtype.
+    ``scale`` is applied before ``z`` is squared, so a tiny ``z`` with a large
+    ``scale`` does not underflow to zero. Floating-point inputs retain their dtype.
     """
     z = np.asarray(z)
     if not np.issubdtype(z.dtype, np.floating):
@@ -2785,15 +2786,15 @@ def _exp_minus_linear(z):
     small = np.abs(z) <= 0.25
     direct = np.expm1(z) - z
     if not small.any():
-        return np.asarray(direct)
+        return np.asarray(scale * direct)
     # series only on small values, so large inputs do not overflow here
     zs = np.where(small, z, 0)
     # sum_{k>=2} z**k / k! = z**2 / 2 * (1 + z / 3 * (1 + z / 4 * (1 + ...)))
     acc = np.ones_like(zs)
     for k in range(18, 2, -1):
         acc = 1 + acc * zs / k
-    series = zs * zs / 2 * acc
-    return np.where(small, series, direct)
+    series = (scale * zs) * zs / 2 * acc
+    return np.where(small, series, scale * direct)
 
 
 def mean_squared_log_error(
