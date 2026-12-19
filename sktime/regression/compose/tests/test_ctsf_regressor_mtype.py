@@ -28,3 +28,24 @@ def test_ctsf_regressor_numpy3d_inner_mtype():
     y_pred = reg.predict(X)
     assert y_pred.shape == (X.shape[0],)
     assert np.all(np.isfinite(y_pred))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestRegressor),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_ctsf_regressor_bootstrap_oob_score():
+    """OOB scoring requires bootstrap trees fitted on sampled instances only."""
+    X, y = make_regression_problem(
+        n_instances=16, n_timepoints=12, return_numpy=True, random_state=0
+    )
+    reg = ComposableTimeSeriesForestRegressor(
+        n_estimators=20,
+        bootstrap=True,
+        oob_score=True,
+        random_state=0,
+    )
+    reg.fit(X, y)
+    assert np.isfinite(reg.oob_score_)
+    assert reg.oob_prediction_.shape == (X.shape[0],)
+    assert np.all(np.isfinite(reg.oob_prediction_))

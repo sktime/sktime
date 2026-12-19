@@ -16,8 +16,14 @@ from sklearn.base import clone
 from sklearn.ensemble._forest import (
     MAX_INT,
     BaseForest,
+)
+from sklearn.ensemble._forest import (
     _generate_sample_indices as _sk_generate_sample_indices,
+)
+from sklearn.ensemble._forest import (
     _generate_unsampled_indices as _sk_generate_unsampled_indices,
+)
+from sklearn.ensemble._forest import (
     _get_n_samples_bootstrap as _sk_get_n_samples_bootstrap,
 )
 from sklearn.exceptions import DataConversionWarning
@@ -34,8 +40,24 @@ def _call_with_optional_sample_weight(func, *args, sample_weight=None):
     return func(*args)
 
 
+def _take_instances(X, indices):
+    """Subset a panel ``X`` by instance indices, keeping bootstrap repeats.
+
+    ``X[indices]`` is invalid for nested pandas panels (it selects columns).
+    numpy3D uses axis 0; nested / 2D frames use ``iloc``.
+    """
+    indices = np.asarray(indices)
+    if isinstance(X, np.ndarray):
+        return X[indices]
+    if isinstance(X, pd.DataFrame):
+        return X.iloc[indices].reset_index(drop=True)
+    if isinstance(X, (list, tuple)):
+        return [X[i] for i in indices]
+    return X[indices]
+
+
 def _n_samples_bootstrap(n_samples, max_samples, sample_weight=None):
-    """sklearn ``_get_n_samples_bootstrap`` across versions."""
+    """Sklearn ``_get_n_samples_bootstrap`` across versions."""
     return _call_with_optional_sample_weight(
         _sk_get_n_samples_bootstrap,
         n_samples,
@@ -47,7 +69,7 @@ def _n_samples_bootstrap(n_samples, max_samples, sample_weight=None):
 def _generate_sample_indices(
     random_state, n_samples, n_samples_bootstrap, sample_weight=None
 ):
-    """sklearn ``_generate_sample_indices`` across versions."""
+    """Sklearn ``_generate_sample_indices`` across versions."""
     return _call_with_optional_sample_weight(
         _sk_generate_sample_indices,
         random_state,
@@ -60,7 +82,7 @@ def _generate_sample_indices(
 def _generate_unsampled_indices(
     random_state, n_samples, n_samples_bootstrap, sample_weight=None
 ):
-    """sklearn ``_generate_unsampled_indices`` across versions."""
+    """Sklearn ``_generate_unsampled_indices`` across versions."""
     return _call_with_optional_sample_weight(
         _sk_generate_unsampled_indices,
         random_state,
@@ -113,7 +135,9 @@ def _parallel_build_trees(
                 curr_sample_weight *= compute_sample_weight("auto", y, indices)
         elif class_weight == "balanced_subsample":
             curr_sample_weight *= compute_sample_weight("balanced", y, indices)
-        tree.fit(X, y)
+        # Fit on the bootstrap sample so OOB rows are unseen by this tree.
+        # Duplicate indices encode with-replacement draws (sklearn forest parity).
+        tree.fit(_take_instances(X, indices), y[indices])
     else:
         tree.fit(X, y)
 

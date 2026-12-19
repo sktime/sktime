@@ -9,15 +9,16 @@ import numbers
 
 import numpy as np
 from sklearn.ensemble._base import _partition_estimators
-from sktime.base._panel.forest._composable import (
-    _generate_unsampled_indices,
-    _n_samples_bootstrap,
-)
 from sklearn.metrics import r2_score
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeRegressor
 
-from sktime.base._panel.forest._composable import BaseTimeSeriesForest
+from sktime.base._panel.forest._composable import (
+    BaseTimeSeriesForest,
+    _generate_unsampled_indices,
+    _n_samples_bootstrap,
+    _take_instances,
+)
 from sktime.regression.base import BaseRegressor
 from sktime.utils.slope_and_trend import _slope
 from sktime.utils.warnings import warn
@@ -378,7 +379,9 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
                 final_estimator.random_state, n_samples, n_samples_bootstrap
             )
             # numpy3D: axis 0 is instances
-            p_estimator = estimator.predict(X[unsampled_indices, :], check_input=False)
+            p_estimator = estimator.predict(
+                _take_instances(X, unsampled_indices), check_input=True
+            )
 
             if self.n_outputs_ == 1:
                 p_estimator = p_estimator[:, np.newaxis]
