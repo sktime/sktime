@@ -242,3 +242,48 @@ def test_tsf_proba_aligns_encoded_noncontiguous_labels(labels):
     assert set(np.unique(y_pred)).issubset(set(labels.tolist()))
     assert clf.oob_decision_function_.shape == (X_local.shape[0], 2)
     assert np.isfinite(clf.oob_score_)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tsf_warm_start_keeps_per_tree_bootstrap_weights():
+    """Warm-start refits keep each retained tree's original bootstrap weight.
+
+    Public ``fit`` resets fitted state, so this exercises the forest ``_fit``
+    path that retains trees when ``warm_start=True``.
+    """
+    from sktime.datatypes import convert_to
+
+    X_local, y_local = make_classification_problem(
+        n_instances=16, n_classes=2, n_timepoints=10, random_state=0
+    )
+    clf = ComposableTimeSeriesForestClassifier(
+        n_estimators=4,
+        bootstrap=True,
+        oob_score=True,
+        warm_start=True,
+        class_weight={0: 1, 1: 3},
+        random_state=0,
+    )
+    clf.fit(X_local, y_local)
+    first_weights = [
+        None if w is None else w.copy() for w in clf._bootstrap_sample_weights
+    ]
+    retained = list(clf.estimators_)
+    assert len(first_weights) == 4
+
+    clf.set_params(n_estimators=6, class_weight={0: 1, 1: 9})
+    clf.estimators_ = retained
+    clf._bootstrap_sample_weights = first_weights
+    X_inner = convert_to(X_local, "nested_univ")
+    clf._fit(X_inner, y_local)
+    assert len(clf.estimators_) == 6
+    assert len(clf._bootstrap_sample_weights) == 6
+    for old, kept in zip(first_weights, clf._bootstrap_sample_weights[:4]):
+        np.testing.assert_array_equal(old, kept)
+    assert not np.array_equal(
+        clf._bootstrap_sample_weights[0], clf._bootstrap_sample_weights[-1]
+    )
+    assert np.isfinite(clf.oob_score_)

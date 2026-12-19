@@ -260,9 +260,13 @@ class BaseTimeSeriesForest(BaseForest):
             else:
                 sample_weight = expanded_class_weight
 
-        # Persist the weight used for bootstrap draws so OOB can replay them.
+        # Persist the latest draw weight, and keep a per-tree copy so warm-start
+        # refits can replay each retained tree's original bootstrap weights.
         # ``balanced_subsample`` with bootstrap leaves this None, matching fit.
         self._bootstrap_sample_weight = sample_weight
+        stored_weight = (
+            None if sample_weight is None else np.array(sample_weight, copy=True)
+        )
 
         # Get bootstrap sample size from instance count (y), not X.shape[0]
         n_samples_bootstrap = _n_samples_bootstrap(
@@ -282,6 +286,9 @@ class BaseTimeSeriesForest(BaseForest):
         if not self.warm_start or not hasattr(self, "estimators_"):
             # Free allocated memory, if any
             self.estimators_ = []
+            self._bootstrap_sample_weights = []
+        elif not hasattr(self, "_bootstrap_sample_weights"):
+            self._bootstrap_sample_weights = [None] * len(self.estimators_)
 
         n_more_estimators = self.n_estimators - len(self.estimators_)
 
@@ -333,6 +340,9 @@ class BaseTimeSeriesForest(BaseForest):
 
             # Collect newly grown trees
             self.estimators_.extend(trees)
+            self._bootstrap_sample_weights.extend(
+                [None if stored_weight is None else stored_weight.copy() for _ in trees]
+            )
 
         if self.oob_score:
             self._set_oob_score(X, y)

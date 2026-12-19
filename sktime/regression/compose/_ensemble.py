@@ -371,12 +371,13 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
         predictions = np.zeros((n_samples, self.n_outputs_))
         n_predictions = np.zeros((n_samples, self.n_outputs_))
 
-        sample_weight = getattr(self, "_bootstrap_sample_weight", None)
-        n_samples_bootstrap = _n_samples_bootstrap(
-            n_samples, self.max_samples, sample_weight=sample_weight
-        )
+        tree_weights = getattr(self, "_bootstrap_sample_weights", None)
 
-        for estimator in self.estimators_:
+        for i, estimator in enumerate(self.estimators_):
+            sample_weight = None if tree_weights is None else tree_weights[i]
+            n_samples_bootstrap = _n_samples_bootstrap(
+                n_samples, self.max_samples, sample_weight=sample_weight
+            )
             final_estimator = estimator.steps[-1][1]
             unsampled_indices = _generate_unsampled_indices(
                 final_estimator.random_state,
