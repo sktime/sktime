@@ -315,6 +315,20 @@ def test_critical_difference_cliques(order):
     }
 
 
+@pytest.mark.skipif(
+    not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="matplotlib not installed",
+)
+def test_critical_difference_cliques_close_ranks():
+    """Cliques that end at almost the same rank are not drawn over each other."""
+    # average ranks are 1.56, 2.48, 2.52, 3.44, the critical difference is 0.94
+    rows = [[2, 1, 4, 3]] * 7 + [[2, 4, 1, 3]] * 7
+    rows += [[1, 2, 3, 4]] * 6 + [[1, 3, 2, 4]] * 5
+    scores = dict(zip("ABCD", np.array(rows).T))
+    cliques = {"".join(sorted(clique)) for clique in _get_drawn_cliques(scores)}
+    assert cliques == {"AB", "BC", "CD"}
+
+
 # --------------------------------------------------------------------------- #
 # generic construction / statelessness
 # --------------------------------------------------------------------------- #

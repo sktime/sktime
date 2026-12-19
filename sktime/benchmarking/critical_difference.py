@@ -592,23 +592,24 @@ def plot_critical_difference(
     # draw lines for cliques
     side = -0.02
     height = 0.1
-    # index of the last strategy that is covered by a clique, for each height
-    last_idx = []
+    # start and end of the cliques that are drawn at each height
+    levels = []
     for clq in cliques:
         positions = np.where(np.array(clq) == 1)[0]
         min_idx = np.array(positions).min()
         max_idx = np.array(positions).max()
-        # use the first height where the clique does not overlap with another one
-        level = next((i for i, j in enumerate(last_idx) if j < min_idx), len(last_idx))
-        last_idx[level : level + 1] = [max_idx]
+        ends = (_rankpos(avranks[min_idx]) - side, _rankpos(avranks[max_idx]) + side)
+        left, right = min(ends), max(ends)
+        # use the first height with a visible gap to the other cliques
+        for level, drawn in enumerate(levels):
+            if all(right + height < lo or hi + height < left for lo, hi in drawn):
+                break
+        else:
+            level = len(levels)
+            levels.append([])
+        levels[level].append((left, right))
         start = cline + 0.2 + height * level
-        _line(
-            [
-                (_rankpos(avranks[min_idx]) - side, start),
-                (_rankpos(avranks[max_idx]) + side, start),
-            ],
-            linewidth=linewidth_sign,
-        )
+        _line([(ends[0], start), (ends[1], start)], linewidth=linewidth_sign)
 
     if return_fig:
         return fig, ax
