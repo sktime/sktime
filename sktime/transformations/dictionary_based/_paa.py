@@ -1,8 +1,7 @@
 """Piecewise Aggregate Approximation Transformer (PAA)."""
 
-import pandas as pd
+import numpy as np
 
-from sktime.datatypes._panel._convert import from_nested_to_2d_array
 from sktime.transformations.base import BaseTransformer
 
 __author__ = ["MatthewMiddlehurst"]
@@ -36,7 +35,7 @@ class PAAlegacy(BaseTransformer):
         "scitype:transform-output": "Series",
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "X_inner_mtype": "numpy3D",  # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
         "capability:categorical_in_X": False,
     }
@@ -56,38 +55,40 @@ class PAAlegacy(BaseTransformer):
 
         Parameters
         ----------
-        X : nested pandas DataFrame of shape [n_instances, n_dims]
-            Nested dataframe with multivariate time-series in cells.
+        X : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints)
+            Data to transform.
 
         Returns
         -------
-        dims: Pandas data frame with first dimension in column zero,
-              second in column one etc.
+        Xt : 3D np.ndarray of shape (n_instances, n_variables, num_intervals)
+            transformed version of X, first dimension in index zero of axis 1,
+            second in index one etc.
         """
-        # Get information about the dataframe
-        num_atts = len(X.iloc[0, 0])
-        col_names = X.columns
+        # Get information about the data
+        num_atts = X.shape[2]
 
         # Check the parameters are appropriate
         self._check_parameters(num_atts)
 
         # On each dimension, perform PAA
-        dataFrames = []
-        for x in col_names:
-            dataFrames.append(self._perform_paa_along_dim(pd.DataFrame(X[x])))
+        dims = [self._perform_paa_along_dim(X[:, j, :]) for j in range(X.shape[1])]
 
-        # Combine the dimensions together
-        result = pd.concat(dataFrames, axis=1, sort=False)
-        result.columns = col_names
-
-        return result
+        # Stack the dimensions along the variable axis
+        return np.stack(dims, axis=1)
 
     def _perform_paa_along_dim(self, X):
-        X = from_nested_to_2d_array(X, return_numpy=True)
+        """Perform PAA along a single variable.
 
+        Parameters
+        ----------
+        X : 2D np.ndarray of shape (n_instances, n_timepoints)
+
+        Returns
+        -------
+        dims : 2D np.ndarray of shape (n_instances, num_intervals)
+        """
         num_atts = X.shape[1]
         num_insts = X.shape[0]
-        dims = pd.DataFrame()
         data = []
 
         for i in range(num_insts):
@@ -120,11 +121,9 @@ class PAAlegacy(BaseTransformer):
             if current_frame == self.num_intervals - 1:
                 frames.append(frame_sum / frame_length)
 
-            data.append(pd.Series(frames))
+            data.append(frames)
 
-        dims[0] = data
-
-        return dims
+        return np.asarray(data)
 
     def _check_parameters(self, num_atts):
         """Check parameters of PAA.
