@@ -11,7 +11,11 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
+from sktime.forecasting.statsforecast import (
+    StatsForecastAutoCES,
+    StatsForecastIMAPA,
+    StatsForecastMSTL,
+)
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -125,3 +129,17 @@ def test_constant_series_prediction_with_ces() -> None:
 
     # StatsForecast switches from CES to Naive if the series is constant
     assert np.all(dummy_future_predictions == 2)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastIMAPA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_imapa_in_sample_integer_demand():
+    """IMAPA should return fitted values for intermittent integer demand."""
+    y = pd.Series([0, 3, 0, 1, 0, 2, 0, 4, 0, 2, 0, 1])
+    model = StatsForecastIMAPA().fit(y)
+    fitted = model.predict(fh=[-1, 0])
+
+    pd.testing.assert_index_equal(fitted.index, y.index[-2:])
+    assert np.isfinite(fitted).all()
