@@ -185,6 +185,44 @@ def test_linex_float16_scales_before_rounding(b):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize(
+    "dtype, kwargs, out_dtype",
+    [
+        (np.float16, {"a": np.float64(1e-4)}, np.float64),
+        (np.float16, {"b": np.float64(1e6)}, np.float64),
+        (np.float32, {"b": 1e10}, np.float32),
+    ],
+)
+def test_linex_low_precision_scales_before_rounding(dtype, kwargs, out_dtype):
+    """Scaled losses must not underflow or overflow in the input dtype.
+
+    float16: 1 vs 0 with a=1e-4 has loss ~5e-9, below the float16 range, and
+    with b=1e6 the loss ~7.2e5 exceeds the float16 maximum. float32: a residual
+    of 1e-23 squares to 1e-46, below float32 range, but b=1e10 scales it back
+    to a representable 5e-37. Plain numpy scalars a, b promote to float64.
+    """
+    from sktime.performance_metrics.forecasting import mean_linex_error
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    if dtype == np.float16:
+        y_true, residual = np.array([1], dtype=dtype), 1.0
+    else:
+        y_true, residual = np.array([1e-23], dtype=dtype), float(dtype(1e-23))
+    loss = mean_linex_error(y_true, np.zeros_like(y_true), **kwargs)
+    a, b = kwargs.get("a", 1.0), kwargs.get("b", 1.0)
+    expected = b * _linex_reference(a * residual)
+    # the element-wise loss has the dtype numpy gives b * (a * error)
+    raw = _linex_error(y_true, np.zeros_like(y_true), **kwargs)
+    assert raw.dtype == out_dtype
+    assert 0 < expected < np.inf
+    assert loss > 0
+    np.testing.assert_allclose(loss, expected, rtol=1e-6, atol=0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_linex_extreme_residuals_unchanged():
     """Large residuals keep the behaviour of the direct formula."""
     from sktime.performance_metrics.forecasting._functions import _linex_error
