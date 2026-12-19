@@ -4154,6 +4154,27 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+class approx_mean_spl(_BaseTag):
+    """Sample size for approximating a distribution's mean.
+
+    - String name: ``"approx_mean_spl"``
+    - Applies to: distributions
+    - Values: integers
+
+    Controls the number of samples used to approximate the mean when a
+    generative mean is not available.
+    """
+
+    _tags = {
+        "tag_name": "approx_mean_spl",
+        "parent_type": "distribution",
+        "tag_type": "int",
+        "short_descr": (
+            "sample size used in approximating generative mean if not available"
+        ),
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4213,12 +4234,6 @@ ESTIMATOR_TAG_REGISTER = [
         "distribution",
         ("str", ["continuous", "discrete", "mixed"]),
         "class the distribution measure belongs to - abs.continuous, discrete, mixed",
-    ),
-    (
-        "approx_mean_spl",
-        "distribution",
-        "int",
-        "sample size used in approximating generative mean if not available",
     ),
     (
         "approx_var_spl",
