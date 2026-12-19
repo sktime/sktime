@@ -57,12 +57,22 @@ class _PredictProbaMixin:
         can_do_proba = implements_quantiles or implements_proba or implements_var
 
         if not can_do_proba:
-            raise RuntimeError(
-                f"{self.__class__.__name__} does not implement "
-                "probabilistic forecasting, "
-                'but "capability:pred_int" flag has been set to True incorrectly. '
-                "This is likely a bug, please report, and/or set the flag to False."
-            )
+            pred = self.predict(**kwargs)
+            # ensure that pred_mean is a pd.DataFrame
+            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex"]
+            pred = convert_to(pred, to_type=df_types)
+
+            int_idx = self._get_columns(method="predict_interval", coverage=coverage)
+
+            # now columns of pred need to be multiplied
+            # to match the multi-index of int_idx
+            pred_int = pd.concat([pred] * len(coverage), axis=1)
+            # now duplicate every column for lower / upper
+            # not two copies but duplicate columns next to each other
+            pred_int = pred_int.iloc[:, np.repeat(np.arange(pred_int.shape[1] // 2), 2)]
+            pred_int.columns = int_idx
+
+            return pred_int
 
         # defaulting logic is as follows:
         # var direct deputies are proba, then interval
@@ -121,13 +131,22 @@ class _PredictProbaMixin:
         implements_var = self._has_implementation_of("_predict_var")
         can_do_proba = implements_interval or implements_proba or implements_var
 
+        # if no probabilistic prediction method is implemented,
+        # fall back to delta distribution - all quantiles equal to the point forecast
         if not can_do_proba:
-            raise RuntimeError(
-                f"{self.__class__.__name__} does not implement "
-                "probabilistic forecasting, "
-                'but "capability:pred_int" flag has been set to True incorrectly. '
-                "This is likely a bug, please report, and/or set the flag to False."
-            )
+            pred = self.predict(**kwargs)
+            # ensure that pred_mean is a pd.DataFrame
+            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex"]
+            pred = convert_to(pred, to_type=df_types)
+
+            int_idx = self._get_columns(method="predict_quantiles", alpha=alpha)
+
+            # now columns of pred need to be multiplied
+            # to match the multi-index of int_idx
+            pred_q = pd.concat([pred] * len(alpha), axis=1)
+            pred_q.columns = int_idx
+
+            return pred_q
 
         # defaulting logic is as follows:
         # var direct deputies are proba, then interval
@@ -216,6 +235,8 @@ class _PredictProbaMixin:
         implements_proba = self._has_implementation_of("_predict_proba")
         can_do_proba = implements_interval or implements_quantiles or implements_proba
 
+        # if no dedicated probabilistic prediction is implemented,
+        # fall back to delta distribution with zero variance
         if not can_do_proba:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
