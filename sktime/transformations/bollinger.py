@@ -5,9 +5,10 @@
 __author__ = ["ishanpai"]
 __all__ = ["Bollinger"]
 
+import numpy as np
 import pandas as pd
 
-from sktime.datatypes._utilities import get_cutoff, update_data
+from sktime.datatypes._utilities import get_cutoff, get_index_for_series, update_data
 from sktime.transformations.base import BaseTransformer
 
 
@@ -91,7 +92,6 @@ class Bollinger(BaseTransformer):
         -------
         self: a fitted instance of the estimator
         """
-        self._freq = get_cutoff(X, return_index=True)
         self._history = None
         return self._update(X)
 
@@ -100,9 +100,42 @@ class Bollinger(BaseTransformer):
 
         Bollinger has no parameters to re-estimate. Even when ``update_params``
         is False, new observations still contribute to future rolling windows.
+        NumPy updates append observations. For indexed updates, the incoming
+        rows replace the history at the same timestamps, preserving ties.
         """
+        # The base conversion would give every array a fresh index starting at 0.
+        history = getattr(self, "_history", None)
+        if (
+            history is not None
+            and isinstance(X, np.ndarray)
+            and X.ndim in (1, 2)
+            and len(X)
+        ):
+            X = self._index_array_update(X)
+
         # BaseTransformer skips _update entirely when update_params is False.
         return super().update(X=X, y=y, update_params=True)
+
+    def _index_array_update(self, X):
+        """Continue the time index and column labels of the retained observations."""
+        history = self._history
+        if isinstance(history, pd.Series):
+            history = history.to_frame()
+        cutoff = self._history_cutoff
+        if isinstance(cutoff, (pd.DatetimeIndex, pd.PeriodIndex)):
+            if cutoff.freq is None:
+                raise ValueError(
+                    "Use an indexed update when the time frequency is unknown."
+                )
+            make_index = (
+                pd.period_range if isinstance(cutoff, pd.PeriodIndex) else pd.date_range
+            )
+            index = make_index(cutoff[0], periods=len(X) + 1, freq=cutoff.freq)[1:]
+        else:
+            index = get_index_for_series(X, cutoff=int(cutoff[0]) + 1)
+        return pd.DataFrame(
+            X, index=index.rename(history.index.name), columns=history.columns
+        )
 
     def _update(self, X, y=None):
         """Merge new observations before applying the memory limit."""
@@ -110,6 +143,8 @@ class Bollinger(BaseTransformer):
             return self
 
         history = self._with_history(X)
+        # Inferring a datetime frequency may require more than the retained window.
+        self._history_cutoff = get_cutoff(history, return_index=True)
         if self.memory == "latest":
             history = history.iloc[-self.window :]
         self._history = history
@@ -129,6 +164,12 @@ class Bollinger(BaseTransformer):
                 history = history.iloc[:, 0]
             else:
                 history = history.to_frame(name=X.columns[0])
+
+        if history.index.has_duplicates or X.index.has_duplicates:
+            # combine_first cannot reindex repeated labels. Replace each matching
+            # timestamp as a group and retain the order within each group.
+            keep = history.loc[~history.index.isin(X.index)]
+            return pd.concat([keep, X]).sort_index(kind="stable")
 
         return update_data(X=history, X_new=X)
 
@@ -155,9 +196,8 @@ class Bollinger(BaseTransformer):
 
         Xt = _bollinger_transform(X, self.window, self.k)
 
-        Xt = Xt.loc[X_orig_index]
-
-        return Xt
+        # Each label selects all its rows, so request it only once.
+        return Xt.loc[X_orig_index.unique()]
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
