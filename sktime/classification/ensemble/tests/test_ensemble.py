@@ -207,3 +207,38 @@ def test_tsf_bootstrap_proba_aligns_missing_classes():
     assert proba.shape == (X_local.shape[0], 3)
     np.testing.assert_allclose(proba.sum(axis=1), 1.0)
     assert clf.oob_decision_function_.shape == (X_local.shape[0], 3)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "labels",
+    [
+        np.array([10, 20]),
+        np.array(["neg", "pos"]),
+    ],
+)
+def test_tsf_proba_aligns_encoded_noncontiguous_labels(labels):
+    """Trees see encoded 0..k-1 targets; proba columns follow original labels."""
+    X_local, y_local = make_classification_problem(
+        n_instances=16, n_classes=2, n_timepoints=10, random_state=0
+    )
+    y_mapped = np.where(y_local == 0, labels[0], labels[1])
+    clf = ComposableTimeSeriesForestClassifier(
+        n_estimators=6,
+        bootstrap=True,
+        oob_score=True,
+        random_state=0,
+    )
+    clf.fit(X_local, y_mapped)
+    proba = clf.predict_proba(X_local)
+    assert list(clf.classes_) == list(labels)
+    assert proba.shape == (X_local.shape[0], 2)
+    np.testing.assert_allclose(proba.sum(axis=1), 1.0)
+    assert np.all(proba.sum(axis=1) > 0)
+    y_pred = clf.predict(X_local)
+    assert set(np.unique(y_pred)).issubset(set(labels.tolist()))
+    assert clf.oob_decision_function_.shape == (X_local.shape[0], 2)
+    assert np.isfinite(clf.oob_score_)

@@ -217,6 +217,8 @@ class BaseTimeSeriesForest(BaseForest):
         from joblib import Parallel, delayed
         from scipy.sparse import issparse
 
+        self._bootstrap_sample_weight = None
+
         # Validate or convert input data
         if sample_weight is not None:
             sample_weight = check_array(sample_weight, ensure_2d=False)
@@ -257,6 +259,10 @@ class BaseTimeSeriesForest(BaseForest):
                 sample_weight = sample_weight * expanded_class_weight
             else:
                 sample_weight = expanded_class_weight
+
+        # Persist the weight used for bootstrap draws so OOB can replay them.
+        # ``balanced_subsample`` with bootstrap leaves this None, matching fit.
+        self._bootstrap_sample_weight = sample_weight
 
         # Get bootstrap sample size from instance count (y), not X.shape[0]
         n_samples_bootstrap = _n_samples_bootstrap(
