@@ -216,6 +216,13 @@ def _shift(x, by=1, return_index=False):
         if return_index = False: index element coerced `x`, shifted by `by` periods.
             if `x` is index, is coerced to index element by selecting first element
         Period shift is integer for `x: int`, and `freq` if `x` is temporal with `freq`
+
+    Raises
+    ------
+    TypeError
+        If `x` is of type `pd.Timestamp`.
+    ValueError
+        If `x` is a `pd.DatetimeIndex` (or index of `pd.Timestamp`) with `freq=None`.
     """
     if isinstance(x, pd.Timestamp):
         raise TypeError("_shift does not support x of type pd.Timestamp")
@@ -226,6 +233,15 @@ def _shift(x, by=1, return_index=False):
         x = idx[0]
     else:
         idx = pd.Index([x])
+
+    if isinstance(x, pd.Timestamp) and getattr(idx, "freq", None) is None:
+        raise ValueError(
+            "Cannot shift a `pd.DatetimeIndex` without a frequency (`freq=None`). "
+            "This typically occurs when the time series index is irregular or has "
+            "missing time points, so pandas cannot infer a frequency. "
+            "Consider assigning a regular frequency to the index (e.g., via "
+            "`asfreq` or `resample`), or using a `pd.PeriodIndex` or integer index."
+        )
 
     # if we want index, we can simply use add dunder or shift
     if return_index:
