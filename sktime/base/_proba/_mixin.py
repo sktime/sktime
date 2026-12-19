@@ -217,12 +217,12 @@ class _PredictProbaMixin:
         can_do_proba = implements_interval or implements_quantiles or implements_proba
 
         if not can_do_proba:
-            raise RuntimeError(
-                f"{self.__class__.__name__} does not implement "
-                "probabilistic forecasting, "
-                'but "capability:pred_int" flag has been set to True incorrectly. '
-                "This is likely a bug, please report, and/or set the flag to False."
-            )
+            pred = self.predict(**kwargs)
+            # ensure that pred_mean is a pd.DataFrame
+            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex"]
+            pred = convert_to(pred, to_type=df_types)
+            pred_var = pd.DataFrame(data=0, index=pred.index, columns=pred.columns)
+            return pred_var
 
         # defaulting logic is as follows:
         # var direct deputies are proba, then interval
