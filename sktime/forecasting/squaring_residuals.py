@@ -239,6 +239,10 @@ class SquaringResiduals(BaseForecaster):
             res_step_forecaster_ = self._residual_forecaster.clone()
             res_step_forecaster_.fit(y=residuals)
             self._res_forecasters[step] = res_step_forecaster_
+
+        # Rolling calibration uses a copy, leaving the retained point model on
+        # the initial window. Fit that model on all observations for forecasting.
+        self.forecaster_.fit(y=y, X=X, fh=fh_rel)
         return self
 
     def _predict(self, fh, X):
