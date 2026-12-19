@@ -124,12 +124,16 @@ def test_timesfm_dl_engine_dependency_tags():
         fork_jax_forecaster.get_tag("python_dependencies")
         == (TimesFMForecaster._tags["python_dependencies"])
     )
+    assert (
+        fork_jax_forecaster.get_tag("python_version")
+        == TimesFMForecaster._tags["python_version"]
+    )
 
     jax_forecaster = TimesFMForecaster(use_source_package=True)
     assert jax_forecaster.get_tag("python_dependencies") == [
         "timesfm[pax]>=1.2.1,<2.0.0"
     ]
-    assert jax_forecaster.get_tag("python_version") == ">=3.10,<3.11"
+    assert jax_forecaster.get_tag("python_version") == ">=3.10,<3.12"
     assert jax_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
 
     torch_forecaster = TimesFMForecaster(use_source_package=True, dl_engine="torch")

@@ -135,6 +135,7 @@ class TimesFMForecaster(BaseForecaster):
         Deep learning engine to use: ``"jax"`` or ``"torch"``. ``"torch"`` is
         supported only when ``use_source_package=True`` and requires Python
         ``>=3.11,<3.12`` with ``timesfm[torch]>=1.3.0,<2.0.0``.
+        JAX requires Python ``>=3.10,<3.12``.
 
     References
     ----------
@@ -181,7 +182,7 @@ class TimesFMForecaster(BaseForecaster):
         "authors": ["rajatsen91", "geetu040", "saptadeep12"],
         # rajatsen91 for google-research/timesfm
         "maintainers": ["geetu040", "saptadeep12"],
-        "python_version": ">=3.10,<3.11",
+        "python_version": ">=3.10,<3.12",
         "python_dependencies": [
             "einshape>=1.0.0",
             "numpy>=1.26.4",
@@ -191,7 +192,7 @@ class TimesFMForecaster(BaseForecaster):
             "jax[cuda12]>=0.4.26",
             "jaxlib>=0.4.26",
             "huggingface-hub[cli]>=0.23.0",
-            "scikit-learn>=1.2.2",
+            "timesfm>=1.2.1,<2.0.0",
         ],
         "env_marker": "sys_platform=='linux'",
         # estimator type
@@ -280,7 +281,10 @@ class TimesFMForecaster(BaseForecaster):
                     python_version=">=3.11,<3.12",
                 )
             elif self.use_source_package:
-                self.set_tags(python_dependencies=["timesfm[pax]>=1.2.1,<2.0.0"])
+                self.set_tags(
+                    python_dependencies=["timesfm[pax]>=1.2.1,<2.0.0"],
+                    python_version=TimesFMForecaster._tags["python_version"],
+                )
         else:
             # Ignore dependencies, leave the dependency set empty
             clear_deps = {
