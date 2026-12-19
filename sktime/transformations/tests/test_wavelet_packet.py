@@ -3,6 +3,8 @@
 
 __author__ = ["ved197338"]
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -86,3 +88,33 @@ def test_haar_wavelet_energy_conservation():
     total_node_energy = result.iloc[0].sum()
     original_energy = np.sum(x**2)
     np.testing.assert_allclose(total_node_energy, original_energy, rtol=1e-5)
+
+
+@pytest.mark.parametrize("length", [15, 16, 127, 128])
+@pytest.mark.parametrize("level", [1, 3])
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int16])
+def test_decomposition_matches_scalar_haar(length, level, dtype):
+    """Pairwise decomposition preserves coefficients, including edge padding."""
+    rng = np.random.default_rng(42)
+    signal = rng.integers(-100, 100, size=length).astype(dtype)
+    if np.issubdtype(dtype, np.floating):
+        signal /= 7
+
+    def scalar_decompose(arr, depth):
+        if depth == 0 or len(arr) < 2:
+            return [arr]
+        if len(arr) % 2:
+            arr = np.pad(arr, (0, 1), mode="edge")
+        approx = np.empty(len(arr) // 2)
+        detail = np.empty_like(approx)
+        scale = math.sqrt(2.0)
+        for i, (a, b) in enumerate(zip(arr[::2], arr[1::2])):
+            approx[i] = (a + b) / scale
+            detail[i] = (a - b) / scale
+        return scalar_decompose(approx, depth - 1) + scalar_decompose(detail, depth - 1)
+
+    expected = scalar_decompose(signal, level)
+    actual = WaveletPacketTransformer(level=level)._decompose(signal, level)
+    assert len(actual) == len(expected)
+    for got, want in zip(actual, expected):
+        np.testing.assert_array_equal(got, want)
