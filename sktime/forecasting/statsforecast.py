@@ -1318,7 +1318,8 @@ class StatsForecastIMAPA(_GeneralisedStatsForecastAdapter):
         "capability:exogenous": False,
         "capability:pred_int": True,
         "capability:pred_int:insample": True,
-        "python_dependencies": ["statsforecast>=1.4.0"],
+        # Earlier IMAPA versions cannot return fitted values across aggregation levels.
+        "python_dependencies": ["statsforecast>=1.7.3"],
     }
 
     def __init__(
@@ -1362,7 +1363,8 @@ class StatsForecastIMAPA(_GeneralisedStatsForecastAdapter):
         """
         del parameter_set  # to avoid being detected as unused by ``vulture`` etc.
 
-        if _check_soft_dependencies("statsforecast", severity="none"):
+        dependencies = cls.get_class_tag("python_dependencies")
+        if _check_soft_dependencies(*dependencies, severity="none"):
             from statsforecast.utils import ConformalIntervals
 
             params = [
