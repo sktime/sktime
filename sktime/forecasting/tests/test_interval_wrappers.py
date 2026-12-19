@@ -286,3 +286,46 @@ def test_enbpi_update_params_false_backfill_preserves_calibration():
     assert f_earlier.cutoff == y_train.index[-1]
     assert all(m.cutoff == y_train.index[-1] for m in f_earlier.forecasters)
     assert f_earlier.predict().index.equals(pd.RangeIndex(40, 43))
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tsbootstrap>=0.1.0", severity="none"),
+    reason="skip test if required soft dependency tsbootstrap is not available",
+)
+def test_enbpi_update_params_false_indexless_numpy():
+    """Test update_params=False with indexless NumPy updates advances cutoffs."""
+    from sktime.forecasting.enbpi import EnbPIForecaster
+    from sktime.forecasting.trend import TrendForecaster
+    from sktime.transformations.bootstrap import MovingBlockBootstrapTransformer
+
+    def _make_forecaster():
+        return EnbPIForecaster(
+            forecaster=TrendForecaster(),
+            bootstrap_transformer=MovingBlockBootstrapTransformer(
+                block_length=5, n_series=3, return_indices=True, random_state=42
+            ),
+            random_state=42,
+        )
+
+    # Case A: Fit on NumPy array, update with indexless NumPy array
+    f_np = _make_forecaster().fit(np.arange(30, dtype=float), fh=[1, 2, 3])
+    f_np.update(np.array([30.0]), update_params=False)
+
+    assert f_np.cutoff.equals(pd.RangeIndex(30, 31))
+    assert len(f_np._cur_y) == 31
+    assert f_np._cur_y.index.equals(pd.RangeIndex(0, 31))
+    assert f_np._cur_y.iloc[0, 0] == 0.0
+    assert f_np._cur_y.iloc[-1, 0] == 30.0
+    assert all(m.cutoff.equals(pd.RangeIndex(30, 31)) for m in f_np.forecasters)
+
+    # Case B: Fit on DatetimeIndex Series, update with indexless NumPy array
+    idx = pd.date_range("2020-01-01", periods=30, freq="D")
+    y_dt = pd.Series(np.arange(30, dtype=float), index=idx)
+    f_dt = _make_forecaster().fit(y_dt, fh=[1, 2, 3])
+    f_dt.update(np.array([30.0]), update_params=False)
+
+    expected_cutoff = pd.Timestamp("2020-01-31")
+    assert f_dt.cutoff[0] == expected_cutoff
+    assert len(f_dt._cur_y) == 31
+    assert f_dt._cur_y.index[-1] == expected_cutoff
+    assert all(m.cutoff[0] == expected_cutoff for m in f_dt.forecasters)
