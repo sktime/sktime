@@ -360,6 +360,27 @@ def test_nmse_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+def test_nmse_by_index_matches_leave_one_out(multioutput):
+    """Each jackknife score must use the mean of the remaining observations."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    y_true = pd.DataFrame({"a": [10, 12, 14, 20], "b": [3, 5, 1, 7]})
+    y_pred = pd.DataFrame({"a": [9, 11, 13, 19], "b": [4, 3, 1, 6]})
+    metric = MSEnormalizedBySD(multioutput=multioutput)
+    n = len(y_true)
+    full = metric(y_true, y_pred)
+    expected = [
+        n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
+        for i in y_true.index
+    ]
+    np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_iqre_class():
     """Test RMSEnormalizedByIQR (IQR).
 

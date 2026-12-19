@@ -192,20 +192,14 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         sqe = self._get_weighted_df(sqe, **kwargs)
 
         mse = sqe.mean(axis=0)
-        y_var = ((y_true - y_true.mean()) ** 2).mean()
-        y_var = np.maximum(y_var, eps)
+        y_dev = (y_true - y_true.mean()) ** 2
+        y_var = np.maximum(y_dev.mean(), eps)
         nmse = (mse / y_var).pow(0.5)
 
-        # Jackknife leave-one-out for both numerator (MSE) and denominator
-        # (variance). Note: y_dev uses the full-sample mean rather than each
-        # LOO mean; this is the standard first-order jackknife approximation
-        # and the bias is O(1/n).
-        sqe_sum = sqe.sum(axis=0)
-        y_dev = (y_true - y_true.mean()) ** 2
-        y_dev_sum = y_dev.sum(axis=0)
-
-        mse_jack = (sqe_sum - sqe) / (n - 1)
-        y_var_jack = (y_dev_sum - y_dev) / (n - 1)
+        mse_jack = (sqe.sum(axis=0) - sqe) / (n - 1)
+        # Removing a point shifts the mean of the remaining observations.
+        # Subtract its squared deviation plus the correction for that shift.
+        y_var_jack = (y_dev.sum(axis=0) - y_dev - y_dev / (n - 1)) / (n - 1)
         y_var_jack = np.maximum(y_var_jack, eps)
         nmse_jack = (mse_jack / y_var_jack).pow(0.5)
 
