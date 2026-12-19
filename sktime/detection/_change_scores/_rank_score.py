@@ -6,6 +6,7 @@ __author__ = ["johannvk"]
 
 import numpy as np
 
+from sktime.detection._utils import col_cumsum
 from sktime.detection.base._base_interval_scorer import BaseIntervalScorer
 from sktime.detection.costs._rank_cost import _compute_ranks_and_pinv_cdf_cov
 
@@ -54,44 +55,48 @@ def _direct_rank_score(change_cuts, centered_data_ranks, pinv_rank_cov):
     np.ndarray
         1D array of rank-based change scores.
     """
-    n_vars = centered_data_ranks.shape[1]
-    rank_scores = np.zeros(change_cuts.shape[0])
-    if len(rank_scores) == 0:
+    n_cuts = change_cuts.shape[0]
+    rank_scores = np.zeros(n_cuts, dtype=np.float64)
+    if n_cuts == 0:
         return rank_scores
 
-    mean_segment_ranks = np.zeros(n_vars)
-    max_len = int(np.max(np.diff(change_cuts[:, [0, 2]], axis=1)))
-    segment_data_ranks = np.zeros((max_len, n_vars))
+    n_vars = centered_data_ranks.shape[1]
+    starts = change_cuts[:, 0]
+    splits = change_cuts[:, 1]
+    ends = change_cuts[:, 2]
 
-    prev_start = change_cuts[0, 0]
-    prev_end = change_cuts[0, 2]
-    _compute_sorted_ranks(centered_data_ranks, prev_start, prev_end, segment_data_ranks)
+    max_len = int(np.max(ends - starts))
+    segment_data_ranks = np.zeros((max_len, n_vars), dtype=np.float64)
 
-    for i in range(change_cuts.shape[0]):
-        seg_start, seg_split, seg_end = change_cuts[i]
-        full_len = seg_end - seg_start
-        pre_len = seg_split - seg_start
-        post_len = seg_end - seg_split
+    boundaries = (
+        np.flatnonzero((starts[1:] != starts[:-1]) | (ends[1:] != ends[:-1])) + 1
+    )
+    group_starts = np.concatenate(([0], boundaries))
+    group_ends = np.concatenate((boundaries, [n_cuts]))
 
-        norm = 2.0 / np.sqrt(full_len * pre_len * post_len)
+    for g_start, g_end in zip(group_starts, group_ends):
+        seg_start = starts[g_start]
+        seg_end = ends[g_start]
+        full_len = float(seg_end - seg_start)
 
-        if seg_start != prev_start or seg_end != prev_end:
-            _compute_sorted_ranks(
-                centered_data_ranks, seg_start, seg_end, segment_data_ranks
-            )
-            prev_start = seg_start
-            prev_end = seg_end
+        _compute_sorted_ranks(
+            centered_data_ranks, seg_start, seg_end, segment_data_ranks
+        )
+        cumsum_ranks = col_cumsum(
+            segment_data_ranks[: seg_end - seg_start, :], init_zero=True
+        )
 
-        if pre_len < post_len:
-            mean_segment_ranks[:] = (
-                -np.sum(segment_data_ranks[:pre_len, :], axis=0) * norm
-            )
-        else:
-            mean_segment_ranks[:] = (
-                np.sum(segment_data_ranks[:pre_len, :], axis=0) * norm
-            )
+        group_splits = splits[g_start:g_end]
+        pre_lens = group_splits - seg_start
+        post_lens = seg_end - group_splits
+        norms = 2.0 / np.sqrt(
+            full_len * pre_lens.astype(np.float64) * post_lens.astype(np.float64)
+        )
 
-        rank_scores[i] = mean_segment_ranks @ pinv_rank_cov @ mean_segment_ranks
+        scaled_sums = cumsum_ranks[pre_lens] * norms[:, np.newaxis]
+        rank_scores[g_start:g_end] = np.sum(
+            (scaled_sums @ pinv_rank_cov) * scaled_sums, axis=1
+        )
 
     return rank_scores
 
