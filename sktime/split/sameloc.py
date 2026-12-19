@@ -50,15 +50,19 @@ class SameLocSplitter(BaseSplitter):
     ... )
 
     >>> y = load_airline()
-    >>> y_template = y[:60]
+    >>> y_template = y[:36]
     >>> cv_tpl = ExpandingWindowSplitter(fh=[2, 4], initial_window=24, step_length=12)
 
     >>> splitter = SameLocSplitter(cv_tpl, y_template)
 
     these two are the same:
 
-    >>> _ = list(cv_tpl.split(y_template))
-    >>> _ = list(splitter.split(y))
+    >>> list(cv_tpl.split(y_template))  # doctest: +NORMALIZE_WHITESPACE
+    [(array([ 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23]), array([25, 27]))]
+    >>> list(splitter.split(y))  # doctest: +NORMALIZE_WHITESPACE
+    [(array([ 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23]), array([25, 27]))]
     """
 
     _tags = {
