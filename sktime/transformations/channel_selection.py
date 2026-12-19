@@ -4,7 +4,7 @@ A transformer that selects a subset of channels/dimensions for time series
 classification using a scoring system with an elbow point method.
 """
 
-__author__ = ["haskarb", "a-pasos-ruiz", "TonyBagnall", "fkiraly"]
+__author__ = ["haskarb", "a-pasos-ruiz", "TonyBagnall", "fkiraly", "shubham5080"]
 __all__ = ["ElbowClassSum", "ElbowClassPairwise"]
 
 
@@ -18,6 +18,36 @@ from sklearn.neighbors import NearestCentroid
 from sktime.datatypes import convert
 from sktime.datatypes._panel._convert import from_3d_numpy_to_nested
 from sktime.transformations.base import BaseTransformer
+
+
+def _multiindex_to_numpy3d_by_instance(X):
+    """Convert equal-length pd-multiindex panel to numpy3D by instance groups.
+
+    Groups rows by instance (not by global row order / shared time labels), so
+    interleaved panels and per-instance time indexes convert correctly.
+    """
+    instances = X.index.get_level_values(0).unique()
+    blocks = []
+    for inst in instances:
+        # positional values within the instance; ignore absolute time labels
+        block = X.xs(inst, level=0)
+        # drop per-channel NaN padding from outer-joined time labels
+        cols = [block[c].dropna().to_numpy() for c in block.columns]
+        blocks.append(np.stack(cols, axis=0))  # (n_vars, n_timepoints)
+    return np.stack(blocks, axis=0)  # (n_instances, n_vars, n_timepoints)
+
+
+def _reset_panel_time_index(X):
+    """Reset each instance's time level to ``0..T-1`` while preserving order."""
+    names = X.index.names
+    pieces = []
+    for inst in X.index.get_level_values(0).unique():
+        block = X.xs(inst, level=0)
+        cols = {c: block[c].dropna().to_numpy() for c in block.columns}
+        length = len(next(iter(cols.values())))
+        new_index = pd.MultiIndex.from_product([[inst], range(length)], names=names)
+        pieces.append(pd.DataFrame(cols, index=new_index))
+    return pd.concat(pieces)
 
 
 def _eu_dist(x, y):
@@ -184,7 +214,13 @@ class ElbowClassSum(BaseTransformer):
     _tags = {
         # packaging info
         # --------------
-        "authors": ["haskarb", "a-pasos-ruiz", "TonyBagnall", "fkiraly"],
+        "authors": [
+            "haskarb",
+            "a-pasos-ruiz",
+            "TonyBagnall",
+            "fkiraly",
+            "shubham5080",
+        ],
         "maintainers": ["haskarb"],
         # estimator type
         # --------------
@@ -194,7 +230,7 @@ class ElbowClassSum(BaseTransformer):
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
         "capability:multivariate": True,  # can the transformer handle multivariate X?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         "y_inner_mtype": "numpy1D",  # which mtypes do _fit/_predict support for y?
         "requires_y": True,  # does y need to be passed in fit?
         "fit_is_empty": False,  # is fit empty and can be skipped? Yes = True
@@ -229,8 +265,8 @@ class ElbowClassSum(BaseTransformer):
 
         Parameters
         ----------
-        X: pandas DataFrame or np.ndarray
-            The training input samples.
+        X: pd.DataFrame with MultiIndex (instance, time)
+            Multivariate equal-length panel; columns are channels/variables.
         y: array-like or list
             The class values for X.
 
@@ -238,17 +274,30 @@ class ElbowClassSum(BaseTransformer):
         -------
         self : reference to self.
         """
+        from sktime.dists_kernels import BasePairwiseTransformerPanel
+
         t = self.distance_
 
         start = int(round(time.time() * 1000))
         centroid_obj = _shrunk_centroid(1e-5)
 
-        X_np = convert(X, "nested_univ", "numpy3D")
+        # group by instance before numpy3D (handles interleaving / local time labels)
+        X_np = _multiindex_to_numpy3d_by_instance(X)
         centroids = centroid_obj.create_centroid(X_np, y)
         centroids_no_y = centroids.drop("class_vals", axis=1)
         centroids_no_y.columns = X.columns
 
-        dists = [t(X[[c]]).sum() for c in X.columns]
+        # pairwise trafos that reshape by shared time labels need local 0..T-1 indexes;
+        # plain callables keep the original time labels in nested Series cells.
+        X_norm = _reset_panel_time_index(X)
+        dists = []
+        for c in X.columns:
+            if callable(t) and not isinstance(t, BasePairwiseTransformerPanel):
+                # preserve original time labels for index-sensitive callables
+                Xc = convert(X[[c]], "pd-multiindex", "nested_univ")
+                dists.append(np.asarray(t(Xc)).sum())
+            else:
+                dists.append(t(X_norm[[c]]).sum())
         dists = pd.Series(dists)
         self.distance_frame_ = dists
 
@@ -269,7 +318,7 @@ class ElbowClassSum(BaseTransformer):
 
         Parameters
         ----------
-        X : pandas DataFrame or np.ndarray
+        X : pd.DataFrame with MultiIndex (instance, time)
             The input data to transform.
 
         Returns
