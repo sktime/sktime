@@ -48,13 +48,15 @@ def test_bollinger_input_error(window, k):
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize("memory", ["all", "latest", "none"])
-@pytest.mark.parametrize("update", [False, True])
-def test_bollinger_memory(memory, update):
+@pytest.mark.parametrize(
+    ("update", "update_params"), [(False, True), (True, True), (True, False)]
+)
+def test_bollinger_memory(memory, update, update_params):
     """Check rolling bands across the fit, update and transform boundaries."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0, 14.0, 13.0])
     transformer = Bollinger(window=3, memory=memory).fit(prices.iloc[:3])
     if update:
-        transformer.update(prices.iloc[3:4])
+        transformer.update(prices.iloc[3:4], update_params=update_params)
 
     new = prices.iloc[4:] if update else prices.iloc[3:]
     result = transformer.transform(new)
@@ -66,3 +68,38 @@ def test_bollinger_memory(memory, update):
         {"moving_average": mean, "upper": mean + std, "lower": mean - std}
     )
     pd.testing.assert_frame_equal(result, expected.loc[new.index])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Bollinger),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("fit_as_frame", [False, True])
+def test_bollinger_mixed_containers(fit_as_frame):
+    """Accept equivalent univariate inputs without changing the output columns."""
+    prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0], name="price")
+    frame = prices.to_frame()
+    first, second = (frame, prices) if fit_as_frame else (prices, frame)
+    transformer = Bollinger(window=3).fit(first.iloc[:3])
+    transformer.update(second.iloc[3:4])
+
+    for data in (prices, frame):
+        expected = Bollinger(window=3).fit_transform(data)
+        pd.testing.assert_frame_equal(
+            transformer.transform(data.iloc[4:]), expected.iloc[4:]
+        )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Bollinger),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("memory", ["all", "latest", "none"])
+def test_bollinger_empty_update(memory):
+    """An empty batch leaves the retained history intact."""
+    prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0])
+    transformer = Bollinger(window=3, memory=memory).fit(prices.iloc[:3])
+    expected = transformer.transform(prices.iloc[3:])
+
+    assert transformer.update(prices.iloc[3:3]) is transformer
+    pd.testing.assert_frame_equal(transformer.transform(prices.iloc[3:]), expected)

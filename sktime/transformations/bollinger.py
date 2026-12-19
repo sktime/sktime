@@ -73,7 +73,6 @@ class Bollinger(BaseTransformer):
         self.k = k
         self.memory = memory
 
-        self._X = None
         super().__init__()
 
     def _fit(self, X, y=None):
@@ -92,21 +91,46 @@ class Bollinger(BaseTransformer):
         -------
         self: a fitted instance of the estimator
         """
-        memory = self.memory
-
-        # remember X or part of X
-        if memory == "all":
-            self._X = X
-        elif memory == "latest":
-            n_memory = min(len(X), self.window)
-            self._X = X.iloc[-n_memory:]
-
         self._freq = get_cutoff(X, return_index=True)
-        return self
+        self._history = None
+        return self._update(X)
+
+    def update(self, X, y=None, update_params=True):
+        """Record observations according to the configured memory policy.
+
+        Bollinger has no parameters to re-estimate. Even when ``update_params``
+        is False, new observations still contribute to future rolling windows.
+        """
+        # BaseTransformer skips _update entirely when update_params is False.
+        return super().update(X=X, y=y, update_params=True)
 
     def _update(self, X, y=None):
         """Merge new observations before applying the memory limit."""
-        return self._fit(update_data(X=self._X, X_new=X))
+        if X is None or X.empty or self.memory not in ("all", "latest"):
+            return self
+
+        history = self._with_history(X)
+        if self.memory == "latest":
+            history = history.iloc[-self.window :]
+        self._history = history
+        return self
+
+    def _with_history(self, X):
+        """Match history to the incoming container to preserve output columns."""
+        history = self._history
+        if history is None or X.empty:
+            return X
+
+        if history.ndim != X.ndim:
+            frame = X if isinstance(X, pd.DataFrame) else history
+            if frame.shape[1] != 1:
+                raise ValueError("A Series can only be combined with a single column.")
+            if isinstance(X, pd.Series):
+                history = history.iloc[:, 0]
+            else:
+                history = history.to_frame(name=X.columns[0])
+
+        return update_data(X=history, X_new=X)
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
@@ -127,7 +151,7 @@ class Bollinger(BaseTransformer):
         """
         X_orig_index = X.index
 
-        X = update_data(X=self._X, X_new=X)
+        X = self._with_history(X)
 
         Xt = _bollinger_transform(X, self.window, self.k)
 
