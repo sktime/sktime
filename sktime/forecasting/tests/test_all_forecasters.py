@@ -361,11 +361,10 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
                         object_instance.predict_interval()
                     return None
 
-        if object_instance.get_tag("capability:pred_int"):
-            y_pred_int = object_instance.predict_interval()
-            _assert_correct_pred_time_index(y_pred_int.index, cutoff, fh=fh_int)
-            y_pred_q = object_instance.predict_quantiles()
-            _assert_correct_pred_time_index(y_pred_q.index, cutoff, fh=fh_int)
+        y_pred_int = object_instance.predict_interval()
+        _assert_correct_pred_time_index(y_pred_int.index, cutoff, fh=fh_int)
+        y_pred_q = object_instance.predict_quantiles()
+        _assert_correct_pred_time_index(y_pred_q.index, cutoff, fh=fh_int)
 
     @pytest.mark.parametrize(
         "index_fh_comb", VALID_INDEX_FH_COMBINATIONS, ids=index_fh_comb_names
@@ -406,14 +405,10 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         _assert_correct_pred_time_index(y_pred.index, cutoff, fh)
         _assert_correct_columns(y_pred, y_train)
 
-        if object_instance.get_tag("capability:pred_int"):
-            y_pred_int = object_instance.predict_interval(X=X_test)
-            _assert_correct_pred_time_index(y_pred_int.index, cutoff, fh)
-            y_pred_q = object_instance.predict_quantiles(X=X_test)
-            _assert_correct_pred_time_index(y_pred_q.index, cutoff, fh)
-        else:
-            with pytest.raises(NotImplementedError, match="prediction intervals"):
-                object_instance.predict_interval(X=X_test)
+        y_pred_int = object_instance.predict_interval(X=X_test)
+        _assert_correct_pred_time_index(y_pred_int.index, cutoff, fh)
+        y_pred_q = object_instance.predict_quantiles(X=X_test)
+        _assert_correct_pred_time_index(y_pred_q.index, cutoff, fh)
 
     @pytest.mark.parametrize(
         "index_fh_comb", VALID_INDEX_FH_COMBINATIONS, ids=index_fh_comb_names
@@ -493,19 +488,16 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         """
         y_train = _make_series(n_columns=n_columns, index_type=index_type)
         object_instance.fit(y_train, fh=fh_int_oos)
-        if object_instance.get_tag("capability:pred_int"):
-            pred_ints = object_instance.predict_interval(
-                fh=fh_int_oos, coverage=coverage
-            )
-            _check_predict_intervals(
-                pred_ints,
-                y_train,
-                fh_int_oos,
-                coverage,
-            )
-        else:
-            with pytest.raises(NotImplementedError, match="prediction intervals"):
-                object_instance.predict_interval(fh_int_oos, coverage=coverage)
+
+        pred_ints = object_instance.predict_interval(
+            fh=fh_int_oos, coverage=coverage
+        )
+        _check_predict_intervals(
+            pred_ints,
+            y_train,
+            fh_int_oos,
+            coverage,
+        )
 
     @pytest.mark.parametrize(
         "alpha", TEST_ALPHAS, ids=[f"alpha={a}" for a in TEST_ALPHAS]
@@ -531,17 +523,14 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         """
         y_train = _make_series(n_columns=n_columns)
         object_instance.fit(y_train, fh=fh_int_oos)
-        if object_instance.get_tag("capability:pred_int"):
-            quantiles = object_instance.predict_quantiles(fh=fh_int_oos, alpha=alpha)
-            _check_predict_quantiles(
-                quantiles,
-                y_train,
-                fh_int_oos,
-                alpha,
-            )
-        else:
-            with pytest.raises(NotImplementedError, match="quantile predictions"):
-                object_instance.predict_quantiles(fh=fh_int_oos, alpha=alpha)
+
+        quantiles = object_instance.predict_quantiles(fh=fh_int_oos, alpha=alpha)
+        _check_predict_quantiles(
+            quantiles,
+            y_train,
+            fh_int_oos,
+            alpha,
+        )
 
     @pytest.mark.parametrize(
         "fh_int_oos", TEST_OOS_FHS, ids=[f"fh={fh}" for fh in TEST_OOS_FHS]
@@ -556,23 +545,13 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
 
         Raises
         ------
-        AssertionError - if Forecaster test instance has "capability:pred_int"
-                and pred. int are not returned correctly when calling predict_proba
-        AssertionError - if Forecaster test instance does not have "capability:pred_int"
-                and no NotImplementedError is raised when calling predict_proba
+        Any exception when calling predict_proba
         """
         y_train = _make_series(n_columns=n_columns)
         object_instance.fit(y_train, fh=fh_int_oos)
 
-        if object_instance.get_tag("capability:pred_int"):
-            try:
-                pred_dist = object_instance.predict_proba()
-                _check_predict_proba(pred_dist, y_train, fh_int_oos)
-            except NotImplementedError:  # noqa: S110
-                pass
-        else:
-            with pytest.raises(NotImplementedError, match="probabilistic predictions"):
-                object_instance.predict_proba()
+        pred_dist = object_instance.predict_proba()
+        _check_predict_proba(pred_dist, y_train, fh_int_oos)
 
     def test_pred_int_tag(self, object_instance):
         """Checks whether the capability:pred_int tag is correctly set.
@@ -897,11 +876,10 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
             with pytest.raises(ValueError):
                 f.predict()
 
-            if f.get_tag("capability:pred_int"):
-                with pytest.raises(ValueError):
-                    f.predict_interval()
-                with pytest.raises(ValueError):
-                    f.predict_quantiles()
+            with pytest.raises(ValueError):
+                f.predict_interval()
+            with pytest.raises(ValueError):
+                f.predict_quantiles()
 
     def test_different_fh_in_fit_and_predict_error_handling(
         self, object_instance, n_columns
@@ -918,11 +896,10 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         with pytest.raises(ValueError):
             f.predict(fh=FH0 + 1)
 
-        if f.get_tag("capability:pred_int"):
-            with pytest.raises(ValueError):
-                f.predict_interval(fh=FH0 + 1)
-            with pytest.raises(ValueError):
-                f.predict_quantiles(fh=FH0 + 1)
+        with pytest.raises(ValueError):
+            f.predict_interval(fh=FH0 + 1)
+        with pytest.raises(ValueError):
+            f.predict_quantiles(fh=FH0 + 1)
 
     def test_hierarchical_with_exogenous(self, object_instance, n_columns):
         """Check that hierarchical forecasting works, also see bug #3961.
@@ -982,30 +959,29 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
             # if levels are added, all expected levels and times should be contained
             assert set(X_test.index).issubset(y_pred.index)
 
-        if object_instance.get_tag("capability:pred_int"):
-            y_pred_int = object_instance.predict_interval(X=X_test)
+        y_pred_int = object_instance.predict_interval(X=X_test)
 
-            assert isinstance(y_pred_int, pd.DataFrame)
-            assert check_is_mtype(
-                y_pred_int, "pd_multiindex_hier", msg_return_dict="list"
-            )
+        assert isinstance(y_pred_int, pd.DataFrame)
+        assert check_is_mtype(
+            y_pred_int, "pd_multiindex_hier", msg_return_dict="list"
+        )
 
-            if len(y_pred_int.index) == len(X_test.index):
-                assert np.all(y_pred_int.index == X_test.index)
-            else:
-                assert set(X_test.index).issubset(y_pred_int.index)
+        if len(y_pred_int.index) == len(X_test.index):
+            assert np.all(y_pred_int.index == X_test.index)
+        else:
+            assert set(X_test.index).issubset(y_pred_int.index)
 
-            y_pred_q = object_instance.predict_quantiles(X=X_test)
+        y_pred_q = object_instance.predict_quantiles(X=X_test)
 
-            assert isinstance(y_pred_q, pd.DataFrame)
-            assert check_is_mtype(
-                y_pred_q, "pd_multiindex_hier", msg_return_dict="list"
-            )
+        assert isinstance(y_pred_q, pd.DataFrame)
+        assert check_is_mtype(
+            y_pred_q, "pd_multiindex_hier", msg_return_dict="list"
+        )
 
-            if len(y_pred_q.index) == len(X_test.index):
-                assert np.all(y_pred_q.index == X_test.index)
-            else:
-                assert set(X_test.index).issubset(y_pred_q.index)
+        if len(y_pred_q.index) == len(X_test.index):
+            assert np.all(y_pred_q.index == X_test.index)
+        else:
+            assert set(X_test.index).issubset(y_pred_q.index)
 
     def test_fit_predict(self, object_instance, n_columns):
         """Check fit_predict method against interface expectations.
