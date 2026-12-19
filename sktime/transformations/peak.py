@@ -297,7 +297,30 @@ class PeakTimeFeature(BaseTransformer):
         else:
             raise ValueError("Index type not supported")
 
-        calendar_features = _extract_datetime_features(x_df)
+        required_features = None
+
+        if not self.keep_original_peaktime_data_columns:
+            required_features = set()
+
+            if self.peak_hour_start is not None or self.working_hour_start is not None:
+                required_features.add("hour")
+
+            if self.peak_day_start is not None:
+                required_features.add("day_of_week")
+
+            if self.peak_week_start is not None:
+                required_features.add("week_of_year")
+
+            if self.peak_month_start is not None:
+                required_features.add("month_of_year")
+
+            if self.peak_quarter_start is not None:
+                required_features.add("quarter")
+
+            if self.peak_year_start is not None:
+                required_features.add("year")
+
+        calendar_features = _extract_datetime_features(x_df, required_features)
 
         datetime_freq = _datetime_frequency_rank()
 
@@ -495,29 +518,45 @@ def _datetime_frequency_rank():
     return datetime_freq
 
 
-def _extract_datetime_features(x_df):
-    """Extract datetime features e.g., hour, day_of_week, from datetime index.
+def _extract_datetime_features(x_df, required_features=None):
+    """Extract requested calendar features from the datetime index.
 
     Parameters
     ----------
-    x_df : DataFrame
-        Dataframe with time index
+    x_df : pd.DataFrame
+        DataFrame containing the date_sequence column.
+    required_features : set of str or None, default=None
+        Calendar features to extract. If None, extract all features.
 
     Returns
     -------
-    calendar_features : DataFrame
-         DataFrame with new columns (hour, day_of_week, day_of_year, week_of_year
-         month_of_year, quarter, year)
+    calendar_features : pd.DataFrame
+        DataFrame containing the requested calendar features.
     """
     date_sequence = x_df["date_sequence"]
-    calendar_features = pd.DataFrame()
-    calendar_features["hour"] = date_sequence.dt.hour
-    calendar_features["day_of_week"] = date_sequence.dt.dayofweek
-    calendar_features["day_of_year"] = date_sequence.dt.dayofyear
-    calendar_features["week_of_year"] = date_sequence.dt.isocalendar().week
-    calendar_features["month_of_year"] = date_sequence.dt.month
-    calendar_features["quarter"] = date_sequence.dt.quarter
-    calendar_features["year"] = date_sequence.dt.year
+    calendar_features = pd.DataFrame(index=x_df.index)
+
+    if required_features is None or "hour" in required_features:
+        calendar_features["hour"] = date_sequence.dt.hour
+
+    if required_features is None or "day_of_week" in required_features:
+        calendar_features["day_of_week"] = date_sequence.dt.dayofweek
+
+    if required_features is None or "day_of_year" in required_features:
+        calendar_features["day_of_year"] = date_sequence.dt.dayofyear
+
+    if required_features is None or "week_of_year" in required_features:
+        calendar_features["week_of_year"] = date_sequence.dt.isocalendar().week
+
+    if required_features is None or "month_of_year" in required_features:
+        calendar_features["month_of_year"] = date_sequence.dt.month
+
+    if required_features is None or "quarter" in required_features:
+        calendar_features["quarter"] = date_sequence.dt.quarter
+
+    if required_features is None or "year" in required_features:
+        calendar_features["year"] = date_sequence.dt.year
+
     return calendar_features
 
 
