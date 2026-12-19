@@ -228,6 +228,28 @@ def test_nemenyi_evaluator():
     assert out.shape == (3, 3)
 
 
+@pytest.mark.skipif(
+    not _check_soft_dependencies("scikit_posthocs", severity="none"),
+    reason="scikit_posthocs not installed",
+)
+def test_nemenyi_compares_within_datasets():
+    """NemenyiTest ranks within datasets, so the scale of a dataset has no effect."""
+    from scipy.stats import studentized_range
+
+    # model_A is always best and model_C always worst, so the ranks are 1, 2, 3
+    n_models, n_datasets = 3, 20
+    scale = np.geomspace(1, 1000, n_datasets)
+    scores = {"model_A": scale, "model_B": 1.1 * scale, "model_C": 1.2 * scale}
+    out = NemenyiTest().evaluate(_make_results_df(scores))
+
+    # Demsar (2006): rank difference divided by its standard error
+    se = np.sqrt(n_models * (n_models + 1) / (6 * n_datasets))
+    expected = studentized_range.sf(np.sqrt(2) / se, n_models, np.inf)
+    assert np.isclose(out.loc["model_A", "model_B"], expected)
+    assert np.isclose(out.loc["model_B", "model_C"], expected)
+    assert out.loc["model_A", "model_C"] < out.loc["model_A", "model_B"] < 0.01
+
+
 def test_nemenyi_missing_dependency_raises():
     """NemenyiTest raises a clean error if scikit_posthocs is missing."""
     if _check_soft_dependencies("scikit_posthocs", severity="none"):
