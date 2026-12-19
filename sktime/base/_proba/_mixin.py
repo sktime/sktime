@@ -56,7 +56,7 @@ class _PredictProbaMixin:
         implements_var = self._has_implementation_of("_predict_var")
         can_do_proba = implements_quantiles or implements_proba or implements_var
 
-        if not can_do_proba:
+        if not can_do_proba or self.get_tag("capability:pred_int") is False:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
             df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
@@ -134,7 +134,7 @@ class _PredictProbaMixin:
 
         # if no probabilistic prediction method is implemented,
         # fall back to delta distribution - all quantiles equal to the point forecast
-        if not can_do_proba:
+        if not can_do_proba or self.get_tag("capability:pred_int") is False:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
             df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
@@ -239,7 +239,7 @@ class _PredictProbaMixin:
 
         # if no dedicated probabilistic prediction is implemented,
         # fall back to delta distribution with zero variance
-        if not can_do_proba:
+        if not can_do_proba or self.get_tag("capability:pred_int") is False:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
             df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
@@ -315,7 +315,7 @@ class _PredictProbaMixin:
 
         # if none of the probabilistic methods are implemented,
         # fall back to Delta distribution at the predicted mean
-        if not can_do_proba:
+        if not can_do_proba or self.get_tag("capability:pred_int") is False:
             pred = self._predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
             df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
