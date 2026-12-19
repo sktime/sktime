@@ -415,6 +415,44 @@ def test_manual_selection_hour_of_week(df_panel):
     not run_test_for_class(DateTimeFeatures),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_calendar_feature_values_at_boundaries():
+    """Check a leap day, month-week boundaries and the ISO year rollover."""
+    index = pd.DatetimeIndex(
+        [
+            "2020-02-28 23:59:58",
+            "2020-02-29 00:00:01",
+            "2020-12-31 12:30:00",
+            "2021-01-01 00:00:00",
+            "2021-01-04 08:05:09",
+        ]
+    )
+    expected = pd.DataFrame(
+        {
+            "year": [2020, 2020, 2020, 2021, 2021],
+            "quarter_of_year": [1, 1, 4, 1, 1],
+            "month_of_year": [2, 2, 12, 1, 1],
+            "week_of_year": [9, 9, 53, 53, 1],
+            "day_of_year": [59, 60, 366, 1, 4],
+            "week_of_month": [4, 5, 5, 1, 1],
+            "day_of_month": [28, 29, 31, 1, 4],
+            "day_of_week": [4, 5, 3, 4, 0],
+            "hour_of_day": [23, 0, 12, 0, 8],
+            "minute_of_hour": [59, 0, 30, 0, 5],
+            "second_of_minute": [58, 1, 0, 0, 9],
+        },
+        index=index,
+    )
+    transformer = DateTimeFeatures(manual_selection=list(expected.columns))
+    result = transformer.fit_transform(
+        pd.DataFrame({"y": range(len(index))}, index=index)
+    )
+    assert_frame_equal(result, expected, check_dtype=False)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_fit_transform_no_warnings():
     """Regression test: assert no warnings are raised during fit_transform."""
     y = load_airline()
