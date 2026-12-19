@@ -13,7 +13,7 @@ from sktime.datasets import load_airline
 from sktime.tests.test_switch import run_test_for_class
 from sktime.transformations.bollinger import Bollinger
 
-pytestmark = pytest.mark.skipif(
+_requires_bollinger = pytest.mark.skipif(
     not run_test_for_class(Bollinger),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
@@ -21,6 +21,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.parametrize("window", [2, 12])
 @pytest.mark.parametrize("k", [1, 5])
+@_requires_bollinger
 def test_bollinger_against_raw_implementation(window, k):
     y = load_airline()
     t = Bollinger(window=window, k=k)
@@ -35,6 +36,7 @@ def test_bollinger_against_raw_implementation(window, k):
 
 
 @pytest.mark.parametrize(("window", "k"), [(1, 1), (12, 0), (1, 0)])
+@_requires_bollinger
 def test_bollinger_input_error(window, k):
     with pytest.raises(ValueError):
         Bollinger(window=window, k=k)
@@ -44,6 +46,7 @@ def test_bollinger_input_error(window, k):
 @pytest.mark.parametrize(
     ("update", "update_params"), [(False, True), (True, True), (True, False)]
 )
+@_requires_bollinger
 def test_bollinger_memory(memory, update, update_params):
     """Check rolling bands across the fit, update and transform boundaries."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0, 14.0, 13.0])
@@ -64,6 +67,7 @@ def test_bollinger_memory(memory, update, update_params):
 
 
 @pytest.mark.parametrize("fit_as_frame", [False, True])
+@_requires_bollinger
 def test_bollinger_mixed_containers(fit_as_frame):
     """Accept equivalent univariate inputs without changing the output columns."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0], name="price")
@@ -80,6 +84,7 @@ def test_bollinger_mixed_containers(fit_as_frame):
 
 
 @pytest.mark.parametrize("memory", ["all", "latest", "none"])
+@_requires_bollinger
 def test_bollinger_empty_update(memory):
     """An empty batch leaves the retained history intact."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0])
@@ -91,6 +96,7 @@ def test_bollinger_empty_update(memory):
 
 
 @pytest.mark.parametrize("memory", ["all", "latest"])
+@_requires_bollinger
 def test_bollinger_duplicate_updates(memory):
     """Repeated timestamps remain separate observations across updates."""
     prices = pd.Series(
@@ -111,6 +117,7 @@ def test_bollinger_duplicate_updates(memory):
 
 
 @pytest.mark.parametrize("memory", ["all", "latest", "none"])
+@_requires_bollinger
 def test_bollinger_duplicate_transform(memory):
     """Selecting a repeated timestamp must not multiply the output rows."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0], index=[0, 0, 1, 2])
@@ -121,6 +128,7 @@ def test_bollinger_duplicate_transform(memory):
 
 
 @pytest.mark.parametrize("memory", ["all", "latest"])
+@_requires_bollinger
 def test_bollinger_numpy_update(memory):
     """Unlabelled batches append even when only the latest window is retained."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0, 14.0])
@@ -139,6 +147,7 @@ def test_bollinger_numpy_update(memory):
         pd.period_range("2025-01", periods=5, freq="M"),
     ],
 )
+@_requires_bollinger
 def test_bollinger_update_preserves_labels(index):
     """An array extends the timeline, but a labelled correction replaces a row."""
     prices = pd.DataFrame(
@@ -159,6 +168,7 @@ def test_bollinger_update_preserves_labels(index):
     )
 
 
+@_requires_bollinger
 def test_bollinger_short_window_keeps_frequency():
     """Infer the frequency before retaining only two observations."""
     dates = pd.date_range("2025-01-01", periods=5, freq="D")
@@ -170,6 +180,34 @@ def test_bollinger_short_window_keeps_frequency():
     assert transformer.transform(prices.iloc[4:])["moving_average"].iloc[0] == 13
 
 
+@pytest.mark.parametrize("memory", ["all", "latest"])
+@pytest.mark.parametrize("freq", ["D", "B"])
+@_requires_bollinger
+def test_bollinger_correction_keeps_frequency(memory, freq):
+    """Correcting Friday's price must not change the next observation date."""
+    dates = pd.date_range("2025-01-01", periods=5, freq=freq)
+    prices = pd.Series([10.0, 12.0, 9.0, 15.0, 17.0], index=dates)
+    transformer = Bollinger(window=2, memory=memory).fit(prices.iloc[:3])
+    transformer.update(pd.Series([11.0], index=pd.to_datetime(["2025-01-03"])))
+    transformer.update(prices.iloc[3:4].to_numpy())
+
+    # The first query overlaps the appended price, the second follows it.
+    assert transformer.transform(prices.iloc[3:4])["moving_average"].iloc[0] == 13
+    assert transformer.transform(prices.iloc[4:])["moving_average"].iloc[0] == 16
+
+
+@_requires_bollinger
+def test_bollinger_insert_invalidates_frequency():
+    """An insertion can break regular spacing without changing the last date."""
+    dates = pd.date_range("2025-01-01", periods=3, freq="D")
+    prices = pd.Series([10.0, 12.0, 9.0], index=dates)
+    transformer = Bollinger(window=2, memory="latest").fit(prices)
+    transformer.update(pd.Series([11.0], index=pd.to_datetime(["2025-01-02 18:00"])))
+    with pytest.raises(ValueError, match="indexed update"):
+        transformer.update(np.array([15.0]))
+
+
+@_requires_bollinger
 def test_bollinger_irregular_dates_require_indexed_update():
     """Do not invent a timestamp if the sampling interval is unknown."""
     index = pd.to_datetime(["2025-01-01", "2025-01-02", "2025-01-05"])

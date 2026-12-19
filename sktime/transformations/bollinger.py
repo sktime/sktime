@@ -143,6 +143,18 @@ class Bollinger(BaseTransformer):
             return self
 
         history = self._with_history(X)
+        # A correction can drop the frequency or turn business days into
+        # calendar days. Preserve it only if the full timeline is unchanged.
+        if (
+            self._history is not None
+            and isinstance(self._history_cutoff, pd.DatetimeIndex)
+            and self._history_cutoff.freq is not None
+            and history.index.equals(self._history.index)
+        ):
+            history.index = pd.DatetimeIndex(
+                history.index, freq=self._history_cutoff.freq
+            )
+
         # Inferring a datetime frequency may require more than the retained window.
         self._history_cutoff = get_cutoff(history, return_index=True)
         if self.memory == "latest":
