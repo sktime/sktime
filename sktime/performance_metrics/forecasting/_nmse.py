@@ -200,6 +200,17 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         # Removing a point shifts the mean of the remaining observations.
         # Subtract its squared deviation plus the correction for that shift.
         y_var_jack = (y_dev.sum(axis=0) - y_dev - y_dev / (n - 1)) / (n - 1)
+        # Subtracting a dominant term can erase the entire remainder. Only
+        # one term per column can dominate each sum, so recompute those
+        # exclusions directly and keep the cost linear in the input size.
+        if n > 1:
+            rows = np.arange(n)
+            for j in range(y_true.shape[1]):
+                i = y_dev.iloc[:, j].argmax()
+                y_var_jack.iat[i, j] = y_true.iloc[rows != i, j].var(ddof=0)
+                i = sqe.iloc[:, j].argmax()
+                mse_jack.iat[i, j] = sqe.iloc[rows != i, j].mean()
+
         y_var_jack = np.maximum(y_var_jack, eps)
         nmse_jack = (mse_jack / y_var_jack).pow(0.5)
 

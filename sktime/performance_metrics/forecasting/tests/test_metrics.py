@@ -381,6 +381,25 @@ def test_nmse_by_index_matches_leave_one_out(multioutput):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+def test_nmse_by_index_mixed_scales():
+    """Removing a large observation must preserve the small remaining variance."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    y_true = pd.DataFrame({"a": [1.0, 2.0, 1e9], "b": [1e9, 1.0, 2.0]})
+    y_pred = y_true - 1
+    y_pred.loc[0, "b"] = 0
+    metric = MSEnormalizedBySD(multioutput="raw_values")
+    expected = [
+        3 * metric(y_true, y_pred) - 2 * metric(y_true.drop(i), y_pred.drop(i))
+        for i in y_true.index
+    ]
+    np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_iqre_class():
     """Test RMSEnormalizedByIQR (IQR).
 
