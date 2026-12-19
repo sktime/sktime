@@ -4154,6 +4154,32 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+# Distribution tags
+# -----------------
+
+
+class approx_spl(_BaseTag):
+    """Sample size for approximating distribution statistics.
+
+    - String name: ``"approx_spl"``
+    - Applies to: distributions
+    - Values: integers
+
+    Controls the sample count for the ``cdf`` and ``pdfnorm`` approximations.
+    Approximations of the mean, variance, and energy instead use
+    ``approx_mean_spl``, ``approx_var_spl``, and ``approx_energy_spl``, respectively.
+    """
+
+    _tags = {
+        "tag_name": "approx_spl",
+        "parent_type": "distribution",
+        "tag_type": "int",
+        "short_descr": (
+            "sample size used in approximating other statistics if not available"
+        ),
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4231,12 +4257,6 @@ ESTIMATOR_TAG_REGISTER = [
         "distribution",
         "int",
         "sample size used in approximating generative energy if not available",
-    ),
-    (
-        "approx_spl",
-        "distribution",
-        "int",
-        "sample size used in approximating other statistics if not available",
     ),
     (
         "bisect_iter",
