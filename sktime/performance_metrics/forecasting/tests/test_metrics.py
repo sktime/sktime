@@ -110,6 +110,188 @@ def test_linex_class():
     assert np.allclose(linex_error(y_true, y_pred), 0.30917568000716666)
 
 
+def _linex_reference(z):
+    """High precision value of exp(z) - z - 1 for a float z, as a float."""
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 80
+        d = Decimal(float(z))
+        return float(d.exp() - d - 1)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_linex_small_residuals_are_accurate_and_non_negative(dtype):
+    """Linex loss exp(z) - z - 1 must stay non-negative and accurate near zero.
+
+    Failure case: the direct formula cancels all digits for small ``z``, so a
+    float32 residual of 3e-8 gave a negative loss while a perfect forecast gave 0.
+    """
+    from sktime.performance_metrics.forecasting import (
+        MeanLinexError,
+        mean_linex_error,
+    )
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    # both signs and zero, ordinary and small residuals
+    errors = np.array([3e-8, -3e-8, 1e-4, -1e-4, 0.1, -0.1, 0.3, -0.3, 2.0, -2.0, 0.0])
+    errors = errors.astype(dtype)
+    zeros = np.zeros_like(errors)
+    for a in [1.0, -1.0]:
+        loss = _linex_error(errors, zeros, a=a)
+        assert loss.dtype == dtype
+        assert np.all(loss >= 0)
+        expected = [_linex_reference(a * float(e)) for e in errors]
+        rtol = 1e-5 if dtype == np.float32 else 1e-12
+        assert np.allclose(loss, expected, rtol=rtol, atol=0)
+        assert loss[-1] == 0
+
+    # aggregate metric and class, the case reported for float32
+    y = np.full(3, 3e-8, dtype=dtype)
+    for metric in [MeanLinexError(), MeanLinexError(a=-1)]:
+        assert metric(y, y) == 0
+        for sign in [1, -1]:
+            loss = metric(sign * y, np.zeros_like(y))
+            assert loss > 0
+            a = metric.get_params()["a"]
+            expected = _linex_reference(a * sign * float(y[0]))
+            assert np.isclose(loss, expected, rtol=rtol, atol=0)
+    assert mean_linex_error(y, np.zeros_like(y), b=2) > 0
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("b", [1, 2, 10.0])
+def test_linex_float16_scales_before_rounding(b):
+    """Small representable losses must survive intermediate rounding."""
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    errors = np.array([-0.00025, 0, 0.00025, 1], dtype=np.float16)
+    loss = _linex_error(errors, np.zeros_like(errors), b=b)
+    expected = np.array(
+        [b * _linex_reference(float(e)) for e in errors], dtype=np.float16
+    )
+    assert loss.dtype == errors.dtype
+    np.testing.assert_array_equal(loss, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "dtype, kwargs, out_dtype",
+    [
+        (np.float16, {"a": np.float64(1e-4)}, np.float64),
+        (np.float16, {"b": np.float64(1e6)}, np.float64),
+        (np.float32, {"b": 1e10}, np.float32),
+    ],
+)
+def test_linex_low_precision_scales_before_rounding(dtype, kwargs, out_dtype):
+    """Scaled losses must not underflow or overflow in the input dtype.
+
+    float16: 1 vs 0 with a=1e-4 has loss ~5e-9, below the float16 range, and
+    with b=1e6 the loss ~7.2e5 exceeds the float16 maximum. float32: a residual
+    of 1e-23 squares to 1e-46, below float32 range, but b=1e10 scales it back
+    to a representable 5e-37. Plain numpy scalars a, b promote to float64.
+    """
+    from sktime.performance_metrics.forecasting import mean_linex_error
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    if dtype == np.float16:
+        y_true, residual = np.array([1], dtype=dtype), 1.0
+    else:
+        y_true, residual = np.array([1e-23], dtype=dtype), float(dtype(1e-23))
+    loss = mean_linex_error(y_true, np.zeros_like(y_true), **kwargs)
+    a, b = kwargs.get("a", 1.0), kwargs.get("b", 1.0)
+    expected = b * _linex_reference(a * residual)
+    # the element-wise loss has the dtype numpy gives b * (a * error)
+    raw = _linex_error(y_true, np.zeros_like(y_true), **kwargs)
+    assert raw.dtype == out_dtype
+    assert 0 < expected < np.inf
+    assert loss > 0
+    np.testing.assert_allclose(loss, expected, rtol=1e-6, atol=0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_linex_scale_applied_before_squaring_tiny_residual(dtype, sign):
+    """A tiny scaled residual must not underflow before b is applied.
+
+    z = 1e-170 squares to 1e-340, below the float64 range, but b = 1e100 scales
+    the true loss b * z**2 / 2 back to a representable 5e-241. float32 uses
+    y=1 and a=1e-170 (a numpy float64 scalar promotes the result to float64),
+    float64 uses the residual 1e-170 directly. Both signs of z must agree.
+    """
+    from decimal import Decimal
+
+    from sktime.performance_metrics.forecasting import mean_linex_error
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    b = np.float64(1e100)
+    if dtype == np.float32:
+        y_true, residual, a = np.array([1], dtype=dtype), 1, np.float64(sign * 1e-170)
+        kwargs = {"a": a}
+    else:
+        y_true, residual, a = np.array([sign * 1e-170], dtype=dtype), sign * 1e-170, 1.0
+        kwargs = {}
+    z = Decimal(float(a)) * Decimal(float(residual))
+    expected = float(Decimal(float(b)) * z * z / 2)
+    assert 4.9e-241 < expected < 5.1e-241
+
+    kwargs["b"] = b
+    zeros = np.zeros_like(y_true)
+    raw = _linex_error(y_true, zeros, **kwargs)
+    assert raw.dtype == np.float64
+    assert raw[0] > 0
+    np.testing.assert_allclose(raw, [expected], rtol=1e-12, atol=0)
+    loss = mean_linex_error(y_true, zeros, **kwargs)
+    assert loss > 0
+    np.testing.assert_allclose(loss, expected, rtol=1e-12, atol=0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("residual", [-0.25, 0.25])
+def test_linex_small_scale(residual):
+    """Scaling before the series can round a representable loss to zero."""
+    from sktime.performance_metrics.forecasting import mean_linex_error
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    y_true, y_pred = np.array([residual]), np.zeros(1)
+    expected = np.nextafter(0.0, 1.0)
+    assert _linex_error(y_true, y_pred, b=1e-322)[0] == expected
+    assert mean_linex_error(y_true, y_pred, b=1e-322) == expected
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_linex_extreme_residuals_unchanged():
+    """Large residuals keep the behaviour of the direct formula."""
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    zeros = np.zeros(3)
+    with np.errstate(over="ignore"):
+        loss = _linex_error(np.array([800.0, -800.0, np.nan]), zeros)
+    assert np.isinf(loss[0])
+    assert np.isclose(loss[1], 799.0)
+    assert np.isnan(loss[2])
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
