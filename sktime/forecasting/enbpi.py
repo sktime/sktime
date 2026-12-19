@@ -251,10 +251,23 @@ class EnbPIForecaster(BaseForecaster):
 
         return self
 
+    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
+        self._X_is_ndarray = isinstance(X, np.ndarray)
+        return super()._check_X_y(
+            X=X, y=y, y_inner_mtype=y_inner_mtype, multivariate=multivariate
+        )
+
+    def _get_pred_X(self, X):
+        if X is None:
+            return self._cur_X
+        if self._cur_X is None:
+            return X
+        return X.combine_first(self._cur_X)
+
     def _predict(self, X, fh=None):
         # Calculate Prediction Intervals using Bootstrap Samples
-
-        preds = [forecaster.predict(fh=fh, X=X) for forecaster in self.forecasters]
+        X_pred = self._get_pred_X(X)
+        preds = [forecaster.predict(fh=fh, X=X_pred) for forecaster in self.forecasters]
 
         return pd.DataFrame(
             self._aggregation_function(np.stack(preds, axis=0), axis=0),
@@ -265,9 +278,10 @@ class EnbPIForecaster(BaseForecaster):
     def _predict_interval(self, fh, X, coverage):
         from sktime.libs._aws_fortuna_enbpi.enbpi import EnbPI
 
+        X_pred = self._get_pred_X(X)
         preds = []
         for forecaster in self.forecasters:
-            preds.append(forecaster.predict(fh=fh, X=X).values)
+            preds.append(forecaster.predict(fh=fh, X=X_pred).values)
 
         train_targets = self._calib_y.copy()
         train_targets.index = pd.RangeIndex(len(train_targets))
@@ -308,6 +322,7 @@ class EnbPIForecaster(BaseForecaster):
         from sktime.datatypes import update_data
 
         is_indexless = getattr(self, "_y_mtype_last_seen", None) == "np.ndarray"
+        X_is_ndarray = getattr(self, "_X_is_ndarray", False)
         if is_indexless and len(self._cur_y) > 0:
             y_orig_index = y.index
             new_index = _build_forward_index(self._cur_y.index, len(y))
@@ -323,7 +338,8 @@ class EnbPIForecaster(BaseForecaster):
                     X = X.copy()
                     X.index = _build_forward_index(self._cur_y.index, len(X))
                 if (
-                    self._cur_X is not None
+                    X_is_ndarray
+                    and self._cur_X is not None
                     and X.shape[1] == self._cur_X.shape[1]
                     and _is_zero_based_int_index(X.columns)
                     and not X.columns.equals(self._cur_X.columns)
@@ -336,6 +352,11 @@ class EnbPIForecaster(BaseForecaster):
             new_cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
         else:
             new_cur_X = self._cur_X
+
+        if is_indexless and self.get_config()["remember_data"]:
+            self._y = new_cur_y.copy()
+            if X is not None:
+                self._X = new_cur_X.copy()
 
         if update_params:
             self._cur_y = new_cur_y

@@ -406,3 +406,79 @@ def test_enbpi_update_params_false_indexless_numpy_columns_and_X_index():
     assert list(f_x_np._cur_X.columns) == ["x1"]
     assert len(f_x_np._cur_X) == 32
     assert not f_x_np._cur_X.isna().any().any()
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tsbootstrap>=0.1.0", severity="none"),
+    reason="skip test if required soft dependency tsbootstrap is not available",
+)
+def test_enbpi_update_explicit_X_cols_future_X_and_remember_data():
+    """Test explicit X column labels, future X in predict, and remember_data _y."""
+    from sklearn.linear_model import LinearRegression
+
+    from sktime.forecasting.compose import YfromX
+    from sktime.forecasting.enbpi import EnbPIForecaster
+    from sktime.forecasting.trend import TrendForecaster
+    from sktime.transformations.bootstrap import MovingBlockBootstrapTransformer
+
+    def _make_forecaster(base_forecaster):
+        return EnbPIForecaster(
+            forecaster=base_forecaster,
+            bootstrap_transformer=MovingBlockBootstrapTransformer(
+                block_length=5, n_series=3, return_indices=True, random_state=42
+            ),
+            random_state=42,
+        )
+
+    # 1. Explicit DataFrame with reordered integer columns preserves label identity
+    y_train = pd.Series(np.arange(30, dtype=float), name="target")
+    X_10 = pd.DataFrame(
+        {1: np.arange(30, dtype=float), 0: np.arange(100, 130, dtype=float)},
+        index=pd.RangeIndex(30),
+    )
+    f_cols = _make_forecaster(TrendForecaster()).fit(y_train, X=X_10, fh=[1])
+    X_01 = pd.DataFrame({0: [130.0], 1: [30.0]}, index=pd.Index([0]))
+    f_cols.update(np.array([30.0]), X=X_01, update_params=False)
+
+    assert f_cols._cur_X.loc[30, 0] == 130.0
+    assert f_cols._cur_X.loc[30, 1] == 30.0
+
+    # 2. Future covariates supplied on update_params=False remain usable in predict()
+    idx_dt = pd.date_range("2020-01-01", periods=32, freq="D")
+    y_dt = pd.Series(np.arange(32, dtype=float), index=idx_dt, name="target")
+    X_dt = pd.DataFrame({"x1": np.arange(32, dtype=float)}, index=idx_dt)
+
+    f_fut = _make_forecaster(YfromX(LinearRegression())).fit(
+        y_dt.iloc[:30], X=X_dt.iloc[:30], fh=[1]
+    )
+    ids_fit = [id(m) for m in f_fut.forecasters]
+    f_fut.update(y_dt.iloc[[30]], X=X_dt.iloc[[30, 31]], update_params=False)
+
+    assert [id(m) for m in f_fut.forecasters] == ids_fit
+    y_pred = f_fut.predict()
+    y_int = f_fut.predict_interval()
+    assert y_pred.index.equals(idx_dt[[31]])
+    assert y_int.index.equals(idx_dt[[31]])
+    assert not y_pred.isna().any()
+    assert not y_int.isna().any().any()
+
+    # Earlier-only y update carrying future X keeps cutoff frozen and predicts at 30
+    f_early = _make_forecaster(YfromX(LinearRegression())).fit(
+        y_dt.iloc[1:30], X=X_dt.iloc[1:30], fh=[1]
+    )
+    f_early.update(y_dt.iloc[[0]], X=X_dt.iloc[[0, 30]], update_params=False)
+    assert f_early.cutoff[0] == idx_dt[29]
+    assert all(m.cutoff[0] == idx_dt[29] for m in f_early.forecasters)
+    assert f_early.predict().index.equals(idx_dt[[30]])
+    assert f_early.predict_interval().index.equals(idx_dt[[30]])
+
+    # 3. remember_data=True keeps base self._y aligned with remapped indexless update
+    f_rem = _make_forecaster(TrendForecaster())
+    f_rem.set_config(remember_data=True)
+    f_rem.fit(np.arange(30, dtype=float), fh=[1, 2, 3])
+    f_rem.update(np.array([30.0]), update_params=False)
+
+    assert len(f_rem._y) == 31
+    assert f_rem._y.index.equals(f_rem._cur_y.index)
+    assert f_rem._y.iloc[0, 0] == 0.0
+    assert f_rem._y.iloc[-1, 0] == 30.0
