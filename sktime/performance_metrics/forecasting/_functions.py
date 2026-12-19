@@ -2756,6 +2756,11 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
     if not (isinstance(b, (int, float)) and b > 0):
         raise ValueError("`b` must be an int or float greater than zero.")
     error = y_true - y_pred
+    if np.asarray(error).dtype == np.float16:
+        # Round only after scaling. Squaring a small float16 residual and
+        # dividing by two can otherwise round a representable loss to zero.
+        loss = b * _exp_minus_linear(a * error.astype(np.float64))
+        return loss.astype(np.float16)
     a_error = a * error
     linex_error = b * _exp_minus_linear(a_error)
     return linex_error

@@ -167,6 +167,24 @@ def test_linex_small_residuals_are_accurate_and_non_negative(dtype):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("b", [1, 2, 10.0])
+def test_linex_float16_scales_before_rounding(b):
+    """Small representable losses must survive intermediate rounding."""
+    from sktime.performance_metrics.forecasting._functions import _linex_error
+
+    errors = np.array([-0.00025, 0, 0.00025, 1], dtype=np.float16)
+    loss = _linex_error(errors, np.zeros_like(errors), b=b)
+    expected = np.array(
+        [b * _linex_reference(float(e)) for e in errors], dtype=np.float16
+    )
+    assert loss.dtype == errors.dtype
+    np.testing.assert_array_equal(loss, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_linex_extreme_residuals_unchanged():
     """Large residuals keep the behaviour of the direct formula."""
     from sktime.performance_metrics.forecasting._functions import _linex_error
