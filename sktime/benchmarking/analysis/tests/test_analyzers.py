@@ -2,7 +2,7 @@
 
 __author__ = ["viktorkaz", "mloning"]
 
-from itertools import permutations
+from itertools import combinations, permutations
 
 import numpy as np
 import pandas as pd
@@ -274,8 +274,11 @@ def _get_drawn_cliques(scores_by_model):
     n_models = len(ranks)
     positions = 0.75 - 0.5 * (ranks - 1) / (n_models - 1)
     lines = [line for line in ax.lines if line.get_linewidth() == 4]
-    heights = [line.get_ydata()[0] for line in lines]
-    assert len(set(heights)) == len(heights), "cliques are drawn over each other"
+    # the extent of a line does not include its width, which is in points
+    pad = 4 * fig.dpi / 72 / 2
+    extents = [line.get_window_extent().padded(pad) for line in lines]
+    for a, b in combinations(extents, 2):
+        assert not a.overlaps(b), "cliques are drawn over each other"
     bars = [line.get_xdata() for line in lines]
     return {
         frozenset(positions.index[positions.between(min(b) - 0.001, max(b) + 0.001)])

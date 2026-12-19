@@ -590,18 +590,18 @@ def plot_critical_difference(
             )
 
     # draw lines for cliques
-    start = cline + 0.2
     side = -0.02
     height = 0.1
-    i = 1
-    achieved_half = False
+    # index of the last strategy that is covered by a clique, for each height
+    last_idx = []
     for clq in cliques:
         positions = np.where(np.array(clq) == 1)[0]
         min_idx = np.array(positions).min()
         max_idx = np.array(positions).max()
-        if min_idx >= len(labels) / 2 and not achieved_half:
-            start = cline + 0.25
-            achieved_half = True
+        # use the first height where the clique does not overlap with another one
+        level = next((i for i, j in enumerate(last_idx) if j < min_idx), len(last_idx))
+        last_idx[level : level + 1] = [max_idx]
+        start = cline + 0.2 + height * level
         _line(
             [
                 (_rankpos(avranks[min_idx]) - side, start),
@@ -609,7 +609,6 @@ def plot_critical_difference(
             ],
             linewidth=linewidth_sign,
         )
-        start += height
 
     if return_fig:
         return fig, ax
