@@ -81,9 +81,11 @@ class WhiteNoiseAugmenter(_AugmenterTags, BaseTransformer):
 
     _tags = {
         "python_dependencies": "scipy",
+        "X_inner_mtype": "np.ndarray",
         "capability:categorical_in_X": False,
         "capability:random_state": True,
         "property:randomness": "derandomized",
+        "transform-returns-same-time-index": True,
     }
 
     _allowed_statistics = [np.std]
@@ -97,14 +99,14 @@ class WhiteNoiseAugmenter(_AugmenterTags, BaseTransformer):
         from scipy.stats import norm
 
         if self.scale in self._allowed_statistics:
-            scale = self.scale(X)
+            scale = self.scale(X, axis=0)
         elif isinstance(self.scale, (int, float)):
             scale = self.scale
         else:
             raise TypeError(
                 "Type of parameter 'scale' must be a non-negative float value."
             )
-        return X[0] + norm.rvs(0, scale, size=len(X), random_state=self.random_state)
+        return X + norm.rvs(0, scale, size=X.shape, random_state=self.random_state)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
