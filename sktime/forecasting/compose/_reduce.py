@@ -278,6 +278,13 @@ class _Reducer(_BaseWindowForecaster):
 
         self._est_type = _est_type
 
+    def _clone_transformers(self):
+        """Clone configured transformers for fitting."""
+        transformers = clone(self.transformers)
+        if is_scitype(transformers, "transformer"):
+            return [transformers]
+        return transformers
+
     def _is_predictable(self, last_window):
         """Check if we can make predictions from last window."""
         return (
@@ -595,7 +602,7 @@ class _DirectReducer(_Reducer):
             self.window_length, n_timepoints=len(y)
         )
         if self.transformers is not None:
-            self.transformers_ = clone(self.transformers)
+            self.transformers_ = self._clone_transformers()
 
         if self.transformers is None and self.pooling == "global":
             kwargs = {
@@ -970,7 +977,7 @@ class _RecursiveReducer(_Reducer):
                     obj=self,
                 )
         if self.transformers is not None:
-            self.transformers_ = clone(self.transformers)
+            self.transformers_ = self._clone_transformers()
 
         if self.transformers is None and self.pooling == "global":
             from sktime.transformations.summarize import WindowSummarizer
@@ -1367,8 +1374,8 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
-    transformers: list of transformers (default = None)
-        A suitable list of transformers that allows for using an en-bloc approach with
+    transformers: transformer or list of transformers (default = None)
+        A transformer or list of transformers allows using an en-bloc approach with
         make_reduction. This means that instead of using the raw past observations of
         y across the window length, suitable features will be generated directly from
         the past raw observations. Currently only supports WindowSummarizer (or a list
@@ -1723,8 +1730,8 @@ def make_reduction(
         Must be one of "infer", "tabular-regressor" or "time-series-regressor".
         If the scitype cannot be inferred, this is a bug and should be reported.
 
-    transformers: list of transformers (default = None)
-        A suitable list of transformers that allows for using an en-bloc approach with
+    transformers: transformer or list of transformers (default = None)
+        A transformer or list of transformers allows using an en-bloc approach with
         make_reduction. This means that instead of using the raw past observations of
         y across the window length, suitable features will be generated directly from
         the past raw observations. Currently only supports WindowSummarizer (or a list
