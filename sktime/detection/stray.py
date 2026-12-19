@@ -126,21 +126,24 @@ class STRAY(BaseTransformer):
         gaps = np.append(0, np.diff(outlier_score[order]))
         n4 = int(max(min(self.size_threshold, np.floor(n / 4)), 2))
 
-        J = np.array(range(2, n4 + 1))
+        J = np.arange(2, n4 + 1)
+        weights = J / (n4 - 1)
         start = int(max(np.floor(n * (1 - self.p)), 1))
 
-        ghat = [
-            0.0 if i < start else sum((J / (n4 - 1)) * gaps[i - J + 1])
-            for i in range(n)
-        ]
+        # ghat[i] = sum_j weights[j] * gaps[i - J[j] + 1], for all i >= start at once.
+        # Indices below zero wrap around, matching numpy negative indexing.
+        # Terms are accumulated in the same order as before, so results are identical.
+        idx = np.arange(start, n)
+        ghat = np.zeros(len(idx))
+        for w, j in zip(weights, J):
+            ghat = ghat + w * gaps[(idx - j + 1) % n]
 
         log_alpha = np.log(1 / self.alpha)
         bound = np.inf
 
-        for i in range(start, n):
-            if gaps[i] > log_alpha * ghat[i]:
-                bound = outlier_score[order][i - 1]
-                break
+        exceeds = np.flatnonzero(gaps[start:] > log_alpha * ghat)
+        if len(exceeds):
+            bound = outlier_score[order][start + exceeds[0] - 1]
 
         return np.where(outlier_score > bound)[0]
 
@@ -171,8 +174,8 @@ class STRAY(BaseTransformer):
         if self.k == 1:
             d = distances[:, 1]
         else:
-            diff = np.apply_along_axis(np.diff, 1, distances)
-            d = distances[range(n), np.apply_along_axis(np.argmax, 1, diff) + 1]
+            diff = np.diff(distances, axis=1)
+            d = distances[np.arange(n), np.argmax(diff, axis=1) + 1]
 
         out_index = self._find_threshold(d, n)
         return {"idx_outliers": out_index, "out_scores": d}
@@ -190,21 +193,20 @@ class STRAY(BaseTransformer):
         dict of anomalies and their corresponding scores
         """
         r = np.shape(X)[0]
-        idx_dropna = np.array([i for i in range(r) if not np.isnan(X[i]).any()])
+        has_nan = np.isnan(X).reshape(r, -1).any(axis=1)
+        idx_dropna = np.flatnonzero(~has_nan)
         X_dropna = X[idx_dropna,]
 
         n = np.shape(X_dropna)[0]
         outliers = self._find_outliers_kNN(X_dropna, n)
 
         # adjusted back to length r, for missing data
-        slice_ = [True if i in outliers["idx_outliers"] else False for i in range(n)]
-        idx_outliers = idx_dropna[slice_]  # index values from 1:r
-        outlier_bool = np.array([1 if i in idx_outliers else 0 for i in range(r)])
+        idx_outliers = idx_dropna[outliers["idx_outliers"]]  # index values from 1:r
+        outlier_bool = np.zeros(r, dtype=int)
+        outlier_bool[idx_outliers] = 1
 
-        list_scores = outliers["out_scores"].tolist()
-        outlier_scores = np.array(
-            [list_scores.pop(0) if i in idx_dropna else np.nan for i in range(r)]
-        )
+        outlier_scores = np.full(r, np.nan)
+        outlier_scores[idx_dropna] = outliers["out_scores"]
 
         return {
             "outlier_scores": outlier_scores,
