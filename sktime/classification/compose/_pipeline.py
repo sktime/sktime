@@ -5,7 +5,7 @@ import numpy as np
 
 from sktime.base import _HeterogenousMetaEstimator
 from sktime.classification.base import BaseClassifier
-from sktime.datatypes import convert_to
+from sktime.datatypes import check_is_scitype, convert_to
 from sktime.utils.sklearn import is_sklearn_classifier
 
 __author__ = ["fkiraly"]
@@ -240,7 +240,18 @@ class ClassifierPipeline(_HeterogenousMetaEstimator, BaseClassifier):
         creates fitted model (attributes ending in "_")
         """
         Xt = self.transformers_.fit_transform(X=X, y=y)
-        self.classifier_.fit(X=Xt, y=y)
+        try:
+            self.classifier_.fit(X=Xt, y=y)
+        except TypeError as exc:
+            if check_is_scitype(Xt, "Table") and not check_is_scitype(
+                self.classifier_._internal_convert(Xt), "Panel"
+            ):
+                raise TypeError(
+                    "The transformer pipeline produced tabular features. "
+                    f"{type(self.classifier_).__name__} requires panel time series. "
+                    "Use a scikit-learn classifier with the tabular features."
+                ) from exc
+            raise
 
         return self
 
