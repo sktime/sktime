@@ -59,7 +59,7 @@ class _PredictProbaMixin:
         if not can_do_proba:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
-            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex"]
+            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
             pred = convert_to(pred, to_type=df_types)
 
             int_idx = self._get_columns(method="predict_interval", coverage=coverage)
@@ -69,7 +69,7 @@ class _PredictProbaMixin:
             pred_int = pd.concat([pred] * len(coverage), axis=1)
             # now duplicate every column for lower / upper
             # not two copies but duplicate columns next to each other
-            pred_int = pred_int.iloc[:, np.repeat(np.arange(pred_int.shape[1] // 2), 2)]
+            pred_int = pred_int.iloc[:, np.repeat(np.arange(pred_int.shape[1]), 2)]
             pred_int.columns = int_idx
 
             return pred_int
@@ -136,7 +136,7 @@ class _PredictProbaMixin:
         if not can_do_proba:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
-            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex"]
+            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
             pred = convert_to(pred, to_type=df_types)
 
             int_idx = self._get_columns(method="predict_quantiles", alpha=alpha)
@@ -240,7 +240,7 @@ class _PredictProbaMixin:
         if not can_do_proba:
             pred = self.predict(**kwargs)
             # ensure that pred_mean is a pd.DataFrame
-            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex"]
+            df_types = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
             pred = convert_to(pred, to_type=df_types)
             pred_var = pd.DataFrame(data=0, index=pred.index, columns=pred.columns)
             return pred_var
