@@ -792,3 +792,40 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls, params, expected",
+    [
+        # |y - y_pred|
+        ("GeometricMeanAbsoluteError", {}, [1.0, 3.0]),
+        # (y - y_pred)^2 / |y|
+        ("MeanSquaredErrorPercentage", {}, [0.5, 2.25]),
+        ("MeanSquaredErrorPercentage", {"square_root": True}, [0.5**0.5, 1.5]),
+    ],
+)
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+def test_jackknife_evaluate_by_index_single_point(
+    metric_cls, params, expected, multioutput
+):
+    """Jackknife evaluate_by_index must return the metric for a single time point.
+
+    Jackknife pseudo-values are undefined for n = 1, previously this raised
+    ZeroDivisionError.
+    """
+    from sktime.performance_metrics import forecasting
+
+    metric = getattr(forecasting, metric_cls)(multioutput=multioutput, **params)
+    y_true = pd.DataFrame({"a": [2.0], "b": [-4.0]}, index=[5])
+    y_pred = pd.DataFrame({"a": [1.0], "b": [-1.0]}, index=[5])
+
+    by_index = metric.evaluate_by_index(y_true, y_pred)
+
+    if multioutput == "uniform_average":
+        expected = [np.mean(expected)]
+    assert list(by_index.index) == [5]
+    assert np.allclose(np.asarray(by_index).ravel(), expected)

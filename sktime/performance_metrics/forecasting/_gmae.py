@@ -192,6 +192,13 @@ class GeometricMeanAbsoluteError(BaseForecastingErrorMetricFunc):
         raw_values = (y_true - y_pred).abs()
 
         n = raw_values.shape[0]
+
+        # jackknife pseudo-values are undefined for a single time point,
+        # n * gmae - (n - 1) * gmae_jackknife reduces to the GMAE at that point
+        if n == 1:
+            pseudo_values = self._get_weighted_df(raw_values, **kwargs)
+            return self._handle_multioutput(pseudo_values, multioutput)
+
         gmae = gmean(raw_values, axis=0)
 
         gmae_jackknife = (raw_values ** (-1 / n) * gmae) ** (1 + 1 / (n - 1))
