@@ -517,7 +517,7 @@ class AutoResearchForecaster(BaseForecaster):
 
     Examples
     --------
-    >>> from sktime_autoresearch import AutoResearchForecaster
+    >>> from sktime.forecasting.agentic import AutoResearchForecaster
     >>> from sktime.datasets import load_airline
     >>> from sktime.split import SingleWindowSplitter
     >>> y = load_airline()
@@ -535,7 +535,7 @@ class AutoResearchForecaster(BaseForecaster):
         # packaging info
         # --------------
         "authors": ["benheid"],
-        "python_dependencies": ["litellm"],
+        "python_dependencies": ["litellm!=1.106.0"],
         # estimator type
         # --------------
         "category": ["agentic"],
