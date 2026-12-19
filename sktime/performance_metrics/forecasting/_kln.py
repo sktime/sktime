@@ -162,16 +162,19 @@ class KLDivergenceNormal(BaseForecastingErrorMetric):
         window = self.window
 
         if window is None:
-            # Vectorized expanding window using population variance:
-            # Var(X) = E[X^2] - E[X]^2
-            # The paper defines S_i^2 = (1/(i-1)) sum_{k=1}^{i-1}(...)
-            # which divides by the number of terms (population variance).
-            cumsum = np.cumsum(y_true_vals, axis=0)
-            cumsqsum = np.cumsum(y_true_vals**2, axis=0)
-            counts = np.arange(1, n + 1, dtype=np.float64)
-            if y_true_vals.ndim > 1:
-                counts = counts.reshape(-1, 1)
-            rolling_var = cumsqsum / counts - (cumsum / counts) ** 2
+            # Expanding window, population variance:
+            # the paper defines S_i^2 = (1/(i-1)) sum_{k=1}^{i-1}(...)
+            # which divides by the number of terms.
+            # pandas uses Welford's update here; E[X^2] - E[X]^2 cancels
+            # catastrophically when the level of y is large relative to
+            # its spread.
+            rolling_var = (
+                pd.DataFrame(y_true_vals).expanding().var(ddof=0).to_numpy()
+            ).reshape(y_true_vals.shape)
+            # pandas skips NaN; keep every later variance NaN, as before
+            y_float = np.asarray(y_true_vals, dtype=np.float64)
+            seen_non_finite = np.cumsum(~np.isfinite(y_float), axis=0) > 0
+            rolling_var = np.where(seen_non_finite, np.nan, rolling_var)
 
             s_sq = np.zeros_like(y_true_vals, dtype=np.float64)
             s_sq[1:] = np.maximum(rolling_var[: n - 1], 0.0)
