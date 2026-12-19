@@ -1,3 +1,4 @@
+import os
 import shutil
 import time
 from functools import partial
@@ -15,11 +16,16 @@ EXPECTED_FILES = ["Beef_TRAIN.ts", "Beef_TEST.ts"]
 
 
 @pytest.fixture(params=["huggingface", "url"])
-def strategy(request, tmp_path):
+def strategy(request, tmp_path, monkeypatch):
     """Exercise URL downloads over HTTP without depending on the UEA server."""
     if request.param == "huggingface":
         yield HuggingFaceDownloader(HF_REPO_NAME, FOLDER_NAME)
         return
+
+    # urllib prefers lowercase proxy variables when both spellings exist.
+    no_proxy = "no_proxy" if "no_proxy" in os.environ else "NO_PROXY"
+    if os.environ.get(no_proxy) != "*":
+        monkeypatch.setenv(no_proxy, "127.0.0.1", prepend=",")
 
     archive = tmp_path / f"{FOLDER_NAME}.zip"
     with ZipFile(archive, "w") as dataset:
