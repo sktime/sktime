@@ -4154,6 +4154,31 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+# Distribution approximation tags
+# ------------------------------
+
+
+class approx_energy_spl(_BaseTag):
+    """Sample size for approximating a distribution's energy.
+
+    - String name: ``"approx_energy_spl"``
+    - Applies to: distributions
+    - Values: integers
+
+    Controls the number of samples used to approximate the energy when a
+    generative energy is not available.
+    """
+
+    _tags = {
+        "tag_name": "approx_energy_spl",
+        "parent_type": "distribution",
+        "tag_type": "int",
+        "short_descr": (
+            "sample size used in approximating generative energy if not available"
+        ),
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4225,12 +4250,6 @@ ESTIMATOR_TAG_REGISTER = [
         "distribution",
         "int",
         "sample size used in approximating generative variance if not available",
-    ),
-    (
-        "approx_energy_spl",
-        "distribution",
-        "int",
-        "sample size used in approximating generative energy if not available",
     ),
     (
         "approx_spl",
