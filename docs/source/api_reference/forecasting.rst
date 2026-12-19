@@ -793,6 +793,14 @@ Domain agnostic foundation models
 
     TabbyForecaster
 
+.. currentmodule:: sktime.forecasting.tabicl
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    TabICLForecaster
+
 .. currentmodule:: sktime.forecasting.simons
 
 .. autosummary::
