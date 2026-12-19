@@ -2,6 +2,8 @@
 
 __author__ = ["satvshr"]
 
+import numpy as np
+import pandas as pd
 import pytest
 from numpy.testing import assert_allclose
 from skbase.utils.dependencies import _check_estimator_deps
@@ -39,3 +41,19 @@ def test_against_statsmodels():
 
     assert sm_result.ar_lags == selector.selected_model_
     assert_allclose(min(sm_result.bic.values()), selector.ic_value_, rtol=1e-5)
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(ARLagOrderSelector, severity="none"),
+    reason="skip test if required soft dependencies not available",
+)
+def test_glob_selects_non_contiguous_lags():
+    """Test that glob is passed on, so non-contiguous lags can be selected."""
+    rng = np.random.default_rng(1)
+    eps = rng.standard_normal(600)
+    y = np.zeros(600)
+    for t in range(4, 600):
+        y[t] = 0.5 * y[t - 1] + 0.4 * y[t - 4] + eps[t]
+
+    selector = ARLagOrderSelector(maxlag=6, glob=True).fit(pd.Series(y))
+    assert selector.selected_model_ == [1, 4]
