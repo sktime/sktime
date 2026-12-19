@@ -7,7 +7,7 @@ from sktime.tests._config import (
     EXCLUDE_SOFT_DEPS,
     EXCLUDED_TESTS_BY_TEST,
 )
-from sktime.tests.test_switch import run_test_for_class
+from sktime.tests.test_switch import _run_test_for_class, run_test_for_class
 
 
 def test_excluded_tests_by_test():
@@ -175,3 +175,26 @@ def test_run_test_for_class():
         assert reason == "False_no_change"
         assert reason_wdep in ["False_no_change", "False_requires_vm"]
         assert reason_nodep == "False_no_change"
+
+
+def test_private_run_test_for_class_honours_skip_all():
+    """Test that the private helper honours the ``tests:skip_all`` tag.
+
+    The changed-class and VM test matrices call ``_run_test_for_class``
+    directly, bypassing the tag check in ``run_test_for_class``. Without the
+    guard in the private helper, estimators tagged ``tests:skip_all`` can be
+    selected for testing through those paths.
+    """
+    from sktime.classification.hybrid import HIVECOTEV2
+
+    # guard against the example estimator losing the tag
+    assert HIVECOTEV2.get_class_tag("tests:skip_all", False)
+
+    # only_changed_modules=False turns any other class into "True_run_always",
+    # so this assertion is independent of the local git diff state.
+    run, reason = _run_test_for_class(
+        HIVECOTEV2, ignore_deps=True, only_changed_modules=False
+    )
+
+    assert not run
+    assert reason == "False_exclude_list"
