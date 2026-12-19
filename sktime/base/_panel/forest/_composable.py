@@ -315,58 +315,35 @@ class BaseTimeSeriesForest(BaseForest):
         feature_names = [feature.__name__ for feature in transformer.features]
         n_features = len(feature_names)
 
-        # get intervals from transformer,
-        # the number of intervals is the same for all trees
-
-        intervals = transformer.intervals_
-        n_intervals = len(intervals)
-
-        # get number of estimators
-        n_estimators = len(self.estimators_)
-
         # preallocate array for feature importances
         fis = np.zeros((n_timepoints, n_features))
         if normalise_time_points:
             fis_count = np.zeros((n_timepoints, n_features))
 
-        for i in range(n_estimators):
-            # select tree
-            tree = self.estimators_[i]
+        total_intervals = 0
+        for tree in self.estimators_:
             transformer = tree.steps[0][1]
             classifier = tree.steps[-1][1]
 
-            # get intervals from transformer
+            # Each tree can retain a different number of distinct intervals.
             intervals = transformer.intervals_
+            n_intervals = len(intervals)
+            total_intervals += n_intervals
 
-            # get feature importances from classifier
-            fi = classifier.feature_importances_
+            # RandomIntervalFeatureExtractor groups intervals by feature.
+            fi = classifier.feature_importances_.reshape(n_features, n_intervals)
+            for j, (start, end) in enumerate(intervals):
+                fis[start:end] += fi[:, j]
+                if normalise_time_points:
+                    fis_count[start:end] += 1
 
-            for k in range(n_features):
-                for j in range(n_intervals):
-                    # get start and end point from interval
-                    start, end = intervals[j]
-
-                    # get time index for interval
-                    interval_time_points = np.arange(start, end)
-
-                    # get index for feature importances,
-                    # assuming particular order of features
-
-                    column_index = (k * n_intervals) + j
-
-                    # add feature importance for all time points of interval
-                    fis[interval_time_points, k] += fi[column_index]
-                    if normalise_time_points:
-                        fis_count[interval_time_points, k] += 1
-
-        # normalise by number of estimators and number of intervals
-        fis = fis / n_estimators / n_intervals
+        fis /= total_intervals
 
         # format output
         fis = pd.DataFrame(fis, columns=feature_names, index=time_index)
 
         if normalise_time_points:
-            fis_count = fis_count / n_estimators / n_intervals
+            fis_count /= total_intervals
             fis_count = pd.DataFrame(fis_count, columns=feature_names, index=time_index)
             fis /= fis_count
 
