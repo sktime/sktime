@@ -496,14 +496,14 @@ class BaseTransformer(BaseEstimator):
         # if fit is called, estimator is reset, including fitted state
         self.reset()
 
-        # fit timer start
-        start = int(round(time.time() * 1000))
+        # fit timer start (monotonic clock, immune to wall-clock adjustments)
+        start = time.perf_counter()
 
         # skip everything if fit_is_empty is True and we do not need to remember data
         if self.get_tag("fit_is_empty") and not self.get_tag("remember_data", False):
             self._is_fitted = True
             self._is_vectorized = "unknown"
-            self.transform_time_ = int(round(time.time() * 1000)) - start
+            self.transform_time_ = int(round((time.perf_counter() - start) * 1000))
             return self
 
         # if requires_X is set, X is required in fit and update
@@ -524,7 +524,7 @@ class BaseTransformer(BaseEstimator):
         # skip the rest if fit_is_empty is True
         if self.get_tag("fit_is_empty"):
             self._is_fitted = True
-            self.transform_time_ = int(round(time.time() * 1000)) - start
+            self.transform_time_ = int(round((time.perf_counter() - start) * 1000))
             return self
 
         # checks and conversions complete, pass to inner fit
@@ -544,7 +544,7 @@ class BaseTransformer(BaseEstimator):
 
         # this should happen last: fitted state is set to True
         self._is_fitted = True
-        self.transform_time_ = int(round(time.time() * 1000)) - start
+        self.transform_time_ = int(round((time.perf_counter() - start) * 1000))
 
         return self
 
