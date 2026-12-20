@@ -2756,9 +2756,48 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
     if not (isinstance(b, (int, float)) and b > 0):
         raise ValueError("`b` must be an int or float greater than zero.")
     error = y_true - y_pred
+    error_dtype = np.asarray(error).dtype
+    if error_dtype in (np.float16, np.float32):
+        # Keep explicit NumPy scalar precision even under NumPy 1.x's
+        # value-based promotion. Round only after applying the scale.
+        out_dtype = np.result_type(
+            error_dtype, getattr(a, "dtype", a), getattr(b, "dtype", b)
+        )
+        loss = _exp_minus_linear(a * np.asarray(error, dtype=np.float64), scale=b)
+        return loss.astype(out_dtype)
     a_error = a * error
-    linex_error = b * (np.exp(a_error) - a_error - 1)
+    linex_error = _exp_minus_linear(a_error, scale=b)
     return linex_error
+
+
+def _exp_minus_linear(z, scale=1):
+    """Calculate scale * (exp(z) - z - 1) without cancellation error near zero.
+
+    Computing ``np.exp(z) - z - 1`` directly loses all significant digits for
+    small ``z``, and can return a negative value although the result is
+    non-negative for every real ``z``. For ``|z| <= 0.25`` the Taylor series
+    ``z**2/2 + z**3/6 + ...`` is used, otherwise ``np.expm1(z) - z``.
+    Apply large scales before squaring and small scales after evaluating
+    the series to avoid premature underflow.
+    """
+    z = np.asarray(z)
+    if not np.issubdtype(z.dtype, np.floating):
+        z = z.astype("float64")
+    small = np.abs(z) <= 0.25
+    direct = np.expm1(z) - z
+    if not small.any():
+        return np.asarray(scale * direct)
+    # series only on small values, so large inputs do not overflow here
+    zs = np.where(small, z, 0)
+    # sum_{k>=2} z**k / k! = z**2 / 2 * (1 + z / 3 * (1 + z / 4 * (1 + ...)))
+    acc = np.ones_like(zs)
+    for k in range(18, 2, -1):
+        acc = 1 + acc * zs / k
+    if scale < 1:
+        series = (zs * zs / 2 * acc) * scale
+    else:
+        series = (scale * zs) * zs / 2 * acc
+    return np.where(small, series, scale * direct)
 
 
 def mean_squared_log_error(
