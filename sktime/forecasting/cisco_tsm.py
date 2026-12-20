@@ -76,9 +76,9 @@ class CiscoTSMForecaster(BaseForecaster):
         values not in this set are handled by linear interpolation
         over the available levels.
     ignore_deps : bool, default=False
-        If ``True``, soft-dependency checks for ``cisco-tsm`` and
-        ``torch`` are skipped. Useful for testing the sktime adapter
-        contract without the optional packages installed.
+        If ``True``, soft-dependency checks for ``cisco-tsm``, ``timesfm``,
+        ``torch``, and ``skpro`` are skipped. Useful for testing the sktime
+        adapter contract without the optional packages installed.
 
     Notes
     -----
@@ -120,8 +120,8 @@ class CiscoTSMForecaster(BaseForecaster):
         # --------------
         "authors": ["vedantag17"],
         "maintainers": ["vedantag17"],
-        "python_dependencies": ["cisco-tsm", "torch", "skpro>=2.14"],
-        "python_version": ">=3.11,<3.14",
+        "python_dependencies": ["cisco-tsm", "timesfm==1.3.0", "torch", "skpro>=2.14"],
+        "python_version": ">=3.11,<3.12",
         # estimator type
         # --------------
         "category": ["deep_learning", "foundation_model"],
@@ -194,7 +194,9 @@ class CiscoTSMForecaster(BaseForecaster):
 
         from sktime.utils.dependencies import _check_soft_dependencies
 
-        _check_soft_dependencies("cisco-tsm", "torch", severity="error")
+        _check_soft_dependencies(
+            "cisco-tsm", "timesfm==1.3.0", "torch", obj=self, severity="error"
+        )
 
         _quantiles = (
             self.quantiles if self.quantiles is not None else self._DEFAULT_QUANTILES
