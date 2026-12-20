@@ -4559,6 +4559,15 @@
         "doc",
         "maintenance"
       ]
+    },
+    {
+      "login": "manjast",
+      "name": "Stefan Manja",
+      "avatar_url": "https://avatars.githubusercontent.com/u/101797954?v=4",
+      "profile": "https://github.com/manjast",
+      "contributions": [
+        "code"
+      ]
     }
   ]
 }
