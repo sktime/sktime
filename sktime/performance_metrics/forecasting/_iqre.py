@@ -7,6 +7,7 @@ __author__ = ["michaelellis003"]
 import numpy as np
 
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
+from sktime.performance_metrics.forecasting._common import _squared_residuals
 
 
 class RMSEnormalizedByIQR(BaseForecastingErrorMetric):
@@ -145,7 +146,7 @@ class RMSEnormalizedByIQR(BaseForecastingErrorMetric):
         if eps is None:
             eps = np.finfo(np.float64).eps
 
-        raw_values = (y_true - y_pred) ** 2
+        raw_values = _squared_residuals(y_true, y_pred)
         raw_values = self._get_weighted_df(raw_values, **kwargs)
         rmse = raw_values.mean().pow(0.5)
 
@@ -186,7 +187,7 @@ class RMSEnormalizedByIQR(BaseForecastingErrorMetric):
             eps = np.finfo(np.float64).eps
 
         n = y_true.shape[0]
-        sqe = (y_true - y_pred) ** 2
+        sqe = _squared_residuals(y_true, y_pred)
         sqe = self._get_weighted_df(sqe, **kwargs)
 
         mse = sqe.mean(axis=0)

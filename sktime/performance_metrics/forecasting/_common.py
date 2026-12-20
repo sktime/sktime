@@ -1,6 +1,46 @@
 """Common utilities for forecasting metrics."""
 
 import numpy as np
+import pandas as pd
+from pandas.api.types import is_integer_dtype
+
+
+def _integers_fit_float64(values):
+    """Check whether an integer column is within float64's exact integer range."""
+    if values.dtype.itemsize < 8:
+        return True
+    lower = values.min()
+    return pd.isna(lower) or (-(2**53) <= int(lower) and int(values.max()) <= 2**53)
+
+
+def _squared_residuals(y_true, y_pred):
+    """Square residuals of aligned DataFrames without fixed-width integer overflow."""
+    integer_pairs = [
+        is_integer_dtype(actual) and is_integer_dtype(predicted)
+        for actual, predicted in zip(y_true.dtypes, y_pred.dtypes)
+    ]
+    if not any(integer_pairs):
+        return (y_true - y_pred) ** 2
+
+    squared = []
+    for i, integer_pair in enumerate(integer_pairs):
+        actual, predicted = y_true.iloc[:, i], y_pred.iloc[:, i]
+        if not integer_pair:
+            residual = actual - predicted
+        elif _integers_fit_float64(actual) and _integers_fit_float64(predicted):
+            residual = actual.astype("float64") - predicted.astype("float64")
+        else:
+            # Subtract exactly before casting so nearby large integers stay distinct.
+            residual = actual.astype(object) - predicted.astype(object)
+            if not (
+                isinstance(actual.dtype, np.dtype)
+                and isinstance(predicted.dtype, np.dtype)
+            ):
+                residual = residual.where(residual.notna(), np.nan)
+            residual = residual.astype("float64")
+        squared.append(residual**2)
+
+    return pd.concat(squared, axis=1).set_axis(y_true.columns, axis=1)
 
 
 def _relative_error(y_true, y_pred, y_pred_benchmark, eps=None):

@@ -399,6 +399,93 @@ def test_iqre_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("metric_name", ["RMSEnormalizedByIQR", "MSEnormalizedBySD"])
+@pytest.mark.parametrize("by_index", [False, True], ids=["aggregate", "by-index"])
+@pytest.mark.parametrize(
+    "dtype, start, offset",
+    [
+        ("int16", 300, 256),
+        ("int16", 32_000, 64_000),
+        ("uint8", 20, -100),
+        ("int64", 2**54, 1),
+    ],
+    ids=["square-overflows", "subtraction-overflows", "unsigned", "wide-nearby"],
+)
+def test_normalized_metrics_integer_residuals(
+    metric_name, by_index, dtype, start, offset
+):
+    """Integer arithmetic should not change the loss of an equivalent forecast."""
+    from sktime.performance_metrics import forecasting
+
+    actual = np.array([start + x for x in (0, 16, 32, 48)], dtype=dtype)
+    predicted = np.array([start + x - offset for x in (0, 16, 32, 48)], dtype=dtype)
+    metric = getattr(forecasting, metric_name)()
+
+    if by_index:
+        # Use the same series near zero in float64 to preserve one-unit differences
+        # above 2**53, without fixing the per-index normalization formula in this test.
+        reference = np.array([0.0, 16.0, 32.0, 48.0])
+        expected = metric.evaluate_by_index(reference, reference - offset)
+        np.testing.assert_allclose(
+            metric.evaluate_by_index(actual, predicted), expected
+        )
+    else:
+        # Quartiles are 12 and 36 relative to the start; population variance is 320.
+        scale = 24 if metric_name == "RMSEnormalizedByIQR" else np.sqrt(320)
+        assert metric(actual, predicted) == pytest.approx(abs(offset) / scale)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("metric_name", ["RMSEnormalizedByIQR", "MSEnormalizedBySD"])
+def test_normalized_metrics_mixed_inputs(metric_name):
+    """Keep per-output scores and missing forecasts in mixed-type data."""
+    from sktime.performance_metrics import forecasting
+
+    index = pd.period_range("2020-01", periods=4, freq="M")
+    actual = pd.DataFrame(
+        {
+            "rate": [0.25, 0.5, 0.75, 1.0],
+            "units": pd.array([2**54 + x for x in (0, 16, 32, 48)], dtype="UInt64"),
+        },
+        index=index,
+    )
+    predicted = pd.DataFrame(
+        {
+            "rate": [0.125, 0.5, 0.875, 1.125],
+            "units": pd.array(
+                [2**54 - 2**32, pd.NA, 2**54 + 31, 2**54 + 47], dtype="UInt64"
+            ),
+        },
+        index=index,
+    )
+    reference_actual = actual.assign(units=[0.0, 16.0, 32.0, 48.0])
+    reference_predicted = predicted.assign(units=[-(2.0**32), np.nan, 31.0, 47.0])
+    metric = getattr(forecasting, metric_name)()
+    sample_weight = [1.0, 0.5, 0.5, 2.0]
+
+    assert metric(actual, predicted, sample_weight=sample_weight) == pytest.approx(
+        metric(reference_actual, reference_predicted, sample_weight=sample_weight)
+    )
+    metric.set_params(multioutput="raw_values")
+    result = metric.evaluate_by_index(actual, predicted, sample_weight=sample_weight)
+    expected = metric.evaluate_by_index(
+        reference_actual, reference_predicted, sample_weight=sample_weight
+    )
+    pd.testing.assert_index_equal(result.index, index)
+    pd.testing.assert_index_equal(result.columns, actual.columns)
+    np.testing.assert_allclose(
+        result.astype("Float64").to_numpy(dtype=float, na_value=np.nan),
+        expected.to_numpy(),
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_kln_class():
     """Test KLDivergenceNormal (KL-N).
 
