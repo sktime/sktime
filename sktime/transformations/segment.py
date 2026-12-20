@@ -474,12 +474,9 @@ class SlidingWindowSegmenter(BaseTransformer):
         self._check_parameters(n_timepoints)
 
         pad_amnt = math.floor(self.window_length / 2)
-        padded_data = np.zeros(n_timepoints + (2 * pad_amnt))
 
         # Pad both ends of X
         padded_data = np.pad(X_np1d, pad_amnt, mode="edge")
-
-        subsequences = np.zeros((n_timepoints, self.window_length))
 
         # Extract subsequences
         subsequences = self._extract_subsequences(padded_data, n_timepoints)
