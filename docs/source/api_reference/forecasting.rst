@@ -641,6 +641,14 @@ Pre-trained and foundation models
 Domain agnostic foundation models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+.. currentmodule:: sktime.forecasting.chakrats
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ChakraTSForecaster
+
 .. currentmodule:: sktime.forecasting.chronos
 
 .. autosummary::
@@ -664,6 +672,14 @@ Domain agnostic foundation models
     :template: class.rst
 
     CiscoTSMForecaster
+
+.. currentmodule:: sktime.forecasting.ci_proto
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    CIProtoForecaster
 
 .. currentmodule:: sktime.forecasting.falcon_tst
 
@@ -777,6 +793,14 @@ Domain agnostic foundation models
 
     TabbyForecaster
 
+.. currentmodule:: sktime.forecasting.simons
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    SimonsForecaster
+
 .. currentmodule:: sktime.forecasting.tafsut
 
 .. autosummary::
@@ -784,6 +808,14 @@ Domain agnostic foundation models
     :template: class.rst
 
     TafsutForecaster
+
+.. currentmodule:: sktime.forecasting.tempo
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    TEMPOForecaster
 
 .. currentmodule:: sktime.forecasting.time_llm
 
@@ -848,6 +880,14 @@ Domain agnostic foundation models
     :template: class.rst
 
     TimesFM3Forecaster
+
+.. currentmodule:: sktime.forecasting.timestral
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    TimestralForecaster
 
 .. currentmodule:: sktime.forecasting.ttm
 
