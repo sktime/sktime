@@ -57,12 +57,10 @@ class SameLocSplitter(BaseSplitter):
 
     these two are the same:
 
-    >>> list(cv_tpl.split(y_template))  # doctest: +NORMALIZE_WHITESPACE
-    [(array([ 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23]), array([25, 27]))]
-    >>> list(splitter.split(y))  # doctest: +NORMALIZE_WHITESPACE
-    [(array([ 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23]), array([25, 27]))]
+    >>> [(train.tolist(), test.tolist()) for train, test in cv_tpl.split(y_template)]
+    [([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], [25, 27])]
+    >>> [(train.tolist(), test.tolist()) for train, test in splitter.split(y)]
+    [([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], [25, 27])]
     """
 
     _tags = {

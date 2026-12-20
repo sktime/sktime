@@ -40,8 +40,8 @@ class InstanceSplitter(BaseSplitter):
     ...     hierarchy_levels=(3,), min_timepoints=4, max_timepoints=4
     ... )
     >>> splitter = InstanceSplitter(KFold(n_splits=3))
-    >>> list(splitter.split(y))  # doctest: +NORMALIZE_WHITESPACE
-    [(array([ 4,  5,  6,  7,  8,  9, 10, 11]), array([0, 1, 2, 3])), (array([ 0,  1,  2,  3,  8,  9, 10, 11]), array([4, 5, 6, 7])), (array([0, 1, 2, 3, 4, 5, 6, 7]), array([ 8,  9, 10, 11]))]
+    >>> [(train.tolist(), test.tolist()) for train, test in splitter.split(y)]
+    [([4, 5, 6, 7, 8, 9, 10, 11], [0, 1, 2, 3]), ([0, 1, 2, 3, 8, 9, 10, 11], [4, 5, 6, 7]), ([0, 1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11])]
     """
 
     _tags = {
