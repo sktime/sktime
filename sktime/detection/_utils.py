@@ -44,6 +44,9 @@ def check_data(
             f"X cannot contain missing values: X.isna().sum()={X.isna().sum()}."
         )
 
+    if np.isinf(X.to_numpy(dtype=float)).any():
+        raise ValueError("X cannot contain infinite values (inf or -inf).")
+
     n = X.shape[0]
     if n < min_length:
         raise ValueError(
