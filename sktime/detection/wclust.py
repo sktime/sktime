@@ -116,6 +116,16 @@ def _finalLabels(labels, window_size, X):
         np.array(flabel) : Numpy Array
     """
     X_size = len(X)
+    if (
+        isinstance(labels, np.ndarray)
+        and labels.ndim == 1
+        and labels.dtype.kind in "iu"
+        and X_size > 0
+        and window_size > 0
+        and len(labels) == (X_size - 1) // window_size + 1
+    ):
+        return np.repeat(labels, min(window_size, X_size))[:X_size]
+
     flabel = [labels[i // window_size] for i in range(X_size)]
     return np.array(flabel)
 
