@@ -134,7 +134,7 @@ class MeanAbsoluteError(BaseForecastingErrorMetric):
         """
         multioutput = self.multioutput
 
-        raw_values = (y_true - y_pred).abs()
+        raw_values = (y_true.astype("float64") - y_pred.astype("float64")).abs()
         raw_values = self._get_weighted_df(raw_values, **kwargs)
 
         return self._handle_multioutput(raw_values, multioutput)
