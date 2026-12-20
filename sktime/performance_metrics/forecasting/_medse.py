@@ -31,7 +31,7 @@ class MedianSquaredError(BaseForecastingErrorMetricFunc):
     - \\( n \\) is the number of observations.
 
     If ``square_root`` is set to True,
-    the Root Median Squared Error Percentage (RMdSE) is computed:
+    the Root Median Squared Error (RMdSE) is computed:
 
     .. math::
         \\text{RMdSE} = \\sqrt{ \\text{MdSE} }
@@ -40,7 +40,7 @@ class MedianSquaredError(BaseForecastingErrorMetricFunc):
     on the same scale as the input data, like RMSE.
 
     Taking the median instead of the mean of the squared errors makes
-    this metric more robust to error outliers relative to a meean based metric
+    this metric more robust to error outliers relative to a mean-based metric
     since the median tends to be a more robust measure of central tendency in
     the presence of outliers.
 
@@ -52,7 +52,7 @@ class MedianSquaredError(BaseForecastingErrorMetricFunc):
     * if ``square_root`` is False, the squared error at that time index,
         :math:`(y_i - \widehat{y}_i)^2`,
     * if ``square_root`` is True, the absolute error at that time index,
-      the absolute error at that time index, :math:`|y_i - \widehat{y}_i|`,
+        :math:`|y_i - \widehat{y}_i|`,
 
     for all time indices :math:`t_1, \dots, t_n` in the input.
 
