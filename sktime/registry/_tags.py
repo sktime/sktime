@@ -103,8 +103,10 @@ class object_type(_BaseTag):
 
 
 # dynamically add a pretty printd list of scitypes to the docstring
-for name, desc in get_obj_scitype_list(return_descriptions=True):
-    object_type.__doc__ += f'\n    - ``"{name}"``: {desc}'
+# guard against docstrings being stripped, e.g., when running python -OO
+if object_type.__doc__ is not None:
+    for name, desc in get_obj_scitype_list(return_descriptions=True):
+        object_type.__doc__ += f'\n    - ``"{name}"``: {desc}'
 
 
 class maintainers(_BaseTag):
@@ -1125,7 +1127,7 @@ class remember_data(_BaseTag):
 
     _tags = {
         "tag_name": "remember_data",
-        "parent_type": ["forecaster", "transformer"],
+        "parent_type": ["forecaster", "transformer", "detector"],
         "tag_type": "bool",
         "short_descr": (
             "whether estimator remembers all data seen as self._X, self._y, etc"
@@ -1298,7 +1300,7 @@ class capability__pred_int__insample(_BaseTag):
 
 
 class capability__pretrain(_BaseTag):
-    """Capability: the forecaster or detector can use pretraining for global learning.
+    """Capability: the estimator can use pretraining for global learning.
 
     - String name: ``"capability:pretrain"``
     - Public capability tag
@@ -1323,6 +1325,11 @@ class capability__pretrain(_BaseTag):
     For detectors, the workflow is ``detector.pretrain(X_panel)``,
     then ``detector.fit(X_series)``, then ``detector.predict(X_series)``.
 
+    For classifiers and regressors, the workflow is
+    ``estimator.pretrain(X_pretrain, y_pretrain)``, where ``y_pretrain`` is
+    optional and need not have the same labels as in ``fit``,
+    then ``estimator.fit(X, y)``, then ``estimator.predict(X_new)``.
+
     If the tag is ``False``, the estimator does not support pretraining.
     Calling ``pretrain`` does not learn from the data,
     it only sets the state to ``"pretrained"``.
@@ -1330,7 +1337,7 @@ class capability__pretrain(_BaseTag):
 
     _tags = {
         "tag_name": "capability:pretrain",
-        "parent_type": ["forecaster", "detector"],
+        "parent_type": ["forecaster", "detector", "classifier", "regressor"],
         "tag_type": "bool",
         "short_descr": "can use pretrain for global learning",
         "user_facing": True,
@@ -1360,7 +1367,7 @@ class pretrain__fitted_params(_BaseTag):
 
     _tags = {
         "tag_name": "pretrain:fitted_params",
-        "parent_type": "forecaster",
+        "parent_type": ["forecaster", "classifier", "regressor"],
         "tag_type": ("list", "str"),
         "short_descr": "attributes carrying pretrained state",
         "user_facing": True,
