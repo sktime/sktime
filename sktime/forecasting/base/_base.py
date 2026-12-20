@@ -404,7 +404,24 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             If ``self.get_tag("requires-fh-in-fit")`` is ``True``,
-            must be passed in ``fit``, not optional
+            must be passed in ``fit``, not optional. Otherwise optional and can be
+            passed in ``predict`` and predict-like methods.
+
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
+
+            If ``fh`` is not None and not of type ``ForecastingHorizon``,
+            it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None).
             Exogeneous time series to fit the model to.
@@ -482,12 +499,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             Should not be passed if has already been passed in ``fit``.
-            If has not been passed in fit, must be passed, not optional
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
 
-            If fh is not None and not of type ForecastingHorizon it is coerced to
-            ForecastingHorizon via a call to _check_fh. In particular,
-            if fh is of type pd.Index it is coerced via
-            ForecastingHorizon(fh, is_relative=False)
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
+
+            If ``fh`` is not None and not of type ``ForecastingHorizon``,
+            it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None)
             Exogeneous time series to use in prediction.
@@ -570,12 +598,24 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             For further details on data format, see glossary on :term:`mtype`.
             For usage, see forecasting tutorial ``examples/01_forecasting.ipynb``
 
-        fh : int, list, pd.Index coercible, or ``ForecastingHorizon`` (not optional)
+        fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
 
-            If fh is not None and not of type ForecastingHorizon it is coerced to
-            ForecastingHorizon via a call to _check_fh. In particular, if fh is
-            of type pd.Index it is coerced via ForecastingHorizon(fh, is_relative=False)
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
+
+            If ``fh`` is not None and not of type ``ForecastingHorizon``,
+            it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None).
             Exogeneous time series to fit the model to.
@@ -661,19 +701,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             Should not be passed if has already been passed in ``fit``.
-            If has not been passed in fit, must be passed, not optional
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
 
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
 
             If ``fh`` is not None and not of type ``ForecastingHorizon``,
             it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
-
-            * if ``fh`` is ``int`` or array-like of ``int``, it is interpreted as
-              relative horizon, and coerced to a
-              relative ``ForecastingHorizon(fh, is_relative=True)``.
-            * if ``fh`` is of type ``pd.Index``, it is interpreted
-              as an absolute horizon, and coerced
-              to an absolute ``ForecastingHorizon(fh, is_relative=False)``.
-
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None)
             Exogeneous time series to use in prediction.
@@ -756,17 +800,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             Should not be passed if has already been passed in ``fit``.
-            If has not been passed in fit, must be passed, not optional
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
+
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
 
             If ``fh`` is not None and not of type ``ForecastingHorizon``,
             it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
-
-            * if ``fh`` is ``int`` or array-like of ``int``, it is interpreted as
-              relative horizon, and coerced to a
-              relative ``ForecastingHorizon(fh, is_relative=True)``.
-            * if ``fh`` is of type ``pd.Index``, it is interpreted
-              as an absolute horizon, and coerced
-              to an absolute ``ForecastingHorizon(fh, is_relative=False)``.
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None)
             Exogeneous time series to use in prediction.
@@ -849,19 +899,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             Should not be passed if has already been passed in ``fit``.
-            If has not been passed in fit, must be passed, not optional
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
 
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
 
             If ``fh`` is not None and not of type ``ForecastingHorizon``,
             it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
-
-            * if ``fh`` is ``int`` or array-like of ``int``, it is interpreted as
-              relative horizon, and coerced to a
-              relative ``ForecastingHorizon(fh, is_relative=True)``.
-            * if ``fh`` is of type ``pd.Index``, it is interpreted
-              as an absolute horizon, and coerced
-              to an absolute ``ForecastingHorizon(fh, is_relative=False)``.
-
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None)
             Exogeneous time series to use in prediction.
@@ -940,17 +994,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             Should not be passed if has already been passed in ``fit``.
-            If has not been passed in fit, must be passed, not optional
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
+
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
 
             If ``fh`` is not None and not of type ``ForecastingHorizon``,
             it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
-
-            * if ``fh`` is ``int`` or array-like of ``int``, it is interpreted as
-              relative horizon, and coerced to a
-              relative ``ForecastingHorizon(fh, is_relative=True)``.
-            * if ``fh`` is of type ``pd.Index``, it is interpreted
-              as an absolute horizon, and coerced
-              to an absolute ``ForecastingHorizon(fh, is_relative=False)``.
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in ``sktime`` compatible format, optional (default=None)
             Exogeneous time series to use in prediction.
@@ -1053,12 +1113,20 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             Must contain multiple time series instances (not a single series).
             For ``pd-multiindex`` mtype, the index should have levels
             ``(instance, timepoint)``.
+
         X : pd.DataFrame, optional (default=None)
             Exogenous time series, if supported by the forecaster.
-        fh : int, list, np.array, or ForecastingHorizon, optional (default=None)
-            Forecasting horizon. Not required by all forecasters.
-            For neural network based forecasters, may need to match the
-            network's output dimension (e.g., ``pred_len``).
+
+        fh : int, list, pd.Index coercible, ForecastingHorizon, or None (default=None)
+            Forecasting horizon. For pretraining, not required by all forecasters.
+
+            * In general, need not be identical with the forecasting horizon ``fh``
+              used later during fitting, but may need to be.
+            * For neural network based forecasters, may also need to match the
+              network's output dimension (e.g., ``pred_len``).
+
+            For such additional requirements, refer to the specific forecaster's
+            class documentation.
 
         Returns
         -------
@@ -1404,7 +1472,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
             Should not be passed if has already been passed in ``fit``.
-            If has not been passed in fit, must be passed, not optional
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
+
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
+
+            If ``fh`` is not None and not of type ``ForecastingHorizon``,
+            it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
 
         X : time series in sktime compatible format, optional (default=None)
             Exogeneous time series for updating and forecasting
@@ -1574,6 +1658,25 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         fh : int, list, pd.Index coercible, or ``ForecastingHorizon``, default=None
             The forecasting horizon encoding the time stamps to forecast at.
+            Should not be passed if has already been passed in ``fit``.
+            If ``fh`` has not been passed in ``fit``, must be passed, not optional.
+
+            * if ``fh`` is positive ``int``, it is interpreted as "forecast all periods
+              between 1 and ``fh`` periods ahead", i.e., the end of a contiguous
+              relative horizon from 1 to ``fh``.
+            * if ``fh`` is array-like of ``int`` or, it is interpreted as
+              "forecast all periods specified in the array",
+              i.e., a relative horizon from the values in the array.
+            * if ``fh`` is a non-positive integer, it is interpreted as
+              "forecast the in-sample period", i.e., the relative horizon ``fh``.
+            * if ``fh`` is of type ``pd.Index``, it is interpreted as an absolute
+              horizon, as "forecast exactly the time points specified in the ``fh``".
+
+            If ``fh`` is not None and not of type ``ForecastingHorizon``,
+            it is coerced to ``ForecastingHorizon`` internally (via ``_check_fh``).
+            Relative horizons result in ``ForecastingHorizon(fh, is_relative=True)``,
+            and absolute horizons in ``ForecastingHorizon(fh, is_relative=False)``.
+
         X : pd.DataFrame, or 2D np.array, optional (default=None)
             Exogeneous time series to score
             if self.get_tag("X-y-must-have-same-index"), X.index must contain y.index
@@ -2313,6 +2416,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             The forecasting horizon with the steps ahead to predict.
             Required (non-optional) here if self.get_tag("requires-fh-in-fit")==True
             Otherwise, if not passed in _fit, guaranteed to be passed in _predict
+            None if not passed, ForecastingHorizon otherwise.
+
         X : optional (default=None)
             guaranteed to be of a type in self.get_tag("X_inner_mtype")
             Exogeneous time series to fit to.
@@ -2337,9 +2442,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         Parameters
         ----------
-        fh : guaranteed to be ForecastingHorizon or None, optional (default=None)
+        fh : guaranteed to be ForecastingHorizon
             The forecasting horizon with the steps ahead to predict.
-            If not passed in _fit, guaranteed to be passed here
+            Always guaranteed to be passed here.
+
         X : optional (default=None)
             guaranteed to be of a type in self.get_tag("X_inner_mtype")
             Exogeneous time series for the forecast
