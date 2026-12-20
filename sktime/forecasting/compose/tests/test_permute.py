@@ -2,7 +2,6 @@
 """Tests for the Permute compositor."""
 
 import pytest
-
 from sklearn.linear_model import Ridge
 
 from sktime.datasets import load_airline
