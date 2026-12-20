@@ -102,11 +102,23 @@ class ClassifierFitPredict(ClassifierTestScenario):
         "n_classes": 2,
     }
 
+    n_timepoints = 20
+    n_instances = 10
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=10, random_state=RAND_SEED)
-        X = _make_panel_X(n_instances=10, n_timepoints=20, random_state=RAND_SEED, y=y)
-        X_test = _make_panel_X(n_instances=5, n_timepoints=20, random_state=RAND_SEED)
+        y = _make_classification_y(n_instances=self.n_instances, random_state=RAND_SEED)
+        X = _make_panel_X(
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+            y=y,
+        )
+        X_test = _make_panel_X(
+            n_instances=max(1, self.n_instances // 2),
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+        )
 
         return {
             "fit": {"y": y, "X": X},
@@ -127,11 +139,25 @@ class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
         "n_classes": 3,
     }
 
+    n_timepoints = 20
+    n_instances = 18
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=18, n_classes=3, random_state=RAND_SEED)
-        X = _make_panel(n_instances=18, n_timepoints=20, random_state=RAND_SEED, y=y)
-        X_test = _make_panel_X(n_instances=5, n_timepoints=20, random_state=RAND_SEED)
+        y = _make_classification_y(
+            n_instances=self.n_instances, n_classes=3, random_state=RAND_SEED
+        )
+        X = _make_panel(
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+            y=y,
+        )
+        X_test = _make_panel_X(
+            n_instances=max(1, self.n_instances * 5 // 18),
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+        )
 
         return {
             "fit": {"y": y, "X": X},
@@ -152,19 +178,24 @@ class ClassifierFitPredictNumpy(ClassifierTestScenario):
         "n_classes": 3,
     }
 
+    n_timepoints = 17
+    n_instances = 11
+
     @property
     def args(self):
-        y3 = _make_classification_y(n_instances=11, n_classes=3, random_state=RAND_SEED)
+        y3 = _make_classification_y(
+            n_instances=self.n_instances, n_classes=3, random_state=RAND_SEED
+        )
         X_np = _make_panel_X(
-            n_instances=11,
-            n_timepoints=17,
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
             y=y3,
             return_numpy=True,
         )
         X_test_np = _make_panel_X(
-            n_instances=6,
-            n_timepoints=17,
+            n_instances=max(1, self.n_instances * 6 // 11),
+            n_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
             return_numpy=True,
         )
@@ -187,14 +218,24 @@ class ClassifierFitPredictMultivariate(ClassifierTestScenario):
         "n_classes": 2,
     }
 
+    n_timepoints = 20
+    n_instances = 10
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=10, random_state=RAND_SEED)
+        y = _make_classification_y(n_instances=self.n_instances, random_state=RAND_SEED)
         X_multivariate = _make_panel_X(
-            n_instances=10, n_columns=2, n_timepoints=20, random_state=RAND_SEED, y=y
+            n_instances=self.n_instances,
+            n_columns=2,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+            y=y,
         )
         X_test_multivariate = _make_panel_X(
-            n_instances=5, n_columns=2, n_timepoints=20, random_state=RAND_SEED
+            n_instances=max(1, self.n_instances // 2),
+            n_columns=2,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
         )
         return {
             "fit": {"y": y, "X": X_multivariate},
@@ -215,19 +256,22 @@ class ClassifierFitPredictUnequalLength(ClassifierTestScenario):
         "n_classes": 2,
     }
 
+    n_timepoints = 15
+    n_instances = 10
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=10, random_state=RAND_SEED)
+        y = _make_classification_y(n_instances=self.n_instances, random_state=RAND_SEED)
         X_unequal_length = _make_hierarchical(
-            hierarchy_levels=(10,),
-            min_timepoints=10,
-            max_timepoints=15,
+            hierarchy_levels=(self.n_instances,),
+            min_timepoints=self.n_timepoints * 2 // 3,
+            max_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
         )
         X_unequal_length_test = _make_hierarchical(
-            hierarchy_levels=(5,),
-            min_timepoints=10,
-            max_timepoints=15,
+            hierarchy_levels=(max(1, self.n_instances // 2),),
+            min_timepoints=self.n_timepoints * 2 // 3,
+            max_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
         )
         return {

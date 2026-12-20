@@ -38,7 +38,7 @@ scenarios["transformer-pairwise-panel"] = scenarios_transformers_pairwise_panel
 scenarios["detector"] = scenarios_detectors
 
 
-def retrieve_scenarios(obj, filter_tags=None):
+def retrieve_scenarios(obj, filter_tags=None, n_timepoints=None, n_instances=None):
     """Retrieve test scenarios for obj, or by estimator scitype string.
 
     Exactly one of the arguments obj, estimator_type must be provided.
@@ -58,20 +58,26 @@ def retrieve_scenarios(obj, filter_tags=None):
         * value str or list of string are tag values
         * condition is "key must be equal to value, or in set(value)"
 
+    n_timepoints : int, optional, default = default size of each scenario
+        number of time points per series, ignored by scenarios that do not support it
+    n_instances : int, optional, default = default size of each scenario
+        number of series in fit, ignored by scenarios that do not support it
+
     Returns
     -------
     scenarios : list of objects, instances of BaseScenario
     """
-    if not isinstance(obj, (str, BaseObject)) and not issubclass(obj, BaseObject):
+    if not isinstance(obj, (str, list, BaseObject)) and not issubclass(obj, BaseObject):
         raise TypeError("obj must be a str or inherit from BaseObject")
-    if isinstance(obj, str) and obj not in get_obj_scitype_list():
+    strings = obj if isinstance(obj, list) else [obj] if isinstance(obj, str) else []
+    if not set(strings).issubset(get_obj_scitype_list()):
         raise ValueError(
             "if obj is a str, then obj must be a valid scitype string, "
             "run registry.get_obj_scitype_list() for valid scitype strings"
         )
 
     # if class, get scitypes from inference; otherwise, str or list of str
-    if not isinstance(obj, str):
+    if not isinstance(obj, (str, list)):
         estimator_type = scitype(obj)
     else:
         estimator_type = obj
@@ -88,7 +94,11 @@ def retrieve_scenarios(obj, filter_tags=None):
             scenarios_for_type += scenarios.get(est_type)
 
     # instantiate all scenarios by calling constructor
-    scenarios_for_type = [x() for x in scenarios_for_type]
+    sizes = {"n_timepoints": n_timepoints, "n_instances": n_instances}
+    scenarios_for_type = [
+        x(**{k: v for k, v in sizes.items() if getattr(x, k) is not None})
+        for x in scenarios_for_type
+    ]
 
     # if obj was an object, filter to applicable scenarios
     if not isinstance(obj, str) and not isinstance(obj, list):

@@ -104,11 +104,15 @@ class ForecasterFitPredictUnivariateNoX(ForecasterTestScenario):
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True, "is_enabled": False}
 
+    n_timepoints = 20
+
     @property
     def args(self):
         return {
             "fit": {
-                "y": _make_series(n_timepoints=20, random_state=RAND_SEED),
+                "y": _make_series(
+                    n_timepoints=self.n_timepoints, random_state=RAND_SEED
+                ),
                 "fh": 1,
             },
             "predict": {"fh": 1},
@@ -122,11 +126,15 @@ class ForecasterFitPredictUnivariateNoXEarlyFh(ForecasterTestScenario):
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True}
 
+    n_timepoints = 20
+
     @property
     def args(self):
         return {
             "fit": {
-                "y": _make_series(n_timepoints=20, random_state=RAND_SEED),
+                "y": _make_series(
+                    n_timepoints=self.n_timepoints, random_state=RAND_SEED
+                ),
                 "fh": 1,
             },
             "predict": {},
@@ -140,10 +148,16 @@ class ForecasterFitPredictUnivariateNoXLateFh(ForecasterTestScenario):
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": False}
 
+    n_timepoints = 20
+
     @property
     def args(self):
         return {
-            "fit": {"y": _make_series(n_timepoints=20, random_state=RAND_SEED)},
+            "fit": {
+                "y": _make_series(
+                    n_timepoints=self.n_timepoints, random_state=RAND_SEED
+                )
+            },
             "predict": {"fh": 1},
         }
 
@@ -155,9 +169,13 @@ class ForecasterFitPredictUnivariateNoXLongFh(ForecasterTestScenario):
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True, "is_enabled": True}
 
+    n_timepoints = 20
+
     @property
     def args(self):
-        y_with_name = _make_series(n_timepoints=20, random_state=RAND_SEED)
+        y_with_name = _make_series(
+            n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
         y_with_name.name = "foo"
         return {
             "fit": {"y": y_with_name, "fh": [1, 2, 3]},
@@ -172,14 +190,17 @@ class ForecasterFitPredictUnivariateWithX(ForecasterTestScenario):
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True, "is_enabled": True}
 
+    n_timepoints = 20
+
     @property
     def args(self):
-        y_series = _make_series(n_timepoints=20, random_state=RAND_SEED)
+        y_series = _make_series(n_timepoints=self.n_timepoints, random_state=RAND_SEED)
         y = pd.DataFrame(y_series, columns=["foo"])
 
-        LONG_X = _make_series(n_columns=2, n_timepoints=30, random_state=RAND_SEED)
-        X = LONG_X.iloc[0:20]
-        X_test_short = LONG_X.iloc[20:21]
+        n = self.n_timepoints
+        LONG_X = _make_series(n_columns=2, n_timepoints=n + 10, random_state=RAND_SEED)
+        X = LONG_X.iloc[0:n]
+        X_test_short = LONG_X.iloc[n : n + 1]
 
         return {"fit": {"y": y, "X": X, "fh": 1}, "predict": {"X": X_test_short}}
 
@@ -191,13 +212,16 @@ class ForecasterFitPredictUnivariateWithXLongFh(ForecasterTestScenario):
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True}
 
+    n_timepoints = 20
+
     @property
     def args(self):
-        y = _make_series(n_timepoints=20, random_state=RAND_SEED)
+        y = _make_series(n_timepoints=self.n_timepoints, random_state=RAND_SEED)
 
-        LONG_X = _make_series(n_columns=2, n_timepoints=30, random_state=RAND_SEED)
-        X = LONG_X.iloc[0:20]
-        X_test = LONG_X.iloc[20:23]
+        n = self.n_timepoints
+        LONG_X = _make_series(n_columns=2, n_timepoints=n + 10, random_state=RAND_SEED)
+        X = LONG_X.iloc[0:n]
+        X_test = LONG_X.iloc[n : n + 3]
 
         return {"fit": {"y": y, "X": X, "fh": [1, 2, 3]}, "predict": {"X": X_test}}
 
@@ -209,11 +233,15 @@ class ForecasterFitPredictMultivariateNoX(ForecasterTestScenario):
 
     _tags = {"univariate_y": False, "fh_passed_in_fit": True, "is_enabled": True}
 
+    n_timepoints = 20
+
     @property
     def args(self):
         return {
             "fit": {
-                "y": _make_series(n_timepoints=20, n_columns=2, random_state=RAND_SEED),
+                "y": _make_series(
+                    n_timepoints=self.n_timepoints, n_columns=2, random_state=RAND_SEED
+                ),
                 "fh": 1,
             },
             "predict": {},
@@ -227,15 +255,20 @@ class ForecasterFitPredictMultivariateWithX(ForecasterTestScenario):
 
     _tags = {"univariate_y": False, "fh_passed_in_fit": True}
 
+    n_timepoints = 20
+
     @property
     def args(self):
-        LONG_X = _make_series(n_columns=2, n_timepoints=30, random_state=RAND_SEED)
-        X = LONG_X.iloc[0:20]
-        X_test = LONG_X.iloc[20:23]
+        n = self.n_timepoints
+        LONG_X = _make_series(n_columns=2, n_timepoints=n + 10, random_state=RAND_SEED)
+        X = LONG_X.iloc[0:n]
+        X_test = LONG_X.iloc[n : n + 3]
 
         return {
             "fit": {
-                "y": _make_series(n_timepoints=20, n_columns=2, random_state=RAND_SEED),
+                "y": _make_series(
+                    n_timepoints=self.n_timepoints, n_columns=2, random_state=RAND_SEED
+                ),
                 "X": X,
                 "fh": [1, 2, 3],
             },
@@ -255,11 +288,14 @@ class ForecasterFitPredictPanelSimple(ForecasterTestScenario):
         "is_enabled": True,
     }
 
+    n_timepoints = 10
+    n_instances = 3
+
     @property
     def args(self):
         y_panel = _make_panel_X(
-            n_instances=3,
-            n_timepoints=10,
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
             n_columns=1,
             random_state=RAND_SEED,
             all_positive=True,
@@ -279,10 +315,17 @@ class ForecasterFitPredictHierarchicalSimple(ForecasterTestScenario):
         "is_enabled": True,
     }
 
+    n_timepoints = 12
+    n_instances = 4
+
     @property
     def args(self):
         y_hierarchical = _make_hierarchical(
-            hierarchy_levels=(2, 2), n_columns=1, random_state=RAND_SEED
+            hierarchy_levels=(2, (self.n_instances + 1) // 2),
+            min_timepoints=self.n_timepoints,
+            max_timepoints=self.n_timepoints,
+            n_columns=1,
+            random_state=RAND_SEED,
         )
 
         return {"fit": {"y": y_hierarchical, "fh": [1, 2, 3]}, "predict": {}}

@@ -178,10 +178,12 @@ class TransformerFitTransformSeriesUnivariate(TransformerTestScenario):
         "is_enabled": True,
     }
 
+    n_timepoints = N_T + 1
+
     @property
     def args(self):
-        X_fit = _make_series(n_timepoints=N_T + 1, random_state=RAND_SEED)
-        X_trafo = _make_series(n_timepoints=N_T + 1, random_state=RAND_SEED2)
+        X_fit = _make_series(n_timepoints=self.n_timepoints, random_state=RAND_SEED)
+        X_trafo = _make_series(n_timepoints=self.n_timepoints, random_state=RAND_SEED2)
         return {
             "fit": {"X": X_fit},
             "transform": {"X": X_trafo},
@@ -201,10 +203,16 @@ class TransformerFitTransformSeriesMultivariate(TransformerTestScenario):
         "is_enabled": True,
     }
 
+    n_timepoints = N_T
+
     @property
     def args(self):
-        X_fit = _make_series(n_columns=2, n_timepoints=N_T, random_state=RAND_SEED)
-        X_trafo = _make_series(n_columns=2, n_timepoints=N_T, random_state=RAND_SEED)
+        X_fit = _make_series(
+            n_columns=2, n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
+        X_trafo = _make_series(
+            n_columns=2, n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
         return {"fit": {"X": X_fit}, "transform": {"X": X_trafo}}
 
     default_method_sequence = ["fit", "transform"]
@@ -221,12 +229,22 @@ class TransformerFitTransformSeriesUnivariateWithY(TransformerTestScenario):
         "y_scitype": "Series",
     }
 
+    n_timepoints = N_T
+
     @property
     def args(self):
-        X_fit = _make_series(n_columns=1, n_timepoints=N_T, random_state=RAND_SEED)
-        y_fit = _make_series(n_columns=1, n_timepoints=N_T, random_state=RAND_SEED)
-        X_trafo = _make_series(n_columns=1, n_timepoints=N_T, random_state=RAND_SEED)
-        t_trafo = _make_series(n_columns=1, n_timepoints=N_T, random_state=RAND_SEED)
+        X_fit = _make_series(
+            n_columns=1, n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
+        y_fit = _make_series(
+            n_columns=1, n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
+        X_trafo = _make_series(
+            n_columns=1, n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
+        t_trafo = _make_series(
+            n_columns=1, n_timepoints=self.n_timepoints, random_state=RAND_SEED
+        )
         return {
             "fit": {"X": X_fit, "y": y_fit},
             "transform": {"X": X_trafo, "y": t_trafo},
@@ -248,21 +266,26 @@ class TransformerFitTransformPanelUnivariateNumpyWithClassYOnlyFit(
         "y_scitype": "Table",
     }
 
+    n_timepoints = N_T
+    n_instances = 9
+
     @property
     def args(self):
-        y3 = _make_classification_y(n_instances=9, n_classes=3, random_state=RAND_SEED)
+        y3 = _make_classification_y(
+            n_instances=self.n_instances, n_classes=3, random_state=RAND_SEED
+        )
         X_np = _make_panel_X(
-            n_instances=9,
+            n_instances=self.n_instances,
             n_columns=1,
-            n_timepoints=N_T,
+            n_timepoints=self.n_timepoints,
             all_positive=True,
             return_numpy=True,
             random_state=RAND_SEED,
         )
         X_test_np = _make_panel_X(
-            n_instances=9,
+            n_instances=self.n_instances,
             n_columns=1,
-            n_timepoints=N_T,
+            n_timepoints=self.n_timepoints,
             all_positive=True,
             return_numpy=True,
             random_state=RAND_SEED2,
@@ -286,17 +309,26 @@ class TransformerFitTransformPanelUnivariate(TransformerTestScenario):
         "is_enabled": False,
     }
 
+    n_timepoints = N_T
+    n_instances = 7
+
     @property
     def args(self):
         return {
             "fit": {
                 "X": _make_panel_X(
-                    n_instances=7, n_columns=1, n_timepoints=N_T, random_state=RAND_SEED
+                    n_instances=self.n_instances,
+                    n_columns=1,
+                    n_timepoints=self.n_timepoints,
+                    random_state=RAND_SEED,
                 )
             },
             "transform": {
                 "X": _make_panel_X(
-                    n_instances=7, n_columns=1, n_timepoints=N_T, random_state=RAND_SEED
+                    n_instances=self.n_instances,
+                    n_columns=1,
+                    n_timepoints=self.n_timepoints,
+                    random_state=RAND_SEED,
                 )
             },
         }
@@ -314,17 +346,26 @@ class TransformerFitTransformPanelMultivariate(TransformerTestScenario):
         "is_enabled": False,
     }
 
+    n_timepoints = N_T
+    n_instances = 7
+
     @property
     def args(self):
         return {
             "fit": {
                 "X": _make_panel_X(
-                    n_instances=7, n_columns=2, n_timepoints=N_T, random_state=RAND_SEED
+                    n_instances=self.n_instances,
+                    n_columns=2,
+                    n_timepoints=self.n_timepoints,
+                    random_state=RAND_SEED,
                 )
             },
             "transform": {
                 "X": _make_panel_X(
-                    n_instances=7, n_columns=2, n_timepoints=N_T, random_state=RAND_SEED
+                    n_instances=self.n_instances,
+                    n_columns=2,
+                    n_timepoints=self.n_timepoints,
+                    random_state=RAND_SEED,
                 )
             },
         }
@@ -343,33 +384,36 @@ class TransformerFitTransformPanelUnivariateWithClassY(TransformerTestScenario):
         "y_scitype": "Table",
     }
 
+    n_timepoints = N_T + 1
+    n_instances = 7
+
     @property
     def args(self):
         return {
             "fit": {
                 "X": _make_panel_X(
-                    n_instances=7,
+                    n_instances=self.n_instances,
                     n_columns=1,
-                    n_timepoints=N_T + 1,
+                    n_timepoints=self.n_timepoints,
                     all_positive=True,
                     random_state=RAND_SEED,
                 ),
                 "y": _make_classification_y(
-                    n_instances=7,
+                    n_instances=self.n_instances,
                     n_classes=2,
                     random_state=RAND_SEED,
                 ),
             },
             "transform": {
                 "X": _make_panel_X(
-                    n_instances=7,
+                    n_instances=self.n_instances,
                     n_columns=1,
-                    n_timepoints=N_T + 1,
+                    n_timepoints=self.n_timepoints,
                     all_positive=True,
                     random_state=RAND_SEED + 1,
                 ),
                 "y": _make_classification_y(
-                    n_instances=7,
+                    n_instances=self.n_instances,
                     n_classes=2,
                     random_state=RAND_SEED + 1,
                 ),
@@ -390,13 +434,28 @@ class TransformerFitTransformPanelUnivariateWithClassYOnlyFit(TransformerTestSce
         "y_scitype": "Table",
     }
 
+    n_timepoints = N_T
+    n_instances = 7
+
     @property
     def args(self):
-        X_trafo = _make_panel_X(n_instances=7, n_columns=1, n_timepoints=N_T)
+        X_trafo = _make_panel_X(
+            n_instances=self.n_instances,
+            n_columns=1,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED2,
+        )
         return {
             "fit": {
-                "X": _make_panel_X(n_instances=7, n_columns=1, n_timepoints=N_T),
-                "y": _make_classification_y(n_instances=7, n_classes=2),
+                "X": _make_panel_X(
+                    n_instances=self.n_instances,
+                    n_columns=1,
+                    n_timepoints=self.n_timepoints,
+                    random_state=RAND_SEED,
+                ),
+                "y": _make_classification_y(
+                    n_instances=self.n_instances, n_classes=2, random_state=RAND_SEED
+                ),
             },
             "transform": {"X": X_trafo},
         }
@@ -414,18 +473,25 @@ class TransformerFitTransformHierarchicalUnivariate(TransformerTestScenario):
         "has_y": False,
     }
 
+    n_timepoints = 12
+    n_instances = 4
+
     @property
     def args(self):
         return {
             "fit": {
                 "X": _make_hierarchical(
-                    hierarchy_levels=(2, 2),
+                    hierarchy_levels=(2, (self.n_instances + 1) // 2),
+                    min_timepoints=self.n_timepoints,
+                    max_timepoints=self.n_timepoints,
                     random_state=RAND_SEED,
                 )
             },
             "transform": {
                 "X": _make_hierarchical(
-                    hierarchy_levels=(2, 2),
+                    hierarchy_levels=(2, (self.n_instances + 1) // 2),
+                    min_timepoints=self.n_timepoints,
+                    max_timepoints=self.n_timepoints,
                     random_state=RAND_SEED + 1,
                 )
             },
@@ -444,11 +510,16 @@ class TransformerFitTransformHierarchicalMultivariate(TransformerTestScenario):
         "has_y": False,
     }
 
+    n_timepoints = 12
+    n_instances = 4
+
     @property
     def args(self):
         X_trafo = {
             "X": _make_hierarchical(
-                hierarchy_levels=(2, 2),
+                hierarchy_levels=(2, (self.n_instances + 1) // 2),
+                min_timepoints=self.n_timepoints,
+                max_timepoints=self.n_timepoints,
                 random_state=RAND_SEED + 1,
                 n_columns=2,
             )
@@ -456,7 +527,9 @@ class TransformerFitTransformHierarchicalMultivariate(TransformerTestScenario):
         return {
             "fit": {
                 "X": _make_hierarchical(
-                    hierarchy_levels=(2, 2),
+                    hierarchy_levels=(2, (self.n_instances + 1) // 2),
+                    min_timepoints=self.n_timepoints,
+                    max_timepoints=self.n_timepoints,
                     random_state=RAND_SEED,
                     n_columns=2,
                 )

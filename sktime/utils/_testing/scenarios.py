@@ -33,6 +33,12 @@ class TestScenario:
         names for keys need not equal names of methods
         if not provided, at least one of the sequence arguments must be passed in `run`
             or default_method_sequence must be provided
+    n_timepoints : int, optional, default = class attribute ``n_timepoints``
+        number of time points per series, the maximum if series have unequal length
+        only for child classes that generate ``args`` and have a default size
+    n_instances : int, optional, default = class attribute ``n_instances``
+        number of series in fit, only for child classes with panel or hierarchical data
+        if data for predict has a different number, it is scaled proportionally
 
     Methods
     -------
@@ -45,9 +51,26 @@ class TestScenario:
         Defaults to self.args[key] if not overridden.
     """
 
+    # default sizes, None if size is not supported
+    n_timepoints = None
+    n_instances = None
+
     def __init__(
-        self, args=None, default_method_sequence=None, default_arg_sequence=None
+        self,
+        args=None,
+        default_method_sequence=None,
+        default_arg_sequence=None,
+        n_timepoints=None,
+        n_instances=None,
     ):
+        sizes = {"n_timepoints": n_timepoints, "n_instances": n_instances}
+        for name, size in sizes.items():
+            if size is None:
+                continue
+            if getattr(self, name) is None:
+                raise ValueError(f"{type(self).__name__} does not support {name}.")
+            setattr(self, name, size)
+
         if default_method_sequence is not None:
             self.default_method_sequence = _check_list_of_str(default_method_sequence)
         elif not hasattr(self, "default_method_sequence"):
