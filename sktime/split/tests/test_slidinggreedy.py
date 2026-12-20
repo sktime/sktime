@@ -270,3 +270,41 @@ def test_sliding_greedy_splitter_step_length():
     # Confirm that step_length is respected between sets
     assert test_sets[1][0] - test_sets[0][0] == 3
     assert test_sets[2][0] - test_sets[1][0] == 3
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlidingGreedySplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "hierarchy_levels, names",
+    [
+        ((3,), [None, None]),
+        ((3,), ["instance", 0]),
+        ((3,), [1, 0]),
+        ((2, 3), [None, None, None]),
+        ((2, 3), ["h0", 0, "time"]),
+        ((2, 3), [2, 1, 0]),
+    ],
+)
+def test_sliding_greedy_splitter_unnamed_levels(hierarchy_levels, names):
+    """Test that SlidingGreedySplitter works for unnamed or integer-named levels.
+
+    Unnamed levels are valid in sktime's hierarchical mtypes. Integer level names
+    must not be confused with level positions. Both must give the same splits as
+    string-named levels.
+    """
+    y_named = _make_hierarchical(
+        hierarchy_levels=hierarchy_levels, min_timepoints=10, max_timepoints=10
+    )
+    y_other = y_named.copy()
+    y_other.index.names = names
+
+    cv = SlidingGreedySplitter(train_size=4, test_size=2, folds=3)
+    splits_named = list(cv.split(y_named))
+    splits_other = list(cv.split(y_other))
+
+    assert len(splits_other) == len(splits_named) == 3
+    for (trn_n, tst_n), (trn_o, tst_o) in zip(splits_named, splits_other):
+        np.testing.assert_array_equal(trn_n, trn_o)
+        np.testing.assert_array_equal(tst_n, tst_o)
