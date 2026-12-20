@@ -12,12 +12,12 @@ from sktime.forecasting.compose import (
 )
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.tests.test_switch import run_test_for_class
-from sktime.transformations.boxcox import BoxCoxTransformer
-from sktime.transformations.summarize import WindowSummarizer
 
 
 def _make_permute():
     """Return a Permute of a two step pipeline, permuted to the same order."""
+    from sktime.transformations.boxcox import BoxCoxTransformer
+
     pipeline = ForecastingPipeline(
         [("boxcox", BoxCoxTransformer()), ("naive", NaiveForecaster())]
     )
@@ -52,6 +52,8 @@ def test_steps_before_fit():
 
 def _make_permute_of_tabular_reducer():
     """Return a Permute of a reducer that sets its fitted attribute to None."""
+    from sktime.transformations.summarize import WindowSummarizer
+
     # window_length has to be None when transformers are passed, see the reducer
     forecaster = RecursiveTabularRegressionForecaster(
         estimator=Ridge(),
