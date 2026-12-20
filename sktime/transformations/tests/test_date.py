@@ -436,12 +436,14 @@ def test_datetime_features_millisecond_of_second():
     # 123,456 microseconds -> 123 milliseconds
     # 500,000 microseconds -> 500 milliseconds
     # 999,999 microseconds -> 999 milliseconds
-    idx = pd.to_datetime([
-        "2023-01-01 00:00:00.000000",
-        "2023-01-01 00:00:00.123456",
-        "2023-01-01 00:00:00.500000",
-        "2023-01-01 00:00:00.999999",
-    ])
+    idx = pd.to_datetime(
+        [
+            "2023-01-01 00:00:00.000000",
+            "2023-01-01 00:00:00.123456",
+            "2023-01-01 00:00:00.500000",
+            "2023-01-01 00:00:00.999999",
+        ]
+    )
     y = pd.DataFrame({"val": [1, 2, 3, 4]}, index=idx)
 
     transformer = DateTimeFeatures(manual_selection=["millisecond_of_second"])
