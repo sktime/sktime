@@ -440,6 +440,39 @@ def test_normalized_metrics_integer_residuals(
     reason="Run if performance_metrics module has changed.",
 )
 @pytest.mark.parametrize("metric_name", ["RMSEnormalizedByIQR", "MSEnormalizedBySD"])
+@pytest.mark.parametrize(
+    "dtype, start",
+    [("int64", 300), ("int64", 2**54), ("uint64", 2**54)],
+    ids=["ordinary-signed", "wide-signed", "wide-unsigned"],
+)
+def test_normalized_metrics_sparse_integer_residuals(metric_name, dtype, start):
+    """Sparse integer inputs should match the equivalent dense scores."""
+    from sktime.performance_metrics import forecasting
+
+    actual = np.array([start + x for x in (0, 16, 32, 48)], dtype=dtype)
+    # pandas 1.x cannot subtract sparse objects with fill values at different positions.
+    predicted = np.array([start + x for x in (-1, 0, 31, 47)], dtype=dtype)
+    sparse_dtype = pd.SparseDtype(dtype, fill_value=start)
+    y_true = pd.DataFrame({"y": pd.arrays.SparseArray(actual, dtype=sparse_dtype)})
+    y_pred = pd.DataFrame({"y": pd.arrays.SparseArray(predicted, dtype=sparse_dtype)})
+    metric = getattr(forecasting, metric_name)()
+
+    scale = 24 if metric_name == "RMSEnormalizedByIQR" else np.sqrt(320)
+    assert metric(y_true, y_pred) == pytest.approx(np.sqrt(259 / 4) / scale)
+
+    np.testing.assert_allclose(
+        metric.evaluate_by_index(y_true, y_pred),
+        metric.evaluate_by_index(
+            np.array([0.0, 16.0, 32.0, 48.0]), np.array([-1.0, 0.0, 31.0, 47.0])
+        ),
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("metric_name", ["RMSEnormalizedByIQR", "MSEnormalizedBySD"])
 def test_normalized_metrics_mixed_inputs(metric_name):
     """Keep per-output scores and missing forecasts in mixed-type data."""
     from sktime.performance_metrics import forecasting

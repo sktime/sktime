@@ -7,10 +7,20 @@ from pandas.api.types import is_integer_dtype
 
 def _integers_fit_float64(values):
     """Check whether an integer column is within float64's exact integer range."""
-    if values.dtype.itemsize < 8:
+    dtype = values.dtype
+    if isinstance(dtype, pd.SparseDtype):
+        dtype = dtype.subtype
+    if dtype.itemsize < 8:
         return True
     lower = values.min()
     return pd.isna(lower) or (-(2**53) <= int(lower) and int(values.max()) <= 2**53)
+
+
+def _cast_residual_input(values, dtype):
+    if isinstance(values.dtype, pd.SparseDtype):
+        # pandas 1.x keeps sparse storage on astype and cannot subtract sparse objects.
+        return pd.Series(values.to_numpy(dtype=dtype), index=values.index, copy=False)
+    return values.astype(dtype)
 
 
 def _squared_residuals(y_true, y_pred):
@@ -28,10 +38,14 @@ def _squared_residuals(y_true, y_pred):
         if not integer_pair:
             residual = actual - predicted
         elif _integers_fit_float64(actual) and _integers_fit_float64(predicted):
-            residual = actual.astype("float64") - predicted.astype("float64")
+            residual = _cast_residual_input(actual, "float64") - _cast_residual_input(
+                predicted, "float64"
+            )
         else:
             # Subtract exactly before casting so nearby large integers stay distinct.
-            residual = actual.astype(object) - predicted.astype(object)
+            residual = _cast_residual_input(actual, object) - _cast_residual_input(
+                predicted, object
+            )
             if not (
                 isinstance(actual.dtype, np.dtype)
                 and isinstance(predicted.dtype, np.dtype)
