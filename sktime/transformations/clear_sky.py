@@ -149,7 +149,7 @@ class ClearSky(BaseTransformer):
         # now get grid of model
         df = pd.DataFrame(index=X.index)
         df["yday"] = df.index.dayofyear
-        df["tod"] = df.index.hour + df.index.minute / 60 + df.index.second / 60
+        df["tod"] = _time_of_day(df.index)
 
         # set up smoothing grid
         tod = pd.timedelta_range(start="0min", end="1D", freq=self.freq)[:-1]
@@ -206,7 +206,7 @@ class ClearSky(BaseTransformer):
             )
         # get required seasonal index
         yday = X.index.dayofyear
-        tod = X.index.hour + X.index.minute / 60 + X.index.second / 60
+        tod = _time_of_day(X.index)
         indx_seasonal = pd.MultiIndex.from_arrays([yday, tod], names=["yday", "tod"])
 
         # look up values and overwrite index
@@ -244,7 +244,7 @@ class ClearSky(BaseTransformer):
                 """
             )
         yday = X.index.dayofyear
-        tod = X.index.hour + X.index.minute / 60 + X.index.second / 60
+        tod = _time_of_day(X.index)
         indx_seasonal = pd.MultiIndex.from_arrays([yday, tod], names=["yday", "tod"])
 
         # look up values and overwrite index
@@ -337,6 +337,17 @@ def _clearskypower(y, q, tod_i, doy_i, tod_vec, doy_vec, bw_tod, bw_doy):
     csp = DescrStatsW(y, weights=wts).quantile(probs=q).values[0]
 
     return csp
+
+
+def _time_of_day(index):
+    """Return the time of day of a datetime-like index, in hours.
+
+    Computed as whole seconds over 3600 in a single division, so that the values
+    equal the smoothing grid set up in ``_fit`` exactly. The lookups in
+    ``_transform`` and ``_inverse_transform`` match on exact float values.
+    """
+    seconds = index.hour * 3600 + index.minute * 60 + index.second
+    return seconds / 3600
 
 
 def _check_index(X):
