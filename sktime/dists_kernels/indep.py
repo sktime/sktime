@@ -184,11 +184,24 @@ class IndepDist(BasePairwiseTransformerPanel):
         if X2 is not None:
             X2 = _align_variables(X2, X)
         X_cols = _variable_names(X)
+        X2_cols = None if X2 is None else _variable_names(X2)
+        # numpy panels become var_0/var_1; pair those with named columns by position.
+        # If both sides share the same names, keep label alignment even if order differs.
+        pair_by_position = (
+            X2_cols is not None
+            and len(X_cols) == len(X2_cols)
+            and set(X_cols) != set(X2_cols)
+        )
 
         mats = []
-        for col in X_cols:
-            X_sub = _select_variable(X, col)
-            X2_sub = None if X2 is None else _select_variable(X2, col)
+        for i, col in enumerate(X_cols):
+            X_sub = _select_variable(X, col, position=i)
+            if X2 is None:
+                X2_sub = None
+            elif pair_by_position:
+                X2_sub = _select_variable(X2, X2_cols[i], position=i)
+            else:
+                X2_sub = _select_variable(X2, col, position=i)
             mats.append(dist.transform(X_sub, X2_sub))
 
         if isinstance(self.aggfun, str) or self.aggfun is None:
@@ -257,8 +270,27 @@ def _variable_names(X):
     return list(X.columns)
 
 
-def _select_variable(X, col):
-    """Select variable ``col`` by name without dropping original missing values."""
+def _select_variable(X, col, position=None):
+    """Select variable ``col`` by name without dropping original missing values.
+
+    If ``col`` is absent, fall back to ``position`` so unlabeled NumPy panels
+    still pair with named DataFrame columns.
+    """
     if isinstance(X, list):
-        return [x[[col]] for x in X]
-    return X.loc[:, [col]] if hasattr(X.index, "levels") else X[[col]]
+        out = []
+        for frame in X:
+            if col in frame.columns:
+                out.append(frame[[col]])
+            elif position is not None and position < frame.shape[1]:
+                out.append(frame.iloc[:, [position]])
+            else:
+                raise KeyError(col)
+        return out
+    cols = list(X.columns)
+    if col in cols:
+        use = col
+    elif position is not None and position < len(cols):
+        use = cols[position]
+    else:
+        raise KeyError(col)
+    return X.loc[:, [use]] if hasattr(X.index, "levels") else X[[use]]

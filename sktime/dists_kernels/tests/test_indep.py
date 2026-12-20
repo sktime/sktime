@@ -108,6 +108,12 @@ def test_indep_mixed_input_representations():
     np.testing.assert_allclose(dist.transform(X_np, X_mi), ref)
     np.testing.assert_allclose(dist.transform(X_mi, X_np), ref)
 
+    # custom DataFrame names vs unlabeled numpy columns pair by position
+    X_named = X_mi.rename(columns={c: f"named_{i}" for i, c in enumerate(X_mi.columns)})
+    ref_named = dist.transform(X_named, X_named)
+    np.testing.assert_allclose(dist.transform(X_named, X_np), ref_named)
+    np.testing.assert_allclose(dist.transform(X_np, X_named), ref_named)
+
 
 def test_indep_df_list_different_variable_sets():
     """df-list instances may use different variable names."""
