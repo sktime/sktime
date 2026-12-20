@@ -4156,6 +4156,29 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+# Distribution tags
+# -----------------
+
+
+class capabilities__approx(_BaseTag):
+    """Methods for which a distribution provides approximate results.
+
+    - String name: ``"capabilities:approx"``
+    - Applies to: distributions
+    - Values: list of method names
+    - Example: ``["energy", "ppf"]``
+    """
+
+    _tags = {
+        "tag_name": "capabilities:approx",
+        "parent_type": "distribution",
+        "tag_type": ("list", "str"),
+        "short_descr": (
+            "methods provided by the distribution that return approximate results"
+        ),
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4203,12 +4226,6 @@ ESTIMATOR_TAG_REGISTER = [
         "distribution",
         ("list", "str"),
         "methods provided by the distribution that return numerically exact results",
-    ),
-    (
-        "capabilities:approx",
-        "distribution",
-        ("list", "str"),
-        "methods provided by the distribution that return approximate results",
     ),
     (
         "distr:measuretype",
