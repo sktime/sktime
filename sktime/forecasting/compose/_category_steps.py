@@ -229,7 +229,16 @@ class _CategoryForecasterSteps(_HeterogenousMetaEstimator):
             key[len(prefix) :] if key.startswith(prefix) else key: value
             for key, value in params.items()
         }
-        self._set_params(self._steps_attr, **params)
+        # nothing to set: keep the fitted state, as BaseObject.set_params does
+        if not params:
+            return self
+        # replace the mapping before any named-step update is resolved, so that a
+        # combined call applies the named update to the forecaster that is kept
+        steps_key = self._steps_attr.lstrip("_")
+        if steps_key in params:
+            setattr(self, steps_key, params.pop(steps_key))
+        if params:
+            self._set_params(self._steps_attr, **params)
         # reset to a clean post-init state, so that tags and dynamic attributes
         # are updated if a forecaster has been replaced
         self.reset()

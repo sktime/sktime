@@ -268,3 +268,34 @@ def test_step_names_do_not_depend_on_insertion_order():
     # the int category keeps the plain name in both insertion orders
     assert name_to_strategy(first) == {"1": "mean", "1_1": "drift"}
     assert name_to_strategy(second) == {"1": "mean", "1_1": "drift"}
+
+
+def test_set_params_replaces_mapping_before_named_update():
+    """A named-step update in the same call as the mapping applies to the kept one."""
+    forecaster = GroupbyCategoryForecaster(
+        forecasters={"smooth": NaiveForecaster(strategy="last")}
+    )
+
+    forecaster.set_params(
+        forecasters={"smooth": NaiveForecaster(strategy="last")},
+        smooth__strategy="mean",
+    )
+
+    assert forecaster.forecasters["smooth"].strategy == "mean"
+
+
+def test_set_params_without_arguments_keeps_fitted_state():
+    """set_params with no parameters leaves a fitted compositor fitted."""
+    from sktime.datasets import load_airline
+
+    forecaster = GroupbyCategoryForecaster(
+        forecasters={"smooth": NaiveForecaster()},
+        fallback_forecaster=NaiveForecaster(),
+    )
+    forecaster.fit(load_airline(), fh=[1, 2])
+    assert forecaster.is_fitted
+
+    forecaster.set_params()
+
+    assert forecaster.is_fitted
+    assert len(forecaster.predict()) == 2
