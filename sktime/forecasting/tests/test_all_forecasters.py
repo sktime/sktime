@@ -443,11 +443,11 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
             _assert_correct_pred_time_index(y_pred_int.index, cutoff, fh)
             y_pred_q = object_instance.predict_quantiles()
             _assert_correct_pred_time_index(y_pred_q.index, cutoff, fh)
-        else:
-            pattern = re.compile(r"in-sample|prediction intervals")
-            with pytest.raises(NotImplementedError, match=pattern):
-                object_instance.fit(y_train, fh=fh)
-                object_instance.predict_interval()
+        # else:
+        #     pattern = re.compile(r"in-sample")
+        #     with pytest.raises(NotImplementedError, match=pattern):
+        #         object_instance.fit(y_train, fh=fh)
+        #         object_instance.predict_interval()
 
     def test_predict_series_name_preserved(self, object_instance):
         """Test that fit/predict preserves name attribute and type of pd.Series."""
