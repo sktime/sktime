@@ -7,6 +7,8 @@ Classes named as ``*Error`` or ``*Loss`` return a value to minimize:
 the lower the better.
 """
 
+import numpy as np
+
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 
 
@@ -172,6 +174,8 @@ class MeanSquaredError(BaseForecastingErrorMetric):
               i-th entry is the, metric calculated for i-th variable
         """
         multioutput = self.multioutput
+        y_true = y_true.astype(np.float64)
+        y_pred = y_pred.astype(np.float64)
 
         raw_values = (y_true - y_pred) ** 2
         raw_values = self._get_weighted_df(raw_values, **kwargs)
@@ -210,6 +214,9 @@ class MeanSquaredError(BaseForecastingErrorMetric):
               i,j-th entry is metric at time i, at variable j.
         """
         multioutput = self.multioutput
+
+        y_true = y_true.astype(np.float64)
+        y_pred = y_pred.astype(np.float64)
 
         raw_values = (y_true - y_pred) ** 2
 
