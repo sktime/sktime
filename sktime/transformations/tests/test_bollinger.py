@@ -129,6 +129,22 @@ def test_bollinger_duplicate_transform(memory):
 
 @pytest.mark.parametrize("memory", ["all", "latest"])
 @_requires_bollinger
+def test_bollinger_missing_correction(memory):
+    """A missing price replaces the previous price at the same timestamp."""
+    prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0])
+    transformer = Bollinger(window=2, memory=memory).fit(prices.iloc[:3])
+    correction = pd.Series([np.nan], index=[2])
+
+    assert transformer.transform(correction).isna().all().all()
+    transformer.update(correction)
+    assert pd.isna(transformer._history.loc[2])
+    result = transformer.transform(prices.iloc[3:])
+    assert result.iloc[0].isna().all()
+    assert result["moving_average"].iloc[1] == 13
+
+
+@pytest.mark.parametrize("memory", ["all", "latest"])
+@_requires_bollinger
 def test_bollinger_numpy_update(memory):
     """Unlabelled batches append even when only the latest window is retained."""
     prices = pd.Series([10.0, 12.0, 9.0, 11.0, 15.0, 14.0])

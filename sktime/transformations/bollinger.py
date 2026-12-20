@@ -8,7 +8,7 @@ __all__ = ["Bollinger"]
 import numpy as np
 import pandas as pd
 
-from sktime.datatypes._utilities import get_cutoff, get_index_for_series, update_data
+from sktime.datatypes._utilities import get_cutoff, get_index_for_series
 from sktime.transformations.base import BaseTransformer
 
 
@@ -182,13 +182,10 @@ class Bollinger(BaseTransformer):
             else:
                 history = history.to_frame(name=X.columns[0])
 
-        if history.index.has_duplicates or X.index.has_duplicates:
-            # combine_first cannot reindex repeated labels. Replace each matching
-            # timestamp as a group and retain the order within each group.
-            keep = history.loc[~history.index.isin(X.index)]
-            return pd.concat([keep, X]).sort_index(kind="stable")
-
-        return update_data(X=history, X_new=X)
+        # Replace whole rows, including explicit missing prices. Stable sorting
+        # keeps the incoming observations in order within a repeated timestamp.
+        keep = history.loc[~history.index.isin(X.index)]
+        return pd.concat([keep, X]).sort_index(kind="stable")
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
