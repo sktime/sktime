@@ -1,6 +1,7 @@
 """Tests for spatio-temporal DBSCAN."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.clustering.spatio_temporal import STDBSCAN
@@ -133,3 +134,21 @@ def test_st_dbscan_data_with_noise(frame_size, sparse_matrix_threshold):
     y_pred_renamed = _rename_labels(X, centers_origin, y_pred, n_labels)
 
     assert np.all(y_pred_renamed[y_pred != -1] == y_true[y_pred != -1])
+
+
+def test_random_moving_blobs_uses_seed_for_all_randomness():
+    """An explicit seed controls movement and sampling without changing global state."""
+    state_before = np.random.get_state()
+    try:
+        first, first_labels = make_moving_blobs(random_state=42, movement_mode="random")
+        second, second_labels = make_moving_blobs(
+            random_state=42, movement_mode="random"
+        )
+        state_after = np.random.get_state()
+    finally:
+        np.random.set_state(state_before)
+
+    pd.testing.assert_frame_equal(first, second)
+    np.testing.assert_array_equal(first_labels, second_labels)
+    for before, after in zip(state_before, state_after):
+        np.testing.assert_array_equal(before, after)
