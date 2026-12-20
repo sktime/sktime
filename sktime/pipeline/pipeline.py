@@ -270,10 +270,8 @@ class Pipeline(BaseEstimator):
                 if skobject_or_edges == "skobject":
                     step_information["skobject"].set_params(**{parameter_name: value})
                 elif skobject_or_edges == "edges":
-                    assert parameter_name in [
-                        "X",
-                        "y",
-                    ], "Only X and y are allowed as edges"
+                    if parameter_name not in ("X", "y"):
+                        raise ValueError("Only X and y are allowed as edges")
                     step_information["edges"][parameter_name] = value
                 else:
                     raise Exception("Invalid parameter name")
