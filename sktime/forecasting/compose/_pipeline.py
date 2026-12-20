@@ -2114,12 +2114,31 @@ class Permute(_DelegatedForecaster, BaseForecaster, _HeterogenousMetaEstimator):
         self._set_permuted_estimator()
 
     @property
+    def _fitted_steps_arg(self):
+        """Name of the steps attribute of the wrapped estimator to report.
+
+        ``steps_arg`` names the constructor argument of the wrapped estimator,
+        which holds the unfitted steps. Once the wrapped estimator is fitted, the
+        fitted steps are in the corresponding fitted attribute, e.g., ``steps_``
+        for ``steps``, so that one is reported if it exists.
+
+        Returns
+        -------
+        str
+            name of the attribute of ``self.estimator_`` that holds the steps
+        """
+        fitted_steps_arg = f"{self.steps_arg}_"
+        if hasattr(self.estimator_, fitted_steps_arg):
+            return fitted_steps_arg
+        return self.steps_arg
+
+    @property
     def _steps(self):
-        return getattr(self.estimator_, self.steps_arg)
+        return getattr(self.estimator_, self._fitted_steps_arg)
 
     @property
     def steps_(self):
-        return getattr(self.estimator_, self.steps_arg)
+        return getattr(self.estimator_, self._fitted_steps_arg)
 
     def _set_permuted_estimator(self):
         """Set self.estimator_ based on permutation arg."""
