@@ -351,13 +351,12 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         # check that estimator raises error message when fitting
         if not fh_is_oos:
             if not object_instance.get_tag("capability:pred_int:insample"):
-                if object_instance.get_tag("capability:pred_int"):
-                    with pytest.raises(
-                        NotImplementedError,
-                        match="can not perform in-sample prediction",
-                    ):
-                        object_instance.predict_interval()
-                    return None
+                with pytest.raises(
+                    NotImplementedError,
+                    match="can not perform in-sample prediction",
+                ):
+                    object_instance.predict_interval()
+                return None
 
         y_pred_int = object_instance.predict_interval()
         _assert_correct_pred_time_index(y_pred_int.index, cutoff, fh=fh_int)
