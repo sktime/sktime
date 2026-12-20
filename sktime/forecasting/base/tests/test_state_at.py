@@ -248,3 +248,30 @@ def test_non_underscore_tag_attr_survives_reset_and_clone():
     cloned = forecaster.clone()
     assert cloned.network == sentinel
     assert "network" in cloned._pretrained_attrs
+
+
+def test_rbf_pretrain_pred_len_survives_refit_and_clone_pretrain():
+    """Pretrained RBF keeps pred_len across refit; cloned pretrain can update."""
+    pytest.importorskip("torch")
+    from sktime.forecasting.rbf import RBFForecaster
+
+    y_panel = _make_panel()
+    y = _make_series(n_timepoints=24)
+    forecaster = RBFForecaster(
+        mode="direct", pred_len=3, epochs=1, window_length=4, batch_size=4
+    )
+    forecaster.pretrain(y_panel, fh=[1, 2, 3])
+    assert forecaster._pretrain_pred_len == 3
+
+    forecaster.fit(y, fh=[1, 2])
+    # second fit used to fail: network kept 3 outputs, targets rebuilt as 2
+    forecaster.fit(y, fh=[1, 2])
+    assert forecaster._pretrain_pred_len == 3
+    assert forecaster.network.pred_len == 3
+    pred = forecaster.predict(fh=[1, 2, 3])
+    assert len(pred) == 3
+
+    cloned = forecaster.clone()
+    assert cloned._pretrain_pred_len == 3
+    cloned.pretrain(y_panel, fh=[1, 2, 3])
+    assert cloned.state == "pretrained"

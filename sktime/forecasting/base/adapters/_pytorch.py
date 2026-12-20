@@ -53,7 +53,11 @@ class BaseDeepNetworkPyTorch(BaseForecaster):
         "capability:update": True,
         # weights live on ``network`` (no trailing ``_``); protect them on
         # state-aware reset/clone so a second fit after pretrain keeps them
-        "pretrain:fitted_params": ["network", "n_pretrain_instances_"],
+        "pretrain:fitted_params": [
+            "network",
+            "n_pretrain_instances_",
+            "_pretrain_pred_len",
+        ],
         # CI and testing tags
         # -------------------
         "tests:vm": True,
@@ -239,6 +243,9 @@ class BaseDeepNetworkPyTorch(BaseForecaster):
 
         all_series = _get_series_from_panel(y)
         dataloader = self._build_panel_dataloader(y, all_series, pred_len)
+
+        # Clone copies ``network`` but not criterion/optimizer; rebuild those.
+        self._init_network(pred_len)
 
         # Continue training
         self.network.train()
