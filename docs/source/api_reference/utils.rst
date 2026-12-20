@@ -136,10 +136,11 @@ Estimator Validity Checking
 
     check_estimator
 
-Profiling
----------
+Profiling and Output Parity
+---------------------------
 
-Utilities to measure time, memory and call counts of estimators.
+Utilities to measure time, memory and call counts of estimators, and to check that
+two implementations have the same outputs.
 
 :mod:`sktime.utils.profiling`
 
@@ -154,4 +155,6 @@ Utilities to measure time, memory and call counts of estimators.
     :template: function.rst
 
     measure
+    check_parity
+    compare_outputs
     profile_classifier

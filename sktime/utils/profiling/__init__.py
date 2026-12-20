@@ -2,5 +2,11 @@
 
 from ._classifier import profile_classifier
 from ._measure import measure
+from ._parity import check_parity, compare_outputs
 
-__all__ = ["measure", "profile_classifier"]
+__all__ = [
+    "check_parity",
+    "compare_outputs",
+    "measure",
+    "profile_classifier",
+]
