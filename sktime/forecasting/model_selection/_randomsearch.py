@@ -36,13 +36,19 @@ class ForecastingRandomizedSearchCV(BaseGridSearch):
         or lists of parameters to try. Distributions must provide a ``rvs``
         method for sampling (such as those from scipy.stats.distributions).
 
-        * If a list is given, it is sampled uniformly.
-        * If a list of dicts is given, first a dict is sampled uniformly, and
-          then a parameter is sampled using that dict as above.
+        * If all parameter values are lists, entries in the finite parameter grid
+          are sampled without replacement. A list of dictionaries defines the
+          combined grid, so dictionaries with more combinations contribute more
+          entries.
+        * If any parameter value is a distribution, sampling is with replacement.
+          For each draw, one dictionary is selected uniformly if a list of
+          dictionaries is given, then each parameter is independently sampled
+          from its list or distribution.
 
     n_iter : int, default=10
-        Number of parameter settings that are sampled. n_iter trades
-        off runtime vs quality of the solution.
+        Number of parameter settings to sample. If all values are lists and
+        the grid has fewer than ``n_iter`` entries, all entries are evaluated
+        instead. Increasing ``n_iter`` trades runtime for broader search.
 
     scoring : sktime metric (BaseMetric), str, or callable, optional (default=None)
         scoring metric to use in tuning the forecaster
@@ -166,10 +172,10 @@ class ForecastingRandomizedSearchCV(BaseGridSearch):
             - "mute_warnings": bool, default=False; if True, suppresses warnings
 
     random_state : int, RandomState instance or None, default=None
-        Pseudo random number generator state used for random uniform sampling
-        from lists of possible values instead of scipy.stats distributions.
-        Pass an int for reproducible output across multiple
-        function calls.
+        Random number generator state used for parameter sampling, including
+        SciPy distributions that accept a random state. Pass an integer for
+        reproducible candidate samples across calls with the same search space.
+        This does not by itself set the random state of the forecaster.
 
     Attributes
     ----------
@@ -216,7 +222,7 @@ class ForecastingRandomizedSearchCV(BaseGridSearch):
     >>> y_pred = rscv.predict(fh)
 
     Advanced randomized search with a ``scipy.stats`` distribution for a
-    continuous hyperparameter, on a pipeline forecaster:
+    integer-valued hyperparameter, on a pipeline forecaster:
 
     >>> from scipy.stats import randint
     >>> from sktime.datasets import load_shampoo_sales
