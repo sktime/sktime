@@ -55,8 +55,8 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
     Parameters
     ----------
     sp : int, default=1
-        Seasonal periodicity of the data. ``sp=1`` corresponds to the
-        standard random-walk naive forecast.
+        Seasonal periodicity of the data, must be an integer >= 1.
+        ``sp=1`` corresponds to the standard random-walk naive forecast.
 
     eps : float, default=None
         Numerical epsilon used in denominator to avoid division by zero.
@@ -155,6 +155,11 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
             Naive seasonal forecast values.
         """
         sp = self.sp
+        if isinstance(sp, bool) or not isinstance(sp, (int, np.integer)) or sp < 1:
+            raise ValueError(
+                f"Seasonal periodicity sp must be an integer >= 1, but got {sp!r}."
+            )
+
         n = y_true.shape[0]
         y_train_vals = y_train.values
         y_true_vals = y_true.values
