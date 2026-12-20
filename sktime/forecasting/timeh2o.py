@@ -156,7 +156,7 @@ class TimeH2OForecaster(BaseForecaster):
     ...     device="cpu", license_accepted=True
     ... )
     >>> forecaster.fit(load_airline())  # doctest: +SKIP
-    >>> forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> forecaster.predict(fh=3)  # doctest: +SKIP
     >>> forecaster.predict_quantiles(fh=[1, 3], alpha=[0.1, 0.5, 0.9])  # doctest: +SKIP
     """
 
