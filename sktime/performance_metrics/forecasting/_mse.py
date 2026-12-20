@@ -10,6 +10,33 @@ the lower the better.
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 
 
+def _squared_errors(y_true, y_pred):
+    """Compute squared residuals without fixed-width integer overflow."""
+    integer_columns = y_true.select_dtypes(include="integer").columns.intersection(
+        y_pred.select_dtypes(include="integer").columns
+    )
+    if integer_columns.empty:
+        return (y_true - y_pred) ** 2
+
+    errors = y_true.drop(columns=integer_columns) - y_pred.drop(columns=integer_columns)
+    max_exact = 2**53  # Float64 can represent every integer up to this magnitude.
+    for column in integer_columns:
+        actual, predicted = y_true[column], y_pred[column]
+        if (
+            actual.between(-max_exact, max_exact).all()
+            and predicted.between(-max_exact, max_exact).all()
+        ):
+            errors[column] = actual.astype("float64") - predicted.astype("float64")
+        else:
+            # Subtract as Python integers to keep small differences at large offsets.
+            residual = actual.astype(object) - predicted.astype(object)
+            errors[column] = residual.mask(residual.isna(), float("nan")).astype(
+                "float64"
+            )
+
+    return errors.reindex(columns=y_true.columns) ** 2
+
+
 class MeanSquaredError(BaseForecastingErrorMetric):
     r"""Mean squared error (MSE) or root mean squared error (RMSE).
 
@@ -173,7 +200,7 @@ class MeanSquaredError(BaseForecastingErrorMetric):
         """
         multioutput = self.multioutput
 
-        raw_values = (y_true - y_pred) ** 2
+        raw_values = _squared_errors(y_true, y_pred)
         raw_values = self._get_weighted_df(raw_values, **kwargs)
         msqe = raw_values.mean()
 
@@ -211,7 +238,7 @@ class MeanSquaredError(BaseForecastingErrorMetric):
         """
         multioutput = self.multioutput
 
-        raw_values = (y_true - y_pred) ** 2
+        raw_values = _squared_errors(y_true, y_pred)
 
         if self.square_root:
             n = raw_values.shape[0]

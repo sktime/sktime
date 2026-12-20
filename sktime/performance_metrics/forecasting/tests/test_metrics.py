@@ -238,6 +238,50 @@ def test_mse_evaluate_by_index_rmse_pseudo_values():
 
 
 @pytest.mark.parametrize(
+    "dtype, actual, forecast",
+    [
+        ("int32", 50_000, 0),
+        ("int64", -(2**63), 2**63 - 1),
+        ("int64", 2**53 + 1, 2**53),
+        ("UInt64", 0, 2**64 - 1),
+    ],
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_mse_integer_inputs(dtype, actual, forecast, square_root):
+    """Both scoring paths handle integer differences and squares without overflow."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    index = pd.period_range("2000-01", periods=2, freq="M")
+    y_true = pd.Series(actual, index=index, dtype=dtype)
+    y_pred = pd.Series(forecast, index=index, dtype=dtype)
+    error = abs(actual - forecast)
+    expected = float(error if square_root else error**2)
+
+    metric = MeanSquaredError(square_root=square_root)
+    assert metric(y_true, y_pred) == pytest.approx(expected)
+    result = metric.evaluate_by_index(y_true, y_pred)
+    pd.testing.assert_index_equal(result.index, index)
+    np.testing.assert_allclose(result.to_numpy(), [expected, expected])
+
+
+def test_mse_preserves_column_order_with_integer_and_float_data():
+    """Keep the input column order when handling integer columns separately."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    y_true = pd.DataFrame(
+        {"units": np.array([50_000, 60_000], dtype="int32"), "rate": [1.0, 2.0]}
+    )
+    y_pred = pd.DataFrame(
+        {"units": np.array([0, 10_000], dtype="int32"), "rate": [0.5, 1.0]}
+    )
+    expected = pd.DataFrame({"units": [2.5e9, 2.5e9], "rate": [0.25, 1.0]})
+
+    metric = MeanSquaredError(multioutput="raw_values")
+    pd.testing.assert_frame_equal(metric.evaluate_by_index(y_true, y_pred), expected)
+    np.testing.assert_allclose(metric(y_true, y_pred), expected.mean().to_numpy())
+
+
+@pytest.mark.parametrize(
     "metric_name",
     [
         "median_squared_error",
