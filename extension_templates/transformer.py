@@ -250,15 +250,6 @@ class MyTransformer(BaseTransformer):
         # valid values: boolean True (yes), False (no)
         # if True, implement _update for on-line / stream updates
         #
-        # capability:bootstrap_index = bootstrap can return bootstrap indices?
-        "capability:bootstrap_index": False,
-        # valid values: boolean True (yes), False (no)
-        # only for bootstrap transformers with a return_indices parameter
-        #
-        # capability:hierarchical_reconciliation = reconciles hierarchical series?
-        "capability:hierarchical_reconciliation": False,
-        # valid values: boolean True (yes), False (no)
-        #
         # handles-missing-data = can the transformer handle missing data (np or pd.NA)?
         "capability:missing_values": False,  # can estimator handle missing data?
         # valid values: boolean True (yes), False (no)
