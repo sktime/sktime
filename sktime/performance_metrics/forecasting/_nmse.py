@@ -192,14 +192,21 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         sqe = self._get_weighted_df(sqe, **kwargs)
 
         mse = sqe.mean(axis=0)
-        y_dev = (y_true - y_true.mean()) ** 2
+        mean = y_true.mean()
+        centered = y_true - mean
+        y_dev = centered**2
         y_var = np.maximum(y_dev.mean(), eps)
         nmse = (mse / y_var).pow(0.5)
 
         mse_jack = (sqe.sum(axis=0) - sqe) / (n - 1)
-        # Removing a point shifts the mean of the remaining observations.
-        # Subtract its squared deviation plus the correction for that shift.
-        y_var_jack = (y_dev.sum(axis=0) - y_dev - y_dev / (n - 1)) / (n - 1)
+        # Centered values need not sum to zero when the mean rounds.
+        # Expand the squared deviations about the rounded leave-one-out
+        # mean, retaining the cross term for the remaining observations.
+        offset = (centered.sum(axis=0) - centered) / (n - 1)
+        shift = (mean + offset) - mean
+        mean_sq = (y_dev.sum(axis=0) - y_dev) / (n - 1)
+        y_var_jack = mean_sq - 2 * shift * offset + shift**2
+
         # Subtracting a dominant term can erase the entire remainder. Only
         # one term per column can dominate each sum, so recompute those
         # exclusions directly and keep the cost linear in the input size.

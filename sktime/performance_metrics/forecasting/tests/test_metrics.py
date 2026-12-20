@@ -361,12 +361,21 @@ def test_nmse_class():
     reason="Run if performance_metrics module has changed.",
 )
 @pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
-def test_nmse_by_index_matches_leave_one_out(multioutput):
+@pytest.mark.parametrize(
+    "actual, error",
+    [
+        ({"a": [10, 12, 14, 20], "b": [3, 5, 1, 7]}, [[1, -1], [1, 2], [1, 0], [1, 1]]),
+        ({"a": [1e16, 1e16 + 2, 1e16 + 4]}, 2),
+        ({"a": [1e16, 1e16 + 2]}, 1),
+    ],
+    ids=["multivariate", "rounded-subset-mean", "rounded-full-mean"],
+)
+def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
     """Each jackknife score must use the mean of the remaining observations."""
     from sktime.performance_metrics.forecasting import MSEnormalizedBySD
 
-    y_true = pd.DataFrame({"a": [10, 12, 14, 20], "b": [3, 5, 1, 7]})
-    y_pred = pd.DataFrame({"a": [9, 11, 13, 19], "b": [4, 3, 1, 6]})
+    y_true = pd.DataFrame(actual)
+    y_pred = y_true - np.asarray(error)
     metric = MSEnormalizedBySD(multioutput=multioutput)
     n = len(y_true)
     full = metric(y_true, y_pred)
