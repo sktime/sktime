@@ -3,10 +3,10 @@
 
 import pandas as pd
 
-from sktime.base._meta import _HeterogenousMetaEstimator
 from sktime.datatypes import ALL_TIME_SERIES_MTYPES, mtype_to_scitype
 from sktime.forecasting.base import BaseForecaster
 from sktime.forecasting.base._delegate import _DelegatedForecaster
+from sktime.forecasting.compose._category_steps import _CategoryForecasterSteps
 from sktime.registry import coerce_scitype
 
 __author__ = ["fkiraly", "felipeangelimvieira"]
@@ -155,7 +155,7 @@ class ForecastByLevel(_DelegatedForecaster):
         return params
 
 
-class GroupbyCategoryForecaster(BaseForecaster, _HeterogenousMetaEstimator):
+class GroupbyCategoryForecaster(_CategoryForecasterSteps, BaseForecaster):
     """Choosing a global forecaster based on category or cluster of time series.
 
     Programmatic generalization of "cluster then apply forecaster" approach,
@@ -379,7 +379,24 @@ class GroupbyCategoryForecaster(BaseForecaster, _HeterogenousMetaEstimator):
 
     @property
     def steps_(self):
-        return [self._coerce_estimator_tuple(self.transformer_)] + self._forecasters
+        """List of (str name, estimator) tuples, for the fitted components.
+
+        Only fitted estimators are included: the transformer, and the forecasters
+        that were fitted to a category of the data. Categories without data are
+        not fitted, and are therefore not included.
+
+        Returns
+        -------
+        steps : list of tuple (str, sktime estimator)
+            list of (step name, fitted estimator) tuples
+        """
+        steps = []
+        transformer_ = getattr(self, "transformer_", None)
+        if transformer_ is not None and transformer_.is_fitted:
+            steps.append(("transformer", transformer_))
+        forecasters_ = getattr(self, "forecasters_", {})
+        steps += self._fitted_forecaster_steps(forecasters_)
+        return steps
 
     def _fit(self, y, X=None, fh=None):
         """Fit forecaster to training data.
@@ -628,42 +645,6 @@ class GroupbyCategoryForecaster(BaseForecaster, _HeterogenousMetaEstimator):
             y_preds.append(y_pred)
         y_preds = pd.concat(y_preds, axis=0).sort_index()
         return y_preds
-
-    @property
-    def _forecasters(self):
-        """Provides an internal list of the forecasters available.
-
-        Each list item is a tuple of the format (category, forecaster)
-        where the category for which the respective forecaster is chosen
-        and the forecaster itself as the values for each tuple.
-
-        Returns
-        -------
-        forecasters : list[tuple[str, strsktime forecasters]]
-            The list of forecasters which is returned. Also includes the
-            fallback forecaster with the category: "fallback_forecaster"
-        """
-        return list(self.forecasters.items()) + [
-            ("fallback_forecaster", self.fallback_forecaster)
-        ]
-
-    @_forecasters.setter
-    def _forecasters(self, new_forecasters):
-        """Provide new values for the forecasters.
-
-        Parameters
-        ----------
-        new_forecasters : list[tuple[str, strsktime forecasters]]
-            The list of new forecasters to update the object's forecasters with
-        """
-        # Accepting in possible new forecasters
-        for category, forecaster in new_forecasters:
-            # We assign this in a different way
-            if category != "fallback_forecaster":
-                self.forecasters[category] = forecaster
-
-            else:
-                self.fallback_forecaster = forecaster
 
     def _loc_group(self, df: pd.DataFrame, group: pd.DataFrame | None):
         """
