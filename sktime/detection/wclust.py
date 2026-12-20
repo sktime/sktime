@@ -272,7 +272,7 @@ class WindowSegmenter(BaseDetector):
                 labels = self._clusterer_.predict(win_x)
             flabel = _finalLabels(labels, self._window_size, X)
             flabel = pd.Series(flabel.flatten(), index=X.index)
-        current_label = flabel[0]
+        current_label = flabel.iloc[0]
 
         start_idx = 0
         intervals = []
