@@ -51,7 +51,6 @@ class ClusterSegmenter(BaseDetector):
         # -----------------
         "tests:skip_by_name": [
             "test_non_state_changing_method_contract",
-            "test_doctest_examples",
             "test_predict_points",
             "test_predict_segments",
             "test_transform_output_type",

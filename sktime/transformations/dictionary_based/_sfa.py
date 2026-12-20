@@ -103,7 +103,7 @@ class SFA(BaseTransformer):
     >>> import numpy as np
     >>> from sktime.transformations.dictionary_based._sfa import SFA
     >>> X = np.random.rand(5, 1, 20)
-    >>> y = ["a", "b", "a", "b", "a"]
+    >>> y = np.array(["a", "b", "a", "b", "a"])
     >>> transformer = SFA(word_length=4, alphabet_size=4, window_size=10)
     >>> X_transformed = transformer.fit_transform(X, y)  # doctest: +SKIP
     """

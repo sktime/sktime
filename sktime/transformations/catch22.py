@@ -309,7 +309,6 @@ class Catch22(BaseTransformer):
         # -----------------
         "tests:vm": True,
         "tests:libs": ["sktime.transformations._catch22_numba"],
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(
