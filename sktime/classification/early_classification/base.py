@@ -621,7 +621,7 @@ class BaseEarlyClassifier(BaseEstimator):
         Parameters
         ----------
         X : input data for the classifier
-        X_mtype : str, a Panel mtype string, e.g., "pd_multiindex", "numpy3D"
+        X_mtype : str, a Panel mtype string, e.g., "pd-multiindex", "numpy3D"
 
         Returns
         -------

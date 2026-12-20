@@ -741,13 +741,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             * Entries are quantile forecasts, for var in col index,
               at quantile probability in second col index, for the row index.
         """
-        if not self.get_tag("capability:pred_int"):
-            raise NotImplementedError(
-                f"{self.__class__.__name__} does not have the capability to return "
-                "quantile predictions. If you "
-                "think this estimator should have the capability, please open "
-                "an issue on sktime."
-            )
         self.check_is_fitted()
 
         # input checks and conversions
@@ -845,13 +838,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
               Upper/lower interval end forecasts are equivalent to
               quantile forecasts at alpha = 0.5 - c/2, 0.5 + c/2 for c in coverage.
         """
-        if not self.get_tag("capability:pred_int"):
-            raise NotImplementedError(
-                f"{self.__class__.__name__} does not have the capability to return "
-                "prediction intervals. If you "
-                "think this estimator should have the capability, please open "
-                "an issue on sktime."
-            )
         self.check_is_fitted()
 
         # input checks and conversions
@@ -941,13 +927,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             A variance forecast for given variable and fh index is a predicted
             marginal variance for that variable and index, given observed data.
         """
-        if not self.get_tag("capability:pred_int"):
-            raise NotImplementedError(
-                f"{self.__class__.__name__} does not have the capability to return "
-                "variance predictions. If you "
-                "think this estimator should have the capability, please open "
-                "an issue on sktime."
-            )
         self.check_is_fitted()
 
         # input checks and conversions
@@ -1029,13 +1008,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             if marginal=True, will be marginal distribution by time point
             if marginal=False and implemented by method, will be joint
         """
-        if not self.get_tag("capability:pred_int"):
-            raise NotImplementedError(
-                f"{self.__class__.__name__} does not have the capability to return "
-                "fully probabilistic predictions. If you "
-                "think this estimator should have the capability, please open "
-                "an issue on sktime."
-            )
         self.check_is_fitted()
 
         if hasattr(self, "_is_vectorized") and self._is_vectorized:
