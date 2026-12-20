@@ -125,7 +125,7 @@ class StationarityVarianceRatio(BaseParamFitter):
             debiased=self.debiased,
         )
         self.test_statistic_ = result.stat
-        self.pvalue = result.pvalue
+        self.pvalue_ = result.pvalue
         self.stationary_ = result.pvalue > p_threshold
         self.used_lag_ = result._lags
 
