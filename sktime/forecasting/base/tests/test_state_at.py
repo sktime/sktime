@@ -275,3 +275,30 @@ def test_rbf_pretrain_pred_len_survives_refit_and_clone_pretrain():
     assert cloned._pretrain_pred_len == 3
     cloned.pretrain(y_panel, fh=[1, 2, 3])
     assert cloned.state == "pretrained"
+
+
+def test_ltsf_transformer_pretrain_metadata_survives_refit():
+    """LTSF Transformer keeps _pred_len metadata with the pretrained network."""
+    pytest.importorskip("torch")
+    from sktime.forecasting.ltsf import LTSFTransformerForecaster
+
+    y_panel = _make_panel()
+    y = _make_series(n_timepoints=24)
+    forecaster = LTSFTransformerForecaster(
+        seq_len=6,
+        context_len=3,
+        pred_len=3,
+        num_epochs=1,
+        batch_size=4,
+        d_model=8,
+        n_heads=2,
+        d_ff=16,
+        e_layers=1,
+        d_layers=1,
+    )
+    forecaster.pretrain(y_panel, fh=[1, 2, 3])
+    forecaster.fit(y, fh=[1, 2, 3])
+    forecaster.fit(y, fh=[1, 2, 3])
+    assert forecaster._pred_len == 3
+    assert forecaster._temporal_encoding is not None
+    assert len(forecaster.predict(fh=[1, 2, 3])) == 3
