@@ -36,7 +36,9 @@ def _find_closest_elements(a, b):
 
     while i < n:
         # Move pointer j in b to get the closest value to a[i]
-        while j + 1 < m and abs(b[j + 1] - a[i]) < abs(b[j] - a[i]):
+        while j + 1 < m and (
+            b[j + 1] == b[j] or abs(b[j + 1] - a[i]) < abs(b[j] - a[i])
+        ):
             j += 1
 
         # Append the closest value in b for a[i]
