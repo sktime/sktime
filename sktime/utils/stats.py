@@ -3,7 +3,6 @@
 """Statistical functionality used throughout sktime."""
 
 import numpy as np
-from sklearn.utils.extmath import stable_cumsum
 from sklearn.utils.validation import check_consistent_length
 
 __author__ = ["RNKuhns", "GuzalBulatova"]
@@ -52,7 +51,7 @@ def _weighted_percentile(array, sample_weight, percentile=50):
     sorted_weights = np.take_along_axis(sample_weight, sorted_idx, axis=0)
 
     # Find index of median prediction for each sample
-    weight_cdf = stable_cumsum(sorted_weights, axis=0)
+    weight_cdf = np.cumsum(sorted_weights, axis=0, dtype=np.float64)
     adjusted_percentile = percentile / 100 * weight_cdf[-1]
 
     # For percentile=0, ignore leading observations with sample_weight=0. GH20528
