@@ -136,6 +136,8 @@ class MyForecastingMetric(BaseForecastingErrorMetric):
         "requires-y-pred-benchmark": False,
         # whether the metric requires true labels y_true in evaluate
         # if False, the metric is unsupervised
+        # Forecasting metric evaluate() currently still requires y_true;
+        # requires_y_true=False is not supported by BaseForecastingErrorMetric.
         "requires_y_true": True,
         # whether the metric supports multivariate (multi-column) inputs
         "capability:multivariate": True,

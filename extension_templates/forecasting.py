@@ -177,6 +177,8 @@ class MyForecaster(BaseForecaster):
         # capability:categorical_in_y = can estimator handle categorical columns in y?
         "capability:categorical_in_y": False,
         # valid values: boolean True (yes), False (no)
+        # BaseForecaster rejects categorical endogenous y regardless of this tag.
+        # Setting True does not enable categorical targets.
         #
         # capability:non_contiguous_X = handle non-contiguous exogenous X?
         "capability:non_contiguous_X": True,
