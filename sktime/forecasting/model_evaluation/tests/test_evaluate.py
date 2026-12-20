@@ -307,7 +307,9 @@ def test_evaluate_update_new_global():
         )
 
 
-def test_evaluate_update_new_lag_pipeline():
+@pytest.mark.parametrize("splitter", [ExpandingWindowSplitter, SlidingWindowSplitter])
+@pytest.mark.parametrize("strategy", ["update", "update-new"])
+def test_evaluate_update_lag_pipeline(splitter, strategy):
     """Incremental updates use the preceding covariate to compute the lag."""
     y = pd.Series([0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], name="y")
     X = pd.DataFrame({"x": np.arange(len(y), dtype=float)})
@@ -320,13 +322,15 @@ def test_evaluate_update_new_lag_pipeline():
     )
     result = evaluate(
         pipeline,
-        ExpandingWindowSplitter(initial_window=4, fh=1),
+        splitter(1, 4),
         y,
         X=X,
-        strategy="update-new",
+        strategy=strategy,
         scoring=MeanAbsoluteError(),
+        return_data=True,
         error_score="raise",
     )
+    pd.testing.assert_series_equal(pd.concat(result["y_pred"].tolist()), y.iloc[4:])
     np.testing.assert_allclose(result["test_MeanAbsoluteError"], 0, atol=1e-12)
 
 
