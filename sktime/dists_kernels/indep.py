@@ -186,7 +186,7 @@ class IndepDist(BasePairwiseTransformerPanel):
         X_cols = _variable_names(X)
         X2_cols = None if X2 is None else _variable_names(X2)
         # numpy panels become var_0/var_1; pair those with named columns by position.
-        # If both sides share the same names, keep label alignment even if order differs.
+        # Shared names stay label-aligned even if column order differs.
         pair_by_position = (
             X2_cols is not None
             and len(X_cols) == len(X2_cols)
