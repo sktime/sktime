@@ -539,6 +539,14 @@ See next section for foundation models.
     LTSFNLinearForecaster
     LTSFTransformerForecaster
 
+.. currentmodule:: sktime.forecasting.graph_ar
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    GraphARForecaster
+
 .. currentmodule:: sktime.forecasting.xlstm
 
 .. autosummary::
