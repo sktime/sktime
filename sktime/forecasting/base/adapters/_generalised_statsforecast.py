@@ -215,9 +215,14 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
             # training window, so subset before converting to numpy.
             if X is not None:
                 fh_steps = ForecastingHorizon(
-                    range(1, int(maximum_forecast_horizon) + 1), is_relative=True
+                    range(1, int(maximum_forecast_horizon) + 1),
+                    is_relative=True,
+                    freq=fh.freq,
                 )
-                X = X.loc[fh_steps.to_absolute_index(self.cutoff)]
+                x_index = fh_steps.to_absolute_index(self.cutoff)
+                # numpy future-only X is converted to RangeIndex(0..n-1)
+                if x_index.isin(X.index).all():
+                    X = X.loc[x_index]
                 X = X.to_numpy(copy=False)
             predictions = predict_method(maximum_forecast_horizon, X=X, **level_kw)
             point_predictions = predictions["mean"]

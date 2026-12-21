@@ -185,3 +185,48 @@ def test_statsforecast_autoarima_evaluate_exogenous_matches_oos_predict():
     )
     pd.testing.assert_series_equal(results["y_pred"].iloc[0], y_pred_oos)
     np.testing.assert_allclose(y_pred_oos.to_numpy(), y_test.to_numpy(), atol=0.2)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastAutoARIMA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_statsforecast_autoarima_predict_numpy_future_exogenous():
+    """Future-only numpy ``X`` must predict after conversion to a default RangeIndex.
+
+    ``_check_X_y`` converts numpy ``X`` to a DataFrame indexed ``0..n-1``.
+    Selecting rows by absolute forecast labels such as ``24..26`` then raises
+    ``KeyError``. Predictions must match the same future values given as an
+    indexed DataFrame.
+    """
+    n_train, horizon = 24, 3
+    x_train = np.linspace(-1.0, 1.0, n_train)
+    x_future = np.linspace(8.0, 10.0, horizon)
+    y_train = 2.0 + 3.0 * x_train
+    fh = list(range(1, horizon + 1))
+    forecaster = StatsForecastAutoARIMA(
+        d=0,
+        max_p=0,
+        max_q=0,
+        max_P=0,
+        max_Q=0,
+        start_p=0,
+        start_q=0,
+        seasonal=False,
+        stepwise=False,
+        n_jobs=1,
+    )
+    forecaster.fit(y_train, X=x_train.reshape(-1, 1), fh=fh)
+
+    X_future_np = x_future.reshape(-1, 1)
+    y_pred_np = forecaster.predict(fh=fh, X=X_future_np)
+    y_int_np = forecaster.predict_interval(fh=fh, X=X_future_np, coverage=0.9)
+
+    X_future_df = pd.DataFrame(
+        {"x": x_future}, index=pd.RangeIndex(n_train, n_train + horizon)
+    )
+    y_pred_df = forecaster.predict(fh=fh, X=X_future_df)
+    y_int_df = forecaster.predict_interval(fh=fh, X=X_future_df, coverage=0.9)
+
+    np.testing.assert_allclose(np.asarray(y_pred_np), np.asarray(y_pred_df))
+    np.testing.assert_allclose(np.asarray(y_int_np), np.asarray(y_int_df))
