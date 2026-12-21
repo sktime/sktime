@@ -667,6 +667,14 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
     assert forecaster._cur_X is None
     pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
 
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        forecaster.update_predict_single(y_new, fh=1, X=X_new)
+
+    pd.testing.assert_index_equal(forecaster.cutoff, cutoff_before)
+    pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
+    assert forecaster._cur_X is None
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
     # Vectorized local reducer should also reject X without changing cutoff/history.
     y_panel = y_dict["y_train_grp"]
     y_panel_fit = y_panel.groupby(level=0).head(10)
@@ -685,6 +693,37 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
     with pytest.raises(ValueError, match="cannot be passed in `update`"):
         local_forecaster.update(y_panel_new, X=X_panel_new)
     pd.testing.assert_index_equal(local_forecaster.cutoff, local_cutoff_before)
+
+
+@pytest.mark.parametrize("max_horizon", [None, 2])
+def test_slice_global_direct_horizon_interleaved_panel(max_horizon):
+    """Ensure interleaved panel rows pair features and targets within each series."""
+    idx = pd.MultiIndex.from_tuples(
+        [
+            ("A", 0),
+            ("B", 0),
+            ("A", 1),
+            ("B", 1),
+            ("A", 2),
+            ("A", 3),
+            ("B", 2),
+            ("B", 3),
+        ],
+        names=["series", "time"],
+    )
+    Xt = pd.DataFrame({"x": np.arange(len(idx), dtype=float)}, index=idx)
+    yt = pd.DataFrame({"y": np.arange(len(idx), dtype=float)}, index=idx)
+
+    Xt_cut, yt_cut = _slice_global_direct_horizon(
+        Xt, yt, horizon=2, max_horizon=max_horizon
+    )
+    assert len(Xt_cut) == len(yt_cut) == 6
+    assert list(Xt_cut.index.get_level_values("series")) == list(
+        yt_cut.index.get_level_values("series")
+    )
+    assert list(Xt_cut.index.get_level_values("time") + 1) == list(
+        yt_cut.index.get_level_values("time")
+    )
 
 
 @pytest.mark.parametrize(

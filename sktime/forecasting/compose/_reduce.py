@@ -309,14 +309,24 @@ class _Reducer(_BaseWindowForecaster):
             return all(est._fit_with_X for est in self.forecasters_.to_numpy().ravel())
         return self._fit_with_X
 
-    def update(self, y, X=None, update_params=True):
-        """Update forecaster while rejecting exogenous ``X`` added post-fit."""
-        self.check_is_fitted()
+    def _check_update_exog(self, X):
+        """Reject exogenous ``X`` passed to update methods after target-only fit."""
         if X is not None and not self._was_fit_with_X():
             raise ValueError(
                 "Exogenous `X` cannot be passed in `update` after fitting without `X`."
             )
+
+    def update(self, y, X=None, update_params=True):
+        """Update forecaster while rejecting exogenous ``X`` added post-fit."""
+        self.check_is_fitted()
+        self._check_update_exog(X)
         return super().update(y, X=X, update_params=update_params)
+
+    def update_predict_single(self, y, fh=None, X=None, update_params=True):
+        """Update and predict while rejecting exogenous ``X`` added post-fit."""
+        self.check_is_fitted()
+        self._check_update_exog(X)
+        return super().update_predict_single(y, fh=fh, X=X, update_params=update_params)
 
     def _format_global_regressor_input(self, X_df):
         """Format global feature DataFrame for the wrapped regressor scitype."""
@@ -1922,21 +1932,29 @@ def _slice_global_direct_horizon(Xt, yt, horizon, max_horizon=None):
     if isinstance(Xt.index, pd.MultiIndex):
         levels = list(range(Xt.index.nlevels - 1))
         grouped = Xt.iloc[:, 0].groupby(level=levels, sort=False)
-        pos = grouped.cumcount()
-        size = grouped.transform("size")
+        pos = grouped.cumcount().to_numpy()
+        size = grouped.transform("size").to_numpy()
+        group_id = grouped.ngroup().to_numpy()
     else:
         size = len(Xt)
         pos = np.arange(size)
+        group_id = None
 
-    x_mask = np.asarray(pos < (size - max_offset))
-    y_mask = np.asarray((pos >= offset) & (pos < (size - tail_trim_y)))
+    x_idx = np.flatnonzero(pos < (size - max_offset))
+    y_idx = np.flatnonzero((pos >= offset) & (pos < (size - tail_trim_y)))
 
-    if not np.any(x_mask):
+    if len(x_idx) == 0:
         raise ValueError(
             "The `window_length` and `fh` are incompatible with the length of `y`"
         )
 
-    return Xt.iloc[x_mask], yt.iloc[y_mask]
+    if group_id is not None:
+        # Order both selections by (series, within-series position) so interleaved
+        # panel rows never pair features from one series with another's target.
+        x_idx = x_idx[np.lexsort((pos[x_idx], group_id[x_idx]))]
+        y_idx = y_idx[np.lexsort((pos[y_idx], group_id[y_idx]))]
+
+    return Xt.iloc[x_idx], yt.iloc[y_idx]
 
 
 def _cut_df(X, n_obs=1, type="tail"):
