@@ -162,7 +162,7 @@ class CiscoTSMForecaster(BaseForecaster):
     def __dynamic_tags__(self):
         """Set tags that depend on constructor parameters."""
         if self.ignore_deps:
-            self.set_tags(python_dependencies=None, python_version=None)
+            self.set_tags(python_dependencies=[], python_version=None)
 
     def __getstate__(self):
         """Return state for pickling, excluding the heavy model object."""
