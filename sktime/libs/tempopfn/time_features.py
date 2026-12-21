@@ -4,7 +4,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import scipy.fft as fft
-import torch
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
 from scipy.signal import find_peaks
 
 from ._gluonts_time_features import (

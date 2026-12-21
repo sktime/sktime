@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 
 import numpy as np
-import torch
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
 
 from .frequency import Frequency
 

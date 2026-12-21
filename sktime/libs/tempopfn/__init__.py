@@ -12,7 +12,10 @@ sktime migration: 2026, December
 Original authors: Vladyslav Moroshan, Julien Siems, Arber Zela,
 Timur Carstensen, Frank Hutter
 
-All code contained in this directory is released under the license below:
+Vendored TempoPFN code and ``_gluonts_time_features.py`` (from GluonTS 0.16.2)
+are released under the Apache 2.0 license below. ``_fla.py`` adapts
+flash-linear-attention (https://github.com/fla-org/flash-linear-attention)
+and is released under the MIT license in that file.
 
                                  Apache License
                            Version 2.0, January 2004
@@ -216,3 +219,28 @@ All code contained in this directory is released under the license below:
    See the License for the specific language governing permissions and
    limitations under the License.
 """
+
+from skbase.utils.dependencies import _check_soft_dependencies
+
+__all__ = [
+    "TimeSeriesModel",
+    "load_tempopfn",
+    "tiny_tempopfn",
+]
+
+if _check_soft_dependencies(
+    ["torch", "huggingface_hub", "einops"], severity="none"
+):
+    from sktime.libs.tempopfn.loading import load_tempopfn, tiny_tempopfn
+    from sktime.libs.tempopfn.model import TimeSeriesModel
+else:
+
+    class TimeSeriesModel:
+        """Placeholder for TimeSeriesModel."""
+
+    def load_tempopfn(*args, **kwargs):
+        """Act as a placeholder for load_tempopfn."""
+
+    def tiny_tempopfn(*args, **kwargs):
+        """Act as a placeholder for tiny_tempopfn."""
+

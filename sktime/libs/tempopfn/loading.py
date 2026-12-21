@@ -8,7 +8,7 @@ from skbase.utils.dependencies import _safe_import
 torch = _safe_import("torch")
 hf_hub_download = _safe_import("huggingface_hub.hf_hub_download")
 
-from sktime.libs.tempopfn.model import TimeSeriesModel
+from .model import TimeSeriesModel
 
 CONFIG_FILE = "config.json"
 CHECKPOINT_FILE = "models/checkpoint_38M.pth"

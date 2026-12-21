@@ -1,4 +1,6 @@
-import torch.nn as nn
+from skbase.utils.dependencies import _safe_import
+
+nn = _safe_import("torch.nn")
 
 from .configuration_gated_deltaproduct import GatedDeltaProductConfig
 from .modeling_gated_deltaproduct import (

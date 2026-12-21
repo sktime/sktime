@@ -296,6 +296,7 @@ exclude = [
   "examples/blog_posts/*",
   "sktime/libs/tbats/*",
   "sktime/libs/timestral/*",
+  "sktime/libs/tempopfn/*",
 ]
 target-version = "py311"
 extend-include = ["*.ipynb"]

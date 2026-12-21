@@ -1,5 +1,7 @@
-import torch
-import torch.nn as nn
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
+nn = _safe_import("torch.nn")
 
 from ._fla import GatedMLP
 from .blocks import GatedDeltaProductEncoder

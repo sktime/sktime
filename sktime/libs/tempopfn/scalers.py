@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 
-import torch
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
 
 
 class BaseScaler(ABC):

@@ -5,10 +5,13 @@ from __future__ import annotations
 import math
 import warnings
 
-import torch
-import torch.nn as nn
-from einops import rearrange, repeat
-from torch.nn import functional as F
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
+nn = _safe_import("torch.nn")
+F = _safe_import("torch.nn.functional")
+rearrange = _safe_import("einops.rearrange", pkg_name="einops")
+repeat = _safe_import("einops.repeat", pkg_name="einops")
 
 from ._fla import (
     FusedRMSNormGated,

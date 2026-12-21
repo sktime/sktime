@@ -52,6 +52,11 @@ This folder contains libraries directly distributed with, and maintained by, `sk
   Unofficial fork of partial code specific to the forecaster. An official package on pypi is not available.
   Licensed under Apache 2.0.
 
+* `tempopfn` - partial fork of TempoPFN, from [automl/TempoPFN](https://github.com/automl/TempoPFN)
+  (commit `5969ec6ddbded5a8d2976d42504c1ae436a2f1b3`). Unofficial fork of inference
+  code specific to the forecaster. An official package on pypi is not available.
+  Licensed under Apache 2.0.
+
 * `time_llm` - partial fork of the `time_llm` package, from [KimMeen/time-LLM](https://github.com/KimMeen/Time-LLM). Unofficial fork of partial code
   specific to the forecaster. An official package on pypi is not available.
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-import torch
-import torch.nn as nn
+from skbase.utils.dependencies import _safe_import
+
+torch = _safe_import("torch")
+nn = _safe_import("torch.nn")
 
 from ._fla import GatedMLP as GatedDeltaProductMLP
 from ._fla import RMSNorm
