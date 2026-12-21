@@ -1201,9 +1201,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             _fh is not None
             and not _fh.is_relative
             and self._state == "fitted"
-            and self._cutoff is not None
+            and self.cutoff is not None
         ):
-            _fh = _fh.to_relative(self._cutoff)
+            _fh = _fh.to_relative(self.cutoff)
 
         return self._pretrain_and_track(y=y_inner, X=X_inner, fh=_fh)
 
