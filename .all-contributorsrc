@@ -3820,7 +3820,11 @@
       "name": "Srujan Patwardhan",
       "avatar_url": "https://avatars.githubusercontent.com/u/131141745?v=4",
       "profile": "https://github.com/srupat",
-      "contributions": ["code", "doc", "bug"]
+      "contributions": [
+        "code",
+        "doc",
+        "bug"
+      ]
     },
     {
       "login": "Spandan-Mishra",
@@ -4194,11 +4198,11 @@
       ]
     },
     {
-      "login":"Ayushagrawal-cse",
+      "login": "Ayushagrawal-cse",
       "name": "Ayush Agrawal",
       "avatar_url": "https://avatars.githubusercontent.com/u/191835489?v=4",
-      "profile" : "https://www.linkedin.com/in/bgp-ayush-agrawal/",
-      "contributions" : [
+      "profile": "https://www.linkedin.com/in/bgp-ayush-agrawal/",
+      "contributions": [
         "code"
       ]
     },
@@ -4536,6 +4540,28 @@
       "profile": "https://github.com/maitry-gami",
       "contributions": [
         "doc"
+      ]
+    },
+    {
+      "login": "Me-Priyank",
+      "name": "Priyank Verma",
+      "avatar_url": "https://avatars.githubusercontent.com/u/143987856?v=4",
+      "profile": "https://github.com/Me-Priyank",
+      "contributions": [
+        "bug",
+        "code",
+        "maintenance",
+        "security"
+      ]
+    },
+    {
+      "login": "Sinan53x",
+      "name": "Sinan Turna",
+      "avatar_url": "https://avatars.githubusercontent.com/u/189102964?v=4",
+      "profile": "https://github.com/Sinan53x",
+      "contributions": [
+        "doc",
+        "maintenance"
       ]
     },
     {
