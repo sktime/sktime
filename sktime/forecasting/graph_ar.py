@@ -50,9 +50,10 @@ class GraphARForecaster(BaseForecaster):
 
     Notes
     -----
-    With ``remember_data=False``, updates refresh the lag window without
-    retraining. With stored training history, ``update_params=True`` uses
-    the base forecaster's refit behavior.
+    Updates must provide the same target columns as the training data. They
+    refresh the lag window, including when an older observation is corrected.
+    With ``remember_data=True``, ``update_params=True`` also refits on all
+    stored observations.
 
     References
     ----------
@@ -76,6 +77,7 @@ class GraphARForecaster(BaseForecaster):
         "capability:multivariate": True,
         "capability:exogenous": False,
         "capability:insample": False,
+        "capability:update": True,
         "capability:random_state": True,
         "property:randomness": "derandomized",
         "requires-fh-in-fit": False,
@@ -177,12 +179,44 @@ class GraphARForecaster(BaseForecaster):
             columns=self._context_.columns,
         )
 
+    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
+        """Align converted updates to the fitted graph."""
+        X_inner, y_inner, X_schema, y_schema = super()._check_X_y(
+            X, y, y_inner_mtype, multivariate
+        )
+        if y_inner is None or not hasattr(self, "_context_"):
+            return X_inner, y_inner, X_schema, y_schema
+
+        columns = self._context_.columns
+        if (
+            len(y_inner.columns) != len(columns)
+            or not columns.isin(y_inner.columns).all()
+        ):
+            raise ValueError("Updates must provide the same target columns as fit.")
+        y_inner = y_inner.loc[:, columns]
+
+        # Arrays have no time index, so sktime's initial conversion starts at zero.
+        if isinstance(y, np.ndarray):
+            last_index = self._context_.index[-1]
+            if not isinstance(last_index, Integral):
+                raise ValueError("Array updates require an integer time index.")
+            start = last_index + 1
+            y_inner = y_inner.set_axis(pd.RangeIndex(start, start + len(y_inner)))
+        return X_inner, y_inner, X_schema, y_schema
+
+    def _update_y_X(self, y, X=None, enforce_index_type=None):
+        """Keep the forecast origin when correcting past observations."""
+        previous_cutoff = self.cutoff
+        super()._update_y_X(y, X, enforce_index_type)
+        if previous_cutoff is not None and self.cutoff[0] < previous_cutoff[0]:
+            self._set_cutoff(previous_cutoff)
+
     def _update(self, y, X=None, update_params=True):
         """Refresh the lag window, refitting when training history is stored."""
         if update_params and self.get_config()["remember_data"]:
-            return super()._update(y, X=X, update_params=True)
+            # The supplied graph is positional, so refit in the original column order.
+            return self._fit(self._y.loc[:, self._context_.columns])
 
-        y = y.reindex(columns=self._context_.columns)
         self._context_ = update_data(self._context_, y).iloc[-self.lags :].copy()
         return self
 

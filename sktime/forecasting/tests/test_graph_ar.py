@@ -80,3 +80,74 @@ def test_graph_ar_rejects_a_graph_with_the_wrong_size():
 
     with pytest.raises(ValueError, match="one row and column per series"):
         forecaster.fit(_example_series())
+
+
+@pytest.mark.parametrize("remember_data", [False, True])
+def test_graph_ar_rejects_different_update_columns(remember_data):
+    """Reject missing, extra, and renamed targets before changing the forecast."""
+    y = _example_series()
+    update = y.iloc[[-1]]
+    forecaster = GraphARForecaster(epochs=2, random_state=0).set_config(
+        remember_data=remember_data
+    )
+    forecaster.fit(y.iloc[:-1])
+    expected = forecaster.predict(fh=[1])
+
+    for invalid in (
+        update.drop(columns="flat"),
+        update.assign(extra=0.0),
+        update.rename(columns={"flat": "different"}),
+    ):
+        with pytest.raises(ValueError, match="same target columns"):
+            forecaster.update(invalid)
+        pd.testing.assert_frame_equal(forecaster.predict(fh=[1]), expected)
+
+    forecaster.update(update)
+    pd.testing.assert_index_equal(forecaster.predict(fh=[1]).columns, y.columns)
+
+
+def test_graph_ar_refit_preserves_graph_after_reordered_update():
+    """A reordered update re-fits with the original node identities."""
+    y = _example_series().loc[:, ["flat", "up", "down"]]
+    weights = np.array([[0, 1, 0], [0, 0, -1], [0, 0, 0]])
+    forecaster = GraphARForecaster(adjacency=weights, epochs=2, random_state=0)
+    forecaster.set_config(remember_data=True).fit(y.iloc[:-1])
+    expected = forecaster.clone().fit(y).predict(fh=[1, 2])
+    reordered = y.iloc[[-1]].loc[:, ["down", "flat", "up"]]
+
+    forecaster.update(reordered, update_params=True)
+
+    np.testing.assert_array_equal(forecaster.adjacency_, weights)
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), expected)
+
+
+def test_graph_ar_past_update_keeps_forecast_dates_aligned():
+    """A historical correction keeps the cutoff at the latest observation."""
+    y = _example_series().set_axis(pd.date_range("2020-01-01", periods=16, freq="D"))
+    forecaster = GraphARForecaster(epochs=2, random_state=0).set_config(
+        remember_data=False
+    )
+    forecaster.fit(y)
+    expected = forecaster.predict(fh=[1])
+    correction = y.iloc[[-2]].assign(up=100.0)
+
+    forecaster.update(correction, update_params=False)
+
+    actual = forecaster.predict(fh=[1])
+    pd.testing.assert_index_equal(actual.index, expected.index)
+    assert not np.allclose(actual, expected)
+
+
+def test_graph_ar_array_updates_append_observations():
+    """Array updates have an implicit index and append to the fitted history."""
+    y = _example_series().reset_index(drop=True).to_numpy()
+    forecaster = GraphARForecaster(epochs=2, random_state=0).set_config(
+        remember_data=True
+    )
+    forecaster.fit(y[:-1])
+    expected = forecaster.clone().fit(y).predict(fh=[1, 2])
+
+    forecaster.update(y[-1:])
+
+    assert forecaster.cutoff[0] == len(y) - 1
+    np.testing.assert_allclose(forecaster.predict(fh=[1, 2]), expected)
