@@ -326,6 +326,8 @@ class FABBA(BaseTransformer):
         """
         if not isinstance(X, list):
             raise ValueError("X should be a list of Series or DataFrames")
+        if any(len(series) < 2 for series in X):
+            raise ValueError("FABBA requires series of length at least 2.")
 
         # Get number of processors to use
         n_jobs = self.n_jobs
@@ -1120,6 +1122,8 @@ class FABBA(BaseTransformer):
         """
         if not isinstance(X, list):
             raise ValueError("X should be a list of Series or DataFrames")
+        if any(len(series) < 2 for series in X):
+            raise ValueError("FABBA requires series of length at least 2.")
 
         # Get number of processors to use
         n_jobs = self.n_jobs

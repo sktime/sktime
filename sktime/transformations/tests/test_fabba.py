@@ -23,3 +23,14 @@ def test_fabba_raises_on_short_series():
     X = pd.DataFrame({"a": [1.0]})
     with pytest.raises(ValueError, match="at least 2"):
         FABBA().fit_transform(X)
+
+
+def test_fabba_raises_on_empty_series():
+    """Empty inputs should fail before starting a worker pool."""
+    empty = pd.DataFrame({"a": pd.Series(dtype=float)})
+    with pytest.raises(ValueError, match="at least 2"):
+        FABBA().fit_transform(empty)
+
+    transformer = FABBA().fit(pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0]}))
+    with pytest.raises(ValueError, match="at least 2"):
+        transformer.transform(empty)
