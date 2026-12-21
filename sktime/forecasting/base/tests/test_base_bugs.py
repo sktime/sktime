@@ -327,7 +327,7 @@ def test_pretrain_after_fit_converts_absolute_horizon_before_reset():
     forecaster = _HorizonForecaster().pretrain(y_panel)
     forecaster.fit(y_single, fh=[1, 2])
     cutoff = forecaster.cutoff
-    absolute_fh = ForecastingHorizon([cutoff + 1, cutoff + 2], is_relative=False)
+    absolute_fh = ForecastingHorizon([cutoff[0] + 1, cutoff[0] + 2], is_relative=False)
 
     forecaster.pretrain(y_panel, fh=absolute_fh)
 
