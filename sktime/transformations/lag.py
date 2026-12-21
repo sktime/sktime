@@ -699,7 +699,8 @@ def _integer_index_step(index, default=1):
         return index.step
     if len(index) < 2:
         return default
-    steps = np.diff(np.sort(index.to_numpy()))
+    # in int64, so a small integer dtype such as int8 cannot wrap around
+    steps = np.diff(np.sort(index.to_numpy(dtype="int64")))
     if steps[0] > 0 and (steps == steps[0]).all():
         return int(steps[0])
     return 1

@@ -198,3 +198,14 @@ def test_lag_step_not_taken_from_gap_to_remembered_data():
 
     assert list(Xt.index) == [2]
     assert np.isnan(Xt.iloc[0, 0])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Lag),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_lag_step_of_small_integer_dtype_index():
+    """The step of an int8 index -100, 100 is 200, without int8 wraparound."""
+    from sktime.transformations.lag import _integer_index_step
+
+    assert _integer_index_step(pd.Index([-100, 100], dtype="int8")) == 200

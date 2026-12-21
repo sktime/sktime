@@ -75,10 +75,11 @@ def _integer_index_steps(y_index):
         time_index = y_index.get_level_values(-1)
         if not pd.api.types.is_integer_dtype(time_index):
             return set()
-        instances = y_index.droplevel(-1)
+        instance_levels = list(range(y_index.nlevels - 1))
+        times = pd.Series(time_index, index=y_index.droplevel(-1))
         return {
-            _integer_index_step(pd.Index(time_index[instances == instance]))
-            for instance in instances.unique()
+            _integer_index_step(pd.Index(series_times.to_numpy()))
+            for _, series_times in times.groupby(level=instance_levels, sort=False)
         }
     if not pd.api.types.is_integer_dtype(y_index):
         return set()
@@ -98,11 +99,16 @@ def _check_fh_on_time_points(fh_rel, y_index):
     y_index : pd.Index or pd.MultiIndex
         index of y; for a MultiIndex, the last level is time
 
+    Returns
+    -------
+    set of int, the steps of the series, as returned by ``_integer_index_steps``
+
     Raises
     ------
     ValueError if a horizon lies between two time points of a series
     """
-    for step in sorted(_integer_index_steps(y_index)):
+    steps = _integer_index_steps(y_index)
+    for step in sorted(steps):
         off_grid = [int(h) for h in fh_rel if h % step != 0]
         if off_grid:
             raise ValueError(
@@ -110,6 +116,7 @@ def _check_fh_on_time_points(fh_rel, y_index):
                 f"the integer index of y, which has a step of {step}. Use horizons "
                 f"that are multiples of {step}."
             )
+    return steps
 
 
 def _fh_in_time_points(fh_rel, y_index):
@@ -134,8 +141,7 @@ def _fh_in_time_points(fh_rel, y_index):
     ValueError if a horizon lies between two time points of a series, or if the
     series in y_index have integer time indices with different steps
     """
-    _check_fh_on_time_points(fh_rel, y_index)
-    steps = _integer_index_steps(y_index)
+    steps = _check_fh_on_time_points(fh_rel, y_index)
     if len(steps) > 1:
         raise ValueError(
             "The series in y have integer time indices with different steps, "
@@ -2411,11 +2417,10 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         # lagger_y_to_y_ will lag y to obtain the sklearn y
         fh_rel = fh.to_relative(self.cutoff)
-        _check_fh_on_time_points(fh_rel, y.index)
+        steps = _check_fh_on_time_points(fh_rel, y.index)
         y_lags = list(fh_rel)
         y_lags = [-x for x in y_lags]
         # the offset for windows_identical counts rows, i.e., time points
-        steps = _integer_index_steps(y.index)
         step = steps.pop() if len(steps) == 1 else 1
 
         # lagging behaviour is per fh, so w initialize dicts
