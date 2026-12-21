@@ -125,7 +125,7 @@ class TempoPFNForecaster(BaseForecaster):
 
         from sktime.libs.tempopfn.constants import BASE_START_DATE
         from sktime.libs.tempopfn.containers import BatchTimeSeriesContainer
-        from sktime.libs.tempopfn.frequency import Frequency, parse_frequency
+        from sktime.libs.tempopfn.frequency import Frequency
 
         model = self._get_model()
         y = self._cur_y.iloc[-self.max_context_length :]
@@ -135,7 +135,8 @@ class TempoPFNForecaster(BaseForecaster):
             first = idx[0]
             if isinstance(idx, pd.PeriodIndex):
                 first = first.to_timestamp()
-            start, freq = first.to_datetime64(), parse_frequency(self.cutoff.freqstr)
+            start = first.to_datetime64()
+            freq = _to_tempopfn_freq(self.cutoff.freq, self)
         else:
             # integer index has no calendar, so use a synthetic daily one
             start, freq = BASE_START_DATE, Frequency.D
@@ -212,6 +213,53 @@ class TempoPFNForecaster(BaseForecaster):
             {"model_path": None},
             {"model_path": None, "max_context_length": 16},
         ]
+
+
+def _to_tempopfn_freq(offset, obj):
+    """Map a pandas frequency offset to the closest TempoPFN ``Frequency``."""
+    from sktime.libs.tempopfn.frequency import Frequency, parse_frequency
+    from sktime.utils.warnings import warn
+
+    if offset is None:
+        raise ValueError(
+            "TempoPFNForecaster needs a regular time index with a frequency, "
+            "but the index of y has none."
+        )
+    freqstr = offset.freqstr
+    base = offset.name.split("-")[0]
+    # upstream maps multiples like 2h to h, so the calendar features would step wrongly
+    if offset.n != 1 and base != "min":
+        warn(
+            f"TempoPFN has no '{freqstr}' frequency, calendar features use "
+            f"'{base}' steps instead.",
+            obj=obj,
+        )
+    try:
+        return parse_frequency(freqstr)
+    except NotImplementedError:
+        pass
+
+    # start-anchored periods are the same calendar unit as end-anchored ones
+    exact = {"MS": Frequency.M, "QS": Frequency.Q, "YS": Frequency.A}
+    approx = {
+        "B": Frequency.D,
+        "C": Frequency.D,
+        "BMS": Frequency.M,
+        "BME": Frequency.M,
+    }
+    if base in exact:
+        return exact[base]
+    if base in approx:
+        warn(
+            f"TempoPFN has no '{freqstr}' frequency, approximating it by "
+            f"'{approx[base].value}'.",
+            obj=obj,
+        )
+        return approx[base]
+    raise ValueError(
+        f"TempoPFNForecaster does not support frequency '{freqstr}'. Supported: "
+        f"{[f.value for f in Frequency]}, plus MS, QS, YS, B, C, BMS, BME."
+    )
 
 
 @_multiton
