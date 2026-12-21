@@ -31,9 +31,15 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
     ``evaluate`` or call returns:
 
     * if ``square_root`` is False, the Mean Squared Logarithmic Error,
-      :math:`\frac{1}{n}\sum_{i=1}^n \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2`
+      :math:`\frac{1}{n}\sum_{i=1}^n w_i \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2`
     * if ``square_root`` is True, the Root Mean Squared Logarithmic Error,
-      :math:`\sqrt{\frac{1}{n}\sum_{i=1}^n \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2}`
+      :math:`\sqrt{\frac{1}{n}\sum_{i=1}^n w_i \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2}`
+
+    where :math:`w_1, \dots, w_n` are the optional ``sample_weight`` values
+    (defaulting to :math:`w_i = 1` when ``sample_weight`` is ``None``).
+    Note that ``sample_weight`` values are not normalized: the weighted sum is
+    divided by the number of time points :math:`n`, not by
+    :math:`\sum_{i=1}^n w_i`.
 
     ``multioutput`` and ``multilevel`` control averaging across variables and
     hierarchy indices, see below. If ``square_root`` is True, averages across
