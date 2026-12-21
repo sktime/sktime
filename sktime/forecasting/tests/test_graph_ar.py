@@ -203,3 +203,26 @@ def test_graph_ar_single_timestamp_update_keeps_fitted_frequency():
 
     expected_index = pd.date_range("2020-01-17", periods=2, freq="D")
     pd.testing.assert_index_equal(forecaster.predict(fh=[1, 2]).index, expected_index)
+
+
+def test_graph_ar_rejects_off_frequency_update_without_changing_state():
+    """Reject an off-grid timestamp before advancing cutoff or storing data."""
+    index = pd.date_range("2020-01-01", periods=17, freq="MS")
+    y = _example_series().set_axis(index[:-1])
+    forecaster = GraphARForecaster(epochs=2, random_state=0)
+    forecaster.set_config(remember_data=True).fit(y)
+    expected = forecaster.predict(fh=[1, 2])
+    history = forecaster._y.copy()
+    update = y.iloc[[-1]].set_axis(pd.DatetimeIndex([index[-1]]))
+    invalid = update.set_axis(update.index + pd.Timedelta(days=1))
+
+    with pytest.raises(ValueError, match="frequency"):
+        forecaster.update(invalid, update_params=False)
+
+    pd.testing.assert_frame_equal(forecaster._y, history)
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), expected)
+
+    forecaster.update(update, update_params=False)
+
+    assert forecaster.cutoff[0] == index[-1]
+    assert forecaster.cutoff.freq == index.freq

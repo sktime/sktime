@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
-from sktime.datatypes import update_data
+from sktime.datatypes import get_cutoff, update_data
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 
 __author__ = ["amohash"]
@@ -199,6 +199,7 @@ class GraphARForecaster(BaseForecaster):
             if y_schema is not None:
                 raise ValueError("Updates must have the same scitype as fit.")
             y_inner = self._align_update(y_inner, positional=isinstance(y, np.ndarray))
+            self._cutoff_after_update(y_inner)
         except Exception:
             self._y_metadata = metadata
             self._y_mtype_last_seen = mtype
@@ -225,16 +226,23 @@ class GraphARForecaster(BaseForecaster):
 
     def _update_y_X(self, y, X=None, enforce_index_type=None):
         """Preserve the forecast origin and frequency through updates."""
-        previous_cutoff = self.cutoff
+        cutoff = None
+        if self.is_fitted and y is not None:
+            cutoff = self._cutoff_after_update(y)
         super()._update_y_X(y, X, enforce_index_type)
-        cutoff = self.cutoff
-        if previous_cutoff is None:
-            return
+        if cutoff is not None:
+            self._set_cutoff(cutoff)
+
+    def _cutoff_after_update(self, y):
+        """Compute the update cutoff without mutating fitted state."""
+        previous_cutoff = self.cutoff
+        cutoff = get_cutoff(y, return_index=True)
         if cutoff[0] < previous_cutoff[0]:
-            self._set_cutoff(previous_cutoff)
-        elif isinstance(cutoff, pd.DatetimeIndex) and cutoff.freq is None:
+            return previous_cutoff
+        if isinstance(cutoff, pd.DatetimeIndex) and cutoff.freq is None:
             # Short timestamp batches may not supply a frequency of their own.
-            cutoff.freq = previous_cutoff.freq
+            cutoff = pd.DatetimeIndex(cutoff, freq=previous_cutoff.freq)
+        return cutoff
 
     def _update(self, y, X=None, update_params=True):
         """Refresh the lag window, refitting when training history is stored."""
