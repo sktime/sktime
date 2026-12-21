@@ -124,7 +124,8 @@ def test_graph_ar_refit_preserves_graph_after_reordered_update():
     pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), expected)
 
 
-def test_graph_ar_past_update_keeps_forecast_dates_aligned():
+@pytest.mark.parametrize("rows", [[-2], slice(-6, None, 2), slice(-5, None, 2)])
+def test_graph_ar_past_update_keeps_forecast_dates_aligned(rows):
     """A historical correction keeps the cutoff at the latest observation."""
     y = _example_series().set_axis(pd.date_range("2020-01-01", periods=16, freq="D"))
     forecaster = GraphARForecaster(epochs=2, random_state=0).set_config(
@@ -132,7 +133,7 @@ def test_graph_ar_past_update_keeps_forecast_dates_aligned():
     )
     forecaster.fit(y)
     expected = forecaster.predict(fh=[1])
-    correction = y.iloc[[-2]].assign(up=100.0)
+    correction = y.iloc[rows].assign(up=100.0)
 
     forecaster.update(correction, update_params=False)
 
