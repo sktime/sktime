@@ -209,3 +209,18 @@ def test_lag_step_of_small_integer_dtype_index():
     from sktime.transformations.lag import _integer_index_step
 
     assert _integer_index_step(pd.Index([-100, 100], dtype="int8")) == 200
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Lag),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("values", [[-100, 100], [0, 50, 100]])
+def test_lag_small_integer_dtype_index_does_not_wrap_around(values):
+    """Lagging an int8 index past its range gives the right labels, in int64."""
+    X = pd.DataFrame({"a": np.ones(len(values))}, index=pd.Index(values, dtype="int8"))
+    step = values[1] - values[0]
+
+    Xt = Lag(lags=1, index_out="extend", remember_data=False).fit_transform(X)
+
+    assert list(Xt.index) == [values[0]] + [v + step for v in values]

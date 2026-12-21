@@ -260,8 +260,8 @@ class Lag(BaseTransformer):
                 if self._shift_by_label:
                     step = 1
                 Xt = X.copy()
-                Xt.index = X.index + lag * step
-                X_orig_idx_shifted = X_orig_idx + lag * step
+                Xt.index = _widen_integer_index(X.index) + lag * step
+                X_orig_idx_shifted = _widen_integer_index(X_orig_idx) + lag * step
             else:
                 if hasattr(X.index, "freq") and X.index.freq is None and freq is None:
                     freq = pd.infer_freq(X.index)
@@ -664,6 +664,17 @@ class ReducerTransform(BaseTransformer):
         params2 = {"lags": [1, 3, 5, 7], "impute_method": "ffill"}
 
         return [params1, params2]
+
+
+def _widen_integer_index(index):
+    """Return an integer index with a dtype smaller than 64 bit as int64.
+
+    Shifting an int8 index 0, 50, 100 by 50 would wrap around to -106, or raise an
+    OverflowError for a shift that does not fit into int8.
+    """
+    if index.dtype.itemsize < 8:
+        return index.astype("int64")
+    return index
 
 
 class _LabelLag(Lag):

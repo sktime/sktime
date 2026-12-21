@@ -79,7 +79,9 @@ def _integer_index_steps(y_index):
         times = pd.Series(time_index, index=y_index.droplevel(-1))
         return {
             _integer_index_step(pd.Index(series_times.to_numpy()))
-            for _, series_times in times.groupby(level=instance_levels, sort=False)
+            for _, series_times in times.groupby(
+                level=instance_levels, sort=False, observed=True
+            )
         }
     if not pd.api.types.is_integer_dtype(y_index):
         return set()
