@@ -102,11 +102,16 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
 
         if self.square_root:
             n = squared_log_error.shape[0]
-            rmsle = squared_log_error.mean(axis=0).pow(0.5)
-            sle_sum = squared_log_error.sum(axis=0)
-            msle_jackknife = (sle_sum - squared_log_error) / (n - 1)
-            rmsle_jackknife = msle_jackknife.pow(0.5)
-            pseudo_values = n * rmsle - (n - 1) * rmsle_jackknife
+            if n == 1:
+                pseudo_values = squared_log_error.pow(0.5)
+            else:
+                rmsle = squared_log_error.mean(axis=0).pow(0.5)
+                sle_sum = squared_log_error.sum(axis=0)
+                msle_jackknife = ((sle_sum - squared_log_error) / (n - 1)).clip(
+                    lower=0.0
+                )
+                rmsle_jackknife = msle_jackknife.pow(0.5)
+                pseudo_values = n * rmsle - (n - 1) * rmsle_jackknife
         else:
             pseudo_values = squared_log_error
 
