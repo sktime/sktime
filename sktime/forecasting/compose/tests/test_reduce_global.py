@@ -642,8 +642,8 @@ def test_direct_global_horizon_alignment_and_windows_identical(
     not run_test_for_class(RecursiveTimeSeriesRegressionForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_reducer_update_with_X_after_target_only_fit_raises():
-    """Verify introducing exogenous X in update after target-only fit raises."""
+def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
+    """Verify rejecting exogenous X in update leaves cutoff and history intact."""
     y_train = pd.DataFrame({"y": np.arange(10, dtype=float)})
     y_new = pd.DataFrame({"y": [10.0, 11.0]}, index=range(10, 12))
     X_new = pd.DataFrame({"exog": [1.0, 2.0]}, index=range(10, 12))
@@ -655,8 +655,36 @@ def test_reducer_update_with_X_after_target_only_fit_raises():
         pooling="global",
     ).fit(y_train)
 
+    cutoff_before = forecaster.cutoff.copy()
+    cur_y_before = forecaster._cur_y.copy()
+    pred_before = forecaster.predict(fh=[1, 2])
+
     with pytest.raises(ValueError, match="cannot be passed in `update`"):
         forecaster.update(y_new, X=X_new)
+
+    pd.testing.assert_index_equal(forecaster.cutoff, cutoff_before)
+    pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
+    assert forecaster._cur_X is None
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
+    # Vectorized local reducer should also reject X without changing cutoff/history.
+    y_panel = y_dict["y_train_grp"]
+    y_panel_fit = y_panel.groupby(level=0).head(10)
+    y_panel_new = y_panel.groupby(level=0).tail(2)
+    X_panel_new = pd.DataFrame(
+        {"exog": np.arange(len(y_panel_new), dtype=float)},
+        index=y_panel_new.index,
+    )
+    local_forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="recursive",
+        pooling="local",
+    ).fit(y_panel_fit)
+    local_cutoff_before = local_forecaster.cutoff.copy()
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        local_forecaster.update(y_panel_new, X=X_panel_new)
+    pd.testing.assert_index_equal(local_forecaster.cutoff, local_cutoff_before)
 
 
 @pytest.mark.parametrize(

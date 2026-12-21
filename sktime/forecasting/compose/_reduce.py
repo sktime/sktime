@@ -303,13 +303,20 @@ class _Reducer(_BaseWindowForecaster):
         super()._store_fit_data(y, X)
         self._fit_with_X = X is not None
 
-    def _update(self, y, X=None, update_params=True):
-        """Update stored snapshot while rejecting exogenous ``X`` added post-fit."""
-        if X is not None and not self._fit_with_X:
+    def _was_fit_with_X(self):
+        """Return whether fit received exogenous ``X`` (handling vectorization)."""
+        if self._is_vectorized:
+            return all(est._fit_with_X for est in self.forecasters_.to_numpy().ravel())
+        return self._fit_with_X
+
+    def update(self, y, X=None, update_params=True):
+        """Update forecaster while rejecting exogenous ``X`` added post-fit."""
+        self.check_is_fitted()
+        if X is not None and not self._was_fit_with_X():
             raise ValueError(
                 "Exogenous `X` cannot be passed in `update` after fitting without `X`."
             )
-        return super()._update(y, X=X, update_params=update_params)
+        return super().update(y, X=X, update_params=update_params)
 
     def _format_global_regressor_input(self, X_df):
         """Format global feature DataFrame for the wrapped regressor scitype."""
