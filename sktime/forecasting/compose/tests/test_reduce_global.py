@@ -22,6 +22,7 @@ from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.compose import (
     DirectTabularRegressionForecaster,
     DirectTimeSeriesRegressionForecaster,
+    DirRecTabularRegressionForecaster,
     RecursiveTabularRegressionForecaster,
     RecursiveTimeSeriesRegressionForecaster,
     make_reduction,
@@ -674,6 +675,27 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
     pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
     assert forecaster._cur_X is None
     pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
+    # Predict-only calls (y=None or empty y) must bypass the update-X guard.
+    pd.testing.assert_frame_equal(
+        forecaster.update_predict_single(fh=[1, 2]), pred_before
+    )
+    pd.testing.assert_frame_equal(
+        forecaster.update_predict_single(y=None, fh=[1, 2], X=X_new), pred_before
+    )
+    pd.testing.assert_frame_equal(
+        forecaster.update_predict_single(
+            y=y_train.iloc[:0], fh=[1, 2], X=X_new.iloc[:0]
+        ),
+        pred_before,
+    )
+
+    # Reducers with capability:exogenous=False keep ignoring X on update.
+    dirrec = DirRecTabularRegressionForecaster(
+        estimator=LinearRegression(), window_length=3
+    ).fit(y_train, fh=[1, 2])
+    dirrec.update(y_new, X=X_new)
+    pd.testing.assert_index_equal(dirrec.cutoff, pd.Index([11]))
 
     # Vectorized local reducer should also reject X without changing cutoff/history.
     y_panel = y_dict["y_train_grp"]

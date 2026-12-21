@@ -309,9 +309,16 @@ class _Reducer(_BaseWindowForecaster):
             return all(est._fit_with_X for est in self.forecasters_.to_numpy().ravel())
         return self._fit_with_X
 
-    def _check_update_exog(self, X):
+    def _check_update_exog(self, y, X):
         """Reject exogenous ``X`` passed to update methods after target-only fit."""
-        if X is not None and not self._was_fit_with_X():
+        if (
+            y is None
+            or (hasattr(y, "__len__") and len(y) == 0)
+            or X is None
+            or not self.get_tag("capability:exogenous")
+        ):
+            return
+        if not self._was_fit_with_X():
             raise ValueError(
                 "Exogenous `X` cannot be passed in `update` after fitting without `X`."
             )
@@ -319,14 +326,16 @@ class _Reducer(_BaseWindowForecaster):
     def update(self, y, X=None, update_params=True):
         """Update forecaster while rejecting exogenous ``X`` added post-fit."""
         self.check_is_fitted()
-        self._check_update_exog(X)
+        self._check_update_exog(y, X)
         return super().update(y, X=X, update_params=update_params)
 
-    def update_predict_single(self, y, fh=None, X=None, update_params=True):
+    def update_predict_single(self, y=None, fh=None, X=None, update_params=True):
         """Update and predict while rejecting exogenous ``X`` added post-fit."""
         self.check_is_fitted()
-        self._check_update_exog(X)
-        return super().update_predict_single(y, fh=fh, X=X, update_params=update_params)
+        self._check_update_exog(y, X)
+        return super().update_predict_single(
+            y=y, fh=fh, X=X, update_params=update_params
+        )
 
     def _format_global_regressor_input(self, X_df):
         """Format global feature DataFrame for the wrapped regressor scitype."""
