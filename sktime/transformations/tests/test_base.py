@@ -11,6 +11,7 @@ scenarios cover different combinations of input data types.
 __author__ = ["fkiraly"]
 __all__ = []
 
+import time
 from inspect import isclass
 
 import numpy as np
@@ -900,8 +901,6 @@ def test_functrafo_and_default_capability_categorical_in_X():
 
 def test_transform_time_set_by_fit():
     """Check that fit records transform_time_ in milliseconds (issue #2946)."""
-    import time
-
     from sktime.transformations.base import BaseTransformer
 
     est = ExponentTransformer()
@@ -910,6 +909,25 @@ def test_transform_time_set_by_fit():
     X = _make_series(n_timepoints=50)
     est.fit(X)
 
+    assert isinstance(est.transform_time_, int)
+    assert est.transform_time_ >= 0
+    assert est.get_fitted_params().get("transform_time") == est.transform_time_
+
+    est.reset()
+    assert est.transform_time_ == 0
+
+    # the fit_is_empty early return path also records a time
+    class _NoFitTransformer(BaseTransformer):
+        _tags = {
+            "scitype:transform-input": "Series",
+            "scitype:transform-output": "Series",
+            "fit_is_empty": True,
+        }
+
+        def _transform(self, X, y=None):
+            return X
+
+    est = _NoFitTransformer().fit(X)
     assert isinstance(est.transform_time_, int)
     assert est.transform_time_ >= 0
 
@@ -922,7 +940,7 @@ def test_transform_time_set_by_fit():
         }
 
         def _fit(self, X, y=None):
-            time.sleep(0.02)
+            time.sleep(0.05)
             return self
 
         def _transform(self, X, y=None):

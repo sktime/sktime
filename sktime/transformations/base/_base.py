@@ -92,6 +92,11 @@ def _coerce_to_list(obj):
         return obj
 
 
+def _elapsed_ms(start):
+    """Return milliseconds elapsed since a ``time.perf_counter`` reading."""
+    return int(round((time.perf_counter() - start) * 1000))
+
+
 class BaseTransformer(BaseEstimator):
     """Transformer base class."""
 
@@ -453,8 +458,8 @@ class BaseTransformer(BaseEstimator):
             * Sets fitted model attributes ending in "_", fitted attributes are
               inspectable via ``get_fitted_params``.
             * Sets ``self.is_fitted`` flag to ``True``.
-            * Sets ``self.transform_time_`` to the time (in milliseconds) the last
-              ``fit`` call took.
+            * Sets ``self.transform_time_`` to the time (in milliseconds) spent in
+              the fit logic, after ``reset`` and input checks.
             * if ``self.get_tag("remember_data")`` is ``True``, memorizes X as
               ``self._X``, coerced to ``self.get_tag("X_inner_mtype")``.
 
@@ -503,7 +508,7 @@ class BaseTransformer(BaseEstimator):
         if self.get_tag("fit_is_empty") and not self.get_tag("remember_data", False):
             self._is_fitted = True
             self._is_vectorized = "unknown"
-            self.transform_time_ = int(round((time.perf_counter() - start) * 1000))
+            self.transform_time_ = _elapsed_ms(start)
             return self
 
         # if requires_X is set, X is required in fit and update
@@ -524,7 +529,7 @@ class BaseTransformer(BaseEstimator):
         # skip the rest if fit_is_empty is True
         if self.get_tag("fit_is_empty"):
             self._is_fitted = True
-            self.transform_time_ = int(round((time.perf_counter() - start) * 1000))
+            self.transform_time_ = _elapsed_ms(start)
             return self
 
         # checks and conversions complete, pass to inner fit
@@ -544,7 +549,7 @@ class BaseTransformer(BaseEstimator):
 
         # this should happen last: fitted state is set to True
         self._is_fitted = True
-        self.transform_time_ = int(round((time.perf_counter() - start) * 1000))
+        self.transform_time_ = _elapsed_ms(start)
 
         return self
 
