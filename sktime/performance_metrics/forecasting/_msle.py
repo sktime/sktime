@@ -13,30 +13,88 @@ from sktime.performance_metrics.forecasting._functions import mean_squared_log_e
 class MeanSquaredLogError(BaseForecastingErrorMetric):
     r"""Mean Squared Logarithmic Error (MSLE) or Root Mean Squared Log Error (RMSLE).
 
+    MSLE and RMSLE outputs are non-negative floating point numbers.
+    Lower values are better, and the lowest possible value is 0.0.
+
     MSLE is the Mean Squared Error calculated in logarithmic space.
     It is useful when targets have exponential growth (e.g., population, sales)
     or when we care more about relative errors than absolute errors.
 
-    .. math::
-        \text{MSLE} = \frac{1}{n} \sum_{i=1}^{n} (\log(1 + y_i) - \log(1 + \hat{y}_i))^2
+    For a univariate, non-hierarchical sample
+    of true values :math:`y_1, \dots, y_n` and
+    predicted values :math:`\widehat{y}_1, \dots, \widehat{y}_n`
+    (in :math:`\mathbb{R}`), at time indices :math:`t_1, \dots, t_n`,
+    values are first clipped to be non-negative:
+    :math:`\tilde{y}_i = \max(y_i, 0)` and
+    :math:`\tilde{\widehat{y}}_i = \max(\widehat{y}_i, 0)`.
 
-    If ``square_root`` is True, calculates RMSLE:
+    ``evaluate`` or call returns:
 
-    .. math::
-        \text{RMSLE} = \sqrt{\text{MSLE}}
+    * if ``square_root`` is False, the Mean Squared Logarithmic Error,
+      :math:`\frac{1}{n}\sum_{i=1}^n \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2`
+    * if ``square_root`` is True, the Root Mean Squared Logarithmic Error,
+      :math:`\sqrt{\frac{1}{n}\sum_{i=1}^n \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2}`
+
+    ``multioutput`` and ``multilevel`` control averaging across variables and
+    hierarchy indices, see below. If ``square_root`` is True, averages across
+    outputs and levels are taken over the square roots of the mean squared log
+    errors.
+
+    ``evaluate_by_index`` returns, at a time index :math:`t_i`:
+
+    * if ``square_root`` is False, the squared logarithmic error at that time
+      index,
+      :math:`\left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2`,
+      for all time indices :math:`t_1, \dots, t_n` in the input.
+    * if ``square_root`` is True, the jackknife pseudo-value of the RMSLE
+      at that time index,
+      :math:`n \cdot \bar{\varepsilon} - (n - 1) \cdot \varepsilon_i`,
+      where :math:`\bar{\varepsilon}` is the RMSLE over all time indices,
+      and :math:`\varepsilon_i` is the RMSLE with the :math:`i`-th time index
+      removed, i.e., using values
+      :math:`y_1, \dots, y_{i-1}, y_{i+1}, \dots, y_n` and
+      :math:`\widehat{y}_1, \dots, \widehat{y}_{i-1}, \widehat{y}_{i+1}, \dots, \widehat{y}_n`.
 
     Parameters
     ----------
-    multioutput : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple output values.
-    multilevel : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple hierarchical levels.
+    multioutput : 'uniform_average' (default), 1D array-like, or 'raw_values'
+        Whether and how to aggregate metric for multivariate (multioutput) data.
+
+        * If ``'uniform_average'`` (default),
+          errors of all outputs are averaged with uniform weight.
+        * If 1D array-like, errors are averaged across variables,
+          with values used as averaging weights (same order).
+        * If ``'raw_values'``,
+          does not average across variables (outputs), per-variable errors are returned.
+
+    multilevel : {'raw_values', 'uniform_average', 'uniform_average_time'}
+        How to aggregate the metric for hierarchical data (with levels).
+
+        * If ``'uniform_average'`` (default),
+          errors are mean-averaged across levels.
+        * If ``'uniform_average_time'``,
+          metric is applied to all data, ignoring level index.
+        * If ``'raw_values'``,
+          does not average errors across levels, hierarchy is retained.
+
     square_root : bool, default=False
         Whether to take the square root of the mean squared log error.
-        If True, returns Root Mean Squared Log Error (RMSLE).
+        If True, returns Root Mean Squared Logarithmic Error (RMSLE).
+
     by_index : bool, default=False
-        If True, return the metric value at each time point.
-        If False, return the aggregate metric value.
+        Controls averaging over time points in direct call to metric object.
+
+        * If ``False`` (default),
+          direct call to the metric object averages over time points,
+          equivalent to a call of the ``evaluate`` method.
+        * If ``True``, direct call to the metric object evaluates the metric at each
+          time point, equivalent to a call of the ``evaluate_by_index`` method.
+
+    See Also
+    --------
+    MeanSquaredError
+    MeanAbsoluteError
+    MedianSquaredError
 
     Examples
     --------
@@ -47,7 +105,21 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
     >>> msle = MeanSquaredLogError()
     >>> round(float(msle(y_true, y_pred)), 3)
     0.017
-    """
+    >>> rmsle = MeanSquaredLogError(square_root=True)
+    >>> round(float(rmsle(y_true, y_pred)), 3)
+    0.129
+    >>> msle_by_idx = MeanSquaredLogError(by_index=True)
+    >>> np.round(msle_by_idx(y_true, y_pred), 4).tolist()
+    [0.0, 0.0, 0.0498]
+    >>> y_true = np.array([[1.0, 2.0], [2.0, 3.0], [3.0, 4.0]])
+    >>> y_pred = np.array([[1.0, 3.0], [2.0, 3.0], [4.0, 4.0]])
+    >>> msle_raw = MeanSquaredLogError(multioutput="raw_values")
+    >>> np.round(msle_raw(y_true, y_pred), 4).tolist()
+    [0.0166, 0.0276]
+    >>> rmsle_raw = MeanSquaredLogError(multioutput="raw_values", square_root=True)
+    >>> np.round(rmsle_raw(y_true, y_pred), 4).tolist()
+    [0.1288, 0.1661]
+    """  # noqa: E501
 
     func = mean_squared_log_error
 
