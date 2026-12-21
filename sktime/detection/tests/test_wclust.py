@@ -22,3 +22,4 @@ def test_window_segmenter_predict_with_datetime_index():
     y_pred = segmenter.predict_segments(X)
 
     assert isinstance(y_pred, pd.DataFrame)
+    assert y_pred["ilocs"].iloc[-1].right == len(X)
