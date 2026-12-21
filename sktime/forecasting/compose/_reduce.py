@@ -300,6 +300,7 @@ class _Reducer(_BaseWindowForecaster):
 
     def _store_fit_data(self, y, X=None):
         """Store fit-time snapshot and whether exogenous ``X`` was provided."""
+        X = self._drop_empty_exog(X)
         super()._store_fit_data(y, X)
         self._fit_with_X = X is not None
 

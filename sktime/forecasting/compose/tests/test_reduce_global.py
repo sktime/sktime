@@ -709,6 +709,20 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
     assert forecaster._cur_X is None
     assert not forecaster.predict(fh=[1, 2]).isna().any().any()
 
+    # Fit with zero-column X stays consistent across update_predict_single.
+    for strategy in ["recursive", "direct"]:
+        f_empty_x = make_reduction(
+            LinearRegression(),
+            window_length=3,
+            strategy=strategy,
+            pooling="global",
+        ).fit(y_train, X=pd.DataFrame(index=y_train.index), fh=[1, 2])
+        assert f_empty_x._cur_X is None
+        pred_empty_x = f_empty_x.update_predict_single(
+            y=None, fh=[1, 2], X=pd.DataFrame(index=y_new.index)
+        )
+        assert not pred_empty_x.isna().any().any()
+
     # Reducers with capability:exogenous=False keep ignoring X on update.
     dirrec = DirRecTabularRegressionForecaster(
         estimator=LinearRegression(), window_length=3
@@ -797,8 +811,19 @@ def test_global_fit_with_extra_X_timestamps(strategy, windows_identical):
         **kwargs,
     ).fit(y, X=X, fh=[1, 2])
     y_pred = forecaster.predict(fh=[1, 2], X=X_pred)
+
+    ref = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy=strategy,
+        pooling="global",
+        **kwargs,
+    ).fit(y, X=X.reindex(idx_y), fh=[1, 2])
+    y_pred_ref = ref.predict(fh=[1, 2], X=X_pred)
+
     assert y_pred.shape == (4, 1)
     assert not y_pred.isna().any().any()
+    pd.testing.assert_frame_equal(y_pred, y_pred_ref)
 
 
 @pytest.mark.parametrize(
