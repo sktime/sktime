@@ -125,6 +125,9 @@ def test_clone_preserves_tagged_pretrained_state(fitted):
     assert cloned.state == "pretrained"
     assert cloned._token == 1
     assert cloned.total_ == (3 if fitted else 1)
-    assert cloned.get_pretrained_params() == {"total_": cloned.total_}
+    expected = {"total_": cloned.total_}
+    if fitted:
+        expected["updated_"] = True
+    assert cloned.get_pretrained_params() == expected
     cloned.pretrain(4)
     assert cloned.total_ == (7 if fitted else 5)
