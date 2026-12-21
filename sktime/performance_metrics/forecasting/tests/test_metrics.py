@@ -367,8 +367,9 @@ def test_nmse_class():
         ({"a": [10, 12, 14, 20], "b": [3, 5, 1, 7]}, [[1, -1], [1, 2], [1, 0], [1, 1]]),
         ({"a": [1e16, 1e16 + 2, 1e16 + 4]}, 2),
         ({"a": [1e16, 1e16 + 2]}, 1),
+        ({"a": [1e16, 1e16, 1e16 + 2, 1e16 + 2]}, 2),
     ],
-    ids=["multivariate", "rounded-subset-mean", "rounded-full-mean"],
+    ids=["multivariate", "rounded-subset-mean", "rounded-full-mean", "repeated-large"],
 )
 def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
     """Each jackknife score must use the mean of the remaining observations."""

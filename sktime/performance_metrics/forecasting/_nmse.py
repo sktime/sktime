@@ -199,22 +199,32 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         nmse = (mse / y_var).pow(0.5)
 
         mse_jack = (sqe.sum(axis=0) - sqe) / (n - 1)
-        # Centered values need not sum to zero when the mean rounds.
-        # Expand the squared deviations about the rounded leave-one-out
-        # mean, retaining the cross term for the remaining observations.
+        # Subtract the squared mean of the remaining centered values.
         offset = (centered.sum(axis=0) - centered) / (n - 1)
-        shift = (mean + offset) - mean
         mean_sq = (y_dev.sum(axis=0) - y_dev) / (n - 1)
-        y_var_jack = mean_sq - 2 * shift * offset + shift**2
+        y_var_jack = mean_sq - offset**2
 
-        # Subtracting a dominant term can erase the entire remainder. Only
-        # one term per column can dominate each sum, so recompute those
-        # exclusions directly and keep the cost linear in the input size.
         if n > 1:
             rows = np.arange(n)
             for j in range(y_true.shape[1]):
-                i = y_dev.iloc[:, j].argmax()
-                y_var_jack.iat[i, j] = y_true.iloc[rows != i, j].var(ddof=0)
+                # Subtracting the dominant term can erase the remainder.
+                # For nearly constant data, rounding the subset mean can
+                # also affect every exclusion. Match _evaluate directly
+                # in that case, keeping the usual path linear.
+                values = y_true.iloc[:, j]
+                precision = np.finfo(mean.iloc[j]).eps
+                constant = values.nunique() == 1
+                exclusions = [y_dev.iloc[:, j].argmax()]
+                if (
+                    not constant
+                    and y_dev.iloc[:, j].mean() <= precision * mean.iloc[j] ** 2
+                ):
+                    exclusions = rows
+                for i in exclusions:
+                    subset = values.iloc[rows != i]
+                    y_var_jack.iat[i, j] = ((subset - subset.mean()) ** 2).mean()
+                if constant:
+                    y_var_jack.iloc[:, j] = y_var_jack.iat[0, j]
                 i = sqe.iloc[:, j].argmax()
                 mse_jack.iat[i, j] = sqe.iloc[rows != i, j].mean()
 
