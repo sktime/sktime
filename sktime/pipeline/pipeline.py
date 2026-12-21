@@ -255,6 +255,10 @@ class Pipeline(BaseEstimator):
         """
         self.kwargs = params
         new_step_infos = copy(self._steps)
+
+        # first pass: validate every key before mutating any step information,
+        # so a single invalid key cannot leave other edges partially applied
+        parsed_params = []
         for key, value in params.items():
             keys = key.split("__")
             # keys length is at least three:
@@ -267,14 +271,20 @@ class Pipeline(BaseEstimator):
                 step_information = list(
                     filter(lambda x: x["name"] == step_name, new_step_infos)
                 )[0]
-                if skobject_or_edges == "skobject":
-                    step_information["skobject"].set_params(**{parameter_name: value})
-                elif skobject_or_edges == "edges":
-                    if parameter_name not in ("X", "y"):
-                        raise ValueError("Only X and y are allowed as edges")
-                    step_information["edges"][parameter_name] = value
-                else:
+                if skobject_or_edges == "edges" and parameter_name not in ("X", "y"):
+                    raise ValueError("Only X and y are allowed as edges")
+                elif skobject_or_edges not in ("skobject", "edges"):
                     raise Exception("Invalid parameter name")
+                parsed_params.append(
+                    (step_information, skobject_or_edges, parameter_name, value)
+                )
+
+        # second pass: apply, now that every key has been validated
+        for step_information, skobject_or_edges, parameter_name, value in parsed_params:
+            if skobject_or_edges == "skobject":
+                step_information["skobject"].set_params(**{parameter_name: value})
+            else:
+                step_information["edges"][parameter_name] = value
 
         if "steps" in params:
             new_step_infos = params["steps"]
