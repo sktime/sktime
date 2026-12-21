@@ -9,7 +9,7 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 from sktime.datatypes import update_data
-from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 
 __author__ = ["amohash"]
 
@@ -52,6 +52,8 @@ class GraphARForecaster(BaseForecaster):
     -----
     Updates must provide the same target columns as the training data. They
     refresh the lag window, including when an older observation is corrected.
+    Array updates use the fitted column order and continue the fitted time index.
+    For timestamps, that requires a known frequency.
     With ``remember_data=True``, ``update_params=True`` also refits on all
     stored observations.
 
@@ -180,36 +182,59 @@ class GraphARForecaster(BaseForecaster):
         )
 
     def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
-        """Align converted updates to the fitted graph."""
-        X_inner, y_inner, X_schema, y_schema = super()._check_X_y(
-            X, y, y_inner_mtype, multivariate
-        )
-        if y_inner is None or not hasattr(self, "_context_"):
-            return X_inner, y_inner, X_schema, y_schema
+        """Align updates without retaining conversion state from invalid input."""
+        check_inputs = super()._check_X_y
+        if y is None or not hasattr(self, "_context_"):
+            return check_inputs(X, y, y_inner_mtype, multivariate)
 
-        columns = self._context_.columns
-        if (
-            len(y_inner.columns) != len(columns)
-            or not columns.isin(y_inner.columns).all()
-        ):
-            raise ValueError("Updates must provide the same target columns as fit.")
-        y_inner = y_inner.loc[:, columns]
-
-        # Arrays have no time index, so sktime's initial conversion starts at zero.
-        if isinstance(y, np.ndarray):
-            last_index = self._context_.index[-1]
-            if not isinstance(last_index, Integral):
-                raise ValueError("Array updates require an integer time index.")
-            start = last_index + 1
-            y_inner = y_inner.set_axis(pd.RangeIndex(start, start + len(y_inner)))
+        metadata = self._y_metadata
+        mtype = self._y_mtype_last_seen
+        store = self._converter_store_y
+        # Base conversion can reset the store before the update is validated.
+        self._converter_store_y = store.copy()
+        try:
+            X_inner, y_inner, X_schema, y_schema = check_inputs(
+                X, y, y_inner_mtype, multivariate
+            )
+            if y_schema is not None:
+                raise ValueError("Updates must have the same scitype as fit.")
+            y_inner = self._align_update(y_inner, positional=isinstance(y, np.ndarray))
+        except Exception:
+            self._y_metadata = metadata
+            self._y_mtype_last_seen = mtype
+            self._converter_store_y = store
+            raise
         return X_inner, y_inner, X_schema, y_schema
 
+    def _align_update(self, y, positional):
+        """Align an update's observations with the fitted graph nodes."""
+        columns = self._context_.columns
+        if len(y.columns) != len(columns) or (
+            not positional and not columns.isin(y.columns).all()
+        ):
+            raise ValueError("Updates must provide the same target columns as fit.")
+        if not positional:
+            return y.loc[:, columns]
+
+        cutoff = self.cutoff
+        if isinstance(cutoff, pd.DatetimeIndex) and cutoff.freq is None:
+            raise ValueError("Array updates require a known frequency for timestamps.")
+        fh = ForecastingHorizon(pd.RangeIndex(1, len(y) + 1), is_relative=True)
+        time_index = fh.to_absolute_index(cutoff).rename(self._context_.index.name)
+        return y.set_axis(columns, axis=1).set_axis(time_index)
+
     def _update_y_X(self, y, X=None, enforce_index_type=None):
-        """Keep the forecast origin when correcting past observations."""
+        """Preserve the forecast origin and frequency through updates."""
         previous_cutoff = self.cutoff
         super()._update_y_X(y, X, enforce_index_type)
-        if previous_cutoff is not None and self.cutoff[0] < previous_cutoff[0]:
+        cutoff = self.cutoff
+        if previous_cutoff is None:
+            return
+        if cutoff[0] < previous_cutoff[0]:
             self._set_cutoff(previous_cutoff)
+        elif isinstance(cutoff, pd.DatetimeIndex) and cutoff.freq is None:
+            # Short timestamp batches may not supply a frequency of their own.
+            cutoff.freq = previous_cutoff.freq
 
     def _update(self, y, X=None, update_params=True):
         """Refresh the lag window, refitting when training history is stored."""

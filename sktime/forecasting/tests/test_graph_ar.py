@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.graph_ar import GraphARForecaster
 from sktime.tests.test_switch import run_test_for_class
 
@@ -97,6 +98,8 @@ def test_graph_ar_rejects_different_update_columns(remember_data):
         update.drop(columns="flat"),
         update.assign(extra=0.0),
         update.rename(columns={"flat": "different"}),
+        update["up"],
+        update[["up", "down"]].to_numpy(),
     ):
         with pytest.raises(ValueError, match="same target columns"):
             forecaster.update(invalid)
@@ -151,3 +154,52 @@ def test_graph_ar_array_updates_append_observations():
 
     assert forecaster.cutoff[0] == len(y) - 1
     np.testing.assert_allclose(forecaster.predict(fh=[1, 2]), expected)
+
+
+@pytest.mark.parametrize("index_kind", ["integer", "period", "datetime"])
+def test_graph_ar_array_update_after_dataframe_fit(index_kind):
+    """Unlabeled updates use the fitted order and continue the fitted index."""
+    y = _example_series()
+    if index_kind == "integer":
+        y = y.reset_index(drop=True)
+    elif index_kind == "datetime":
+        y = y.set_axis(pd.date_range("2020-01-01", periods=len(y), freq="D"))
+    y = y.loc[:, ["down", "up", "flat"]]
+    weights = np.array([[0, 1, 0], [0, 0, -1], [0, 0, 0]])
+    forecaster = GraphARForecaster(adjacency=weights, epochs=2, random_state=0)
+    forecaster.set_config(remember_data=True).fit(y.iloc[:-2])
+    expected = forecaster.clone().fit(y).predict(fh=[1, 2])
+
+    forecaster.update(y.iloc[-2:].to_numpy())
+
+    assert forecaster.cutoff[0] == y.index[-1]
+    actual = forecaster.predict(fh=[1, 2])
+    assert isinstance(actual, np.ndarray)
+    np.testing.assert_allclose(actual, expected.to_numpy())
+
+
+def test_graph_ar_rejects_array_update_with_unknown_timestamp_frequency():
+    """An array cannot supply timestamps when the fitted frequency is unknown."""
+    index = pd.date_range("2020-01-01", periods=17, freq="D").delete(-2)
+    y = _example_series().set_axis(index)
+    forecaster = GraphARForecaster(epochs=2, random_state=0).fit(y)
+    fh = ForecastingHorizon([1], freq="D")
+    expected = forecaster.predict(fh)
+
+    with pytest.raises(ValueError, match="known frequency"):
+        forecaster.update(y.iloc[[-1]].to_numpy())
+
+    pd.testing.assert_frame_equal(forecaster.predict(fh), expected)
+
+
+def test_graph_ar_single_timestamp_update_keeps_fitted_frequency():
+    """A one-row update may have no frequency metadata of its own."""
+    index = pd.date_range("2020-01-01", periods=16, freq="D")
+    y = _example_series().set_axis(index)
+    forecaster = GraphARForecaster(epochs=2, random_state=0).fit(y.iloc[:-1])
+    update = y.iloc[[-1]].set_axis(pd.DatetimeIndex([index[-1]]))
+
+    forecaster.update(update, update_params=False)
+
+    expected_index = pd.date_range("2020-01-17", periods=2, freq="D")
+    pd.testing.assert_index_equal(forecaster.predict(fh=[1, 2]).index, expected_index)
