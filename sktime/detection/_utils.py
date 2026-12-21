@@ -45,18 +45,21 @@ def check_data(
         )
 
     has_inf = False
-    for col in X.columns:
-        try:
-            arr = X[col].to_numpy(dtype=float, na_value=np.nan)
-            if np.isinf(arr).any():
-                has_inf = True
-                break
-        except (TypeError, ValueError):
+    for _, col in X.items():
+        if col.dtype == object:
             values = [
                 np.nan if (v is pd.NA or v is pd.NaT) else v
-                for v in X[col].to_numpy(dtype=object)
+                for v in col.to_numpy(dtype=object)
             ]
             if np.isinf(np.asarray(values, dtype=float)).any():
+                has_inf = True
+                break
+        elif pd.api.types.is_complex_dtype(col.dtype):
+            if np.isinf(col.to_numpy()).any():
+                has_inf = True
+                break
+        else:
+            if np.isinf(col.to_numpy(dtype=float, na_value=np.nan)).any():
                 has_inf = True
                 break
     if has_inf:
