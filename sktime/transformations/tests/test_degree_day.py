@@ -193,3 +193,23 @@ def test_keep_original_columns_appends_features():
     assert "tmean" in out.columns
     assert "hdd" in out.columns
     assert "cdd" in out.columns
+
+
+@pytest.mark.parametrize("dtype", ["int8", "Int8", "uint8", "UInt8"])
+@pytest.mark.parametrize("explicit_columns", [False, True])
+def test_integer_temperatures_do_not_overflow(dtype, explicit_columns):
+    """Compute means before fixed-width integer addition can overflow."""
+    high, low = (95, 85) if "int8" == dtype.lower() else (150, 130)
+    X = pd.DataFrame(
+        {"high": pd.Series([high], dtype=dtype), "low": pd.Series([low], dtype=dtype)}
+    )
+    original = X.copy(deep=True)
+    params = {"tmax_col": "high", "tmin_col": "low"} if explicit_columns else {}
+
+    result = DegreeDayFeatures(**params).fit_transform(X)
+
+    expected_mean = (high + low) / 2.0
+    assert result.iloc[0]["tmean"] == expected_mean
+    assert result.iloc[0]["hdd"] == 0.0
+    assert result.iloc[0]["cdd"] == expected_mean - 65.0
+    pd.testing.assert_frame_equal(X, original)
