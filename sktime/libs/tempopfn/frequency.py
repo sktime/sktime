@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from numpy.random import Generator
 
-from src.data.constants import BASE_END_DATE, BASE_START_DATE, MAX_YEARS
+from .constants import BASE_END_DATE, BASE_START_DATE, MAX_YEARS
 
 logger = logging.getLogger(__name__)
 

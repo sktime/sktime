@@ -5,13 +5,15 @@ import numpy as np
 import pandas as pd
 import scipy.fft as fft
 import torch
-from gluonts.time_feature import time_features_from_frequency_str
-from gluonts.time_feature._base import (
+from scipy.signal import find_peaks
+
+from ._gluonts_time_features import (
     day_of_month,
     day_of_month_index,
     day_of_week,
     day_of_week_index,
     day_of_year,
+    get_seasonality,
     hour_of_day,
     hour_of_day_index,
     minute_of_hour,
@@ -20,39 +22,16 @@ from gluonts.time_feature._base import (
     month_of_year_index,
     second_of_minute,
     second_of_minute_index,
+    time_features_from_frequency_str,
     week_of_year,
     week_of_year_index,
 )
-from gluonts.time_feature.holiday import (
-    BLACK_FRIDAY,
-    CHRISTMAS_DAY,
-    CHRISTMAS_EVE,
-    CYBER_MONDAY,
-    EASTER_MONDAY,
-    EASTER_SUNDAY,
-    GOOD_FRIDAY,
-    INDEPENDENCE_DAY,
-    LABOR_DAY,
-    MEMORIAL_DAY,
-    NEW_YEARS_DAY,
-    NEW_YEARS_EVE,
-    THANKSGIVING,
-    SpecialDateFeatureSet,
-    exponential_kernel,
-    squared_exponential_kernel,
-)
-from gluonts.time_feature.seasonality import get_seasonality
-from scipy.signal import find_peaks
-
-from src.data.constants import BASE_END_DATE, BASE_START_DATE
-from src.data.frequency import (
+from .constants import BASE_END_DATE, BASE_START_DATE
+from .frequency import (
     Frequency,
     validate_frequency_safety,
 )
-from src.utils.utils import device
 
-# Configure logging
-logging.basicConfig(level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
@@ -97,42 +76,6 @@ ENHANCED_TIME_FEATURES = {
     },
 }
 
-# Holiday features for different markets/regions
-HOLIDAY_FEATURE_SETS = {
-    "us_business": [
-        NEW_YEARS_DAY,
-        MEMORIAL_DAY,
-        INDEPENDENCE_DAY,
-        LABOR_DAY,
-        THANKSGIVING,
-        CHRISTMAS_EVE,
-        CHRISTMAS_DAY,
-        NEW_YEARS_EVE,
-    ],
-    "us_retail": [
-        NEW_YEARS_DAY,
-        EASTER_SUNDAY,
-        MEMORIAL_DAY,
-        INDEPENDENCE_DAY,
-        LABOR_DAY,
-        THANKSGIVING,
-        BLACK_FRIDAY,
-        CYBER_MONDAY,
-        CHRISTMAS_EVE,
-        CHRISTMAS_DAY,
-        NEW_YEARS_EVE,
-    ],
-    "christian": [
-        NEW_YEARS_DAY,
-        GOOD_FRIDAY,
-        EASTER_SUNDAY,
-        EASTER_MONDAY,
-        CHRISTMAS_EVE,
-        CHRISTMAS_DAY,
-        NEW_YEARS_EVE,
-    ],
-}
-
 
 class TimeFeatureGenerator:
     """
@@ -142,7 +85,7 @@ class TimeFeatureGenerator:
     def __init__(
         self,
         use_enhanced_features: bool = True,
-        use_holiday_features: bool = True,
+        use_holiday_features: bool = False,
         holiday_set: str = "us_business",
         holiday_kernel: str = "exponential",
         holiday_kernel_alpha: float = 1.0,
@@ -189,19 +132,8 @@ class TimeFeatureGenerator:
 
         # Initialize holiday feature set
         self.holiday_feature_set = None
-        if use_holiday_features and holiday_set in HOLIDAY_FEATURE_SETS:
-            kernel_func = self._get_holiday_kernel(holiday_kernel, holiday_kernel_alpha)
-            self.holiday_feature_set = SpecialDateFeatureSet(HOLIDAY_FEATURE_SETS[holiday_set], kernel_func)
-
-    def _get_holiday_kernel(self, kernel_type: str, alpha: float):
-        """Get holiday kernel function."""
-        if kernel_type == "exponential":
-            return exponential_kernel(alpha)
-        elif kernel_type == "squared_exponential":
-            return squared_exponential_kernel(alpha)
-        else:
-            # Default indicator kernel
-            return lambda x: float(x == 0)
+        if use_holiday_features:
+            raise NotImplementedError("Holiday features are not supported.")
 
     def _get_feature_category(self, freq_str: str) -> str:
         """Determine feature category based on frequency."""
@@ -438,6 +370,7 @@ def compute_batch_time_features(
     frequency: list[Frequency],
     K_max: int = 6,
     time_feature_config: dict[str, Any] | None = None,
+    device: torch.device | str = "cpu",
 ):
     """
     Compute time features from start timestamps and frequency.
@@ -458,6 +391,8 @@ def compute_batch_time_features(
         Maximum number of time features to pad to (default: 6).
     time_feature_config : dict, optional
         Configuration for enhanced time features.
+    device : torch.device or str, optional
+        Device of the returned tensors (default: "cpu").
 
     Returns
     -------

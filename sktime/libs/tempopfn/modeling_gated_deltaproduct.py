@@ -1,19 +1,14 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import torch
 import torch.nn as nn
 
 from ._fla import GatedMLP as GatedDeltaProductMLP
 from ._fla import RMSNorm
-from src.models.gated_deltaproduct.configuration_gated_deltaproduct import (
+from .configuration_gated_deltaproduct import (
     GatedDeltaProductConfig,
 )
-from src.models.gated_deltaproduct.gated_deltaproduct import GatedDeltaProduct
-
-if TYPE_CHECKING:
-    from transformers.processing_utils import Unpack
+from .gated_deltaproduct import GatedDeltaProduct
 
 
 class GatedDeltaProductBlock(nn.Module):
@@ -59,7 +54,7 @@ class GatedDeltaProductBlock(nn.Module):
         use_cache: bool | None = False,
         output_attentions: bool | None = False,
         initial_state: torch.FloatTensor | None = None,
-        **kwargs: Unpack[dict],
+        **kwargs,
     ) -> tuple[torch.FloatTensor, tuple[torch.FloatTensor, torch.FloatTensor] | None]:
         residual = hidden_states
         hidden_states = self.attn_norm(hidden_states)

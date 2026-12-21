@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import TYPE_CHECKING
 
 import torch
 import torch.nn as nn
@@ -17,9 +16,6 @@ from ._fla import (
     ShortConvolution,
     chunk_gated_delta_product,
 )
-
-if TYPE_CHECKING:
-    from transformers.processing_utils import Unpack
 
 
 class GatedDeltaProduct(nn.Module):
@@ -75,11 +71,10 @@ class GatedDeltaProduct(nn.Module):
         # Consistency check: Ensure expand_v produces integer values
         if not math.isclose(self.num_v_heads * self.head_dim * expand_v, self.value_dim, rel_tol=1e-5):
             raise ValueError(
-                f"expand_v={expand_v} does not produce an integer value when multiplied by key_dim={self.key_dim}. "(
-                    f"Resulting value_dim would be "
-                    f"{self.num_v_heads * self.head_dim * expand_v}, "
-                    "which is invalid for nn.Linear."
-                )
+                f"expand_v={expand_v} does not produce an integer value when multiplied by key_dim={self.key_dim}. "
+                f"Resulting value_dim would be "
+                f"{self.num_v_heads * self.head_dim * expand_v}, "
+                "which is invalid for nn.Linear."
             )
         if self.num_v_heads > self.num_heads and self.num_v_heads % self.num_heads != 0:
             raise ValueError(f"num_v_heads={self.num_v_heads} must be divisible by num_heads={self.num_heads}.")
@@ -164,7 +159,7 @@ class GatedDeltaProduct(nn.Module):
         initial_state: torch.Tensor | None = None,
         use_cache: bool | None = False,
         output_attentions: bool | None = False,
-        **kwargs: Unpack[dict],
+        **kwargs,
     ) -> tuple[torch.Tensor, torch.Tensor | None, None]:
         if attention_mask is not None or past_key_values is not None or use_cache:
             raise NotImplementedError("Padding masks and caching are not supported.")

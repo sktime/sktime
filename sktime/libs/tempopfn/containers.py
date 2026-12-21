@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from src.data.frequency import Frequency
+from .frequency import Frequency
 
 
 @dataclass

@@ -1,9 +1,7 @@
 import warnings
 
-from transformers.configuration_utils import PretrainedConfig
 
-
-class GatedDeltaProductConfig(PretrainedConfig):
+class GatedDeltaProductConfig:
     model_type = "gated_deltaproduct"
     keys_to_ignore_at_inference = ["past_key_values"]
 
@@ -95,11 +93,3 @@ class GatedDeltaProductConfig(PretrainedConfig):
             attn["qkv_bias"] = attn.get("qkv_bias", False)
             attn["window_size"] = attn.get("window_size", None)
             attn["rope_theta"] = attn.get("rope_theta", 10000.0)
-
-        super().__init__(
-            pad_token_id=pad_token_id,
-            bos_token_id=bos_token_id,
-            eos_token_id=eos_token_id,
-            tie_word_embeddings=tie_word_embeddings,
-            **kwargs,
-        )

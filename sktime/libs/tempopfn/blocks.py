@@ -1,7 +1,7 @@
 import torch.nn as nn
 
-from src.models.gated_deltaproduct import GatedDeltaProductConfig
-from src.models.gated_deltaproduct.modeling_gated_deltaproduct import (
+from .configuration_gated_deltaproduct import GatedDeltaProductConfig
+from .modeling_gated_deltaproduct import (
     GatedDeltaProductBlock,
 )
 

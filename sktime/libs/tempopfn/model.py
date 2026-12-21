@@ -2,11 +2,10 @@ import torch
 import torch.nn as nn
 
 from ._fla import GatedMLP
-from src.data.containers import BatchTimeSeriesContainer
-from src.data.scalers import MinMaxScaler, RobustScaler
-from src.data.time_features import compute_batch_time_features
-from src.models.blocks import GatedDeltaProductEncoder
-from src.utils.utils import device
+from .blocks import GatedDeltaProductEncoder
+from .containers import BatchTimeSeriesContainer
+from .scalers import MinMaxScaler, RobustScaler
+from .time_features import compute_batch_time_features
 
 
 def create_scaler(scaler_type: str, epsilon: float = 1e-3):
@@ -69,7 +68,7 @@ class TimeSeriesModel(nn.Module):
         if self.loss_type == "quantile" and self.quantiles is None:
             raise ValueError("Quantiles must be provided for quantile loss.")
         if self.quantiles:
-            self.register_buffer("qt", torch.tensor(self.quantiles, device=device).view(1, 1, 1, -1))
+            self.register_buffer("qt", torch.tensor(self.quantiles).view(1, 1, 1, -1))
 
         # Validate configuration before initialization
         self._validate_configuration()
@@ -196,7 +195,9 @@ class TimeSeriesModel(nn.Module):
         seq_len = time_features.shape[1]
 
         if (torch.rand(1).item() < self.encoding_dropout) and drop_enc_allow:
-            return torch.zeros(batch_size, seq_len, num_channels, self.embed_size, device=device).to(torch.float32)
+            return torch.zeros(
+                batch_size, seq_len, num_channels, self.embed_size, device=time_features.device
+            ).to(torch.float32)
 
         pos_embed = self.time_feature_projection(time_features)
         return pos_embed.unsqueeze(2).expand(-1, -1, num_channels, -1)
@@ -300,6 +301,7 @@ class TimeSeriesModel(nn.Module):
             frequency=data_container.frequency,
             K_max=self.K_max,
             time_feature_config=self.time_feature_config,
+            device=preprocessed["history_values"].device,
         )
 
         # Compute scaling
