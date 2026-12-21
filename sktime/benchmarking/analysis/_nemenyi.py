@@ -38,5 +38,8 @@ class NemenyiTest(BaseBenchmarkAnalyzer):
 
         from scikit_posthocs import posthoc_nemenyi_friedman
 
-        estimator_scores = self._as_estimator_dict(scores)
-        return posthoc_nemenyi_friedman(pd.DataFrame(estimator_scores))
+        estimator_scores = pd.DataFrame(self._as_estimator_dict(scores))
+        # pass an array, since some column names have a special meaning, e.g. "y"
+        p_values = posthoc_nemenyi_friedman(estimator_scores.to_numpy())
+        names = estimator_scores.columns
+        return pd.DataFrame(p_values.to_numpy(), index=names, columns=names)
