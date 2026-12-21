@@ -154,3 +154,48 @@ def test_temporal_train_test_split_hierarchical():
     # put the last 20 indices of the hierarchical data frame in test
     assert len(y_train.index.get_level_values(-1).unique()) == 9
     assert len(y_test.index.get_level_values(-1).unique()) == 3
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_temporal_train_test_split_zero_sizes():
+    """Test zero test_size and train_size across start and end anchors."""
+    y = pd.Series(np.arange(10))
+
+    for zero in (0, 0.0):
+        y_train, y_test = temporal_train_test_split(y, test_size=zero)
+        pd.testing.assert_series_equal(y_train, y)
+        assert len(y_test) == 0
+
+        y_train, y_test = temporal_train_test_split(y, train_size=zero)
+        assert len(y_train) == 0
+        pd.testing.assert_series_equal(y_test, y)
+
+    y_arr = np.arange(10)
+    tr, te = next(
+        TemporalTrainTestSplitter(train_size=0, test_size=3, anchor="end").split(y_arr)
+    )
+    np.testing.assert_array_equal(tr, np.array([], dtype=int))
+    np.testing.assert_array_equal(te, np.array([7, 8, 9]))
+
+    tr, te = next(
+        TemporalTrainTestSplitter(train_size=4, test_size=0, anchor="end").split(y_arr)
+    )
+    np.testing.assert_array_equal(tr, np.array([6, 7, 8, 9]))
+    np.testing.assert_array_equal(te, np.array([], dtype=int))
+
+    tr, te = next(
+        TemporalTrainTestSplitter(train_size=0, test_size=0, anchor="end").split(y_arr)
+    )
+    np.testing.assert_array_equal(tr, np.array([], dtype=int))
+    np.testing.assert_array_equal(te, np.array([], dtype=int))
+
+    tr, te = next(
+        TemporalTrainTestSplitter(train_size=0, test_size=3, anchor="start").split(
+            y_arr
+        )
+    )
+    np.testing.assert_array_equal(tr, np.array([], dtype=int))
+    np.testing.assert_array_equal(te, np.array([0, 1, 2]))
