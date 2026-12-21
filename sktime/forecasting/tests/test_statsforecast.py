@@ -11,7 +11,11 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
+from sktime.forecasting.statsforecast import (
+    StatsForecastAutoARIMA,
+    StatsForecastAutoCES,
+    StatsForecastMSTL,
+)
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -125,3 +129,59 @@ def test_constant_series_prediction_with_ces() -> None:
 
     # StatsForecast switches from CES to Naive if the series is constant
     assert np.all(dummy_future_predictions == 2)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastAutoARIMA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_statsforecast_autoarima_evaluate_exogenous_matches_oos_predict():
+    """Predict with train+test X, as ``evaluate`` does, must match test-only X.
+
+    Regression test for #5894. ``evaluate`` passes exogenous data covering the
+    training window and the forecast horizon. StatsForecast expects only the
+    future exogenous rows, so using the leading training rows silently returns
+    the wrong forecasts.
+    """
+    from sktime.forecasting.model_evaluation import evaluate
+    from sktime.split import SingleWindowSplitter
+
+    n_train, horizon = 24, 6
+    index = pd.RangeIndex(n_train + horizon)
+    x = np.concatenate(
+        [np.linspace(-1.0, 1.0, n_train), np.linspace(8.0, 10.0, horizon)]
+    )
+    X = pd.DataFrame({"x": x}, index=index)
+    y = pd.Series(2.0 + 3.0 * x, index=index, name="y")
+
+    y_train, y_test = y.iloc[:n_train], y.iloc[n_train:]
+    X_train, X_test = X.iloc[:n_train], X.iloc[n_train:]
+    fh = list(range(1, horizon + 1))
+    forecaster = StatsForecastAutoARIMA(
+        d=0,
+        max_p=0,
+        max_q=0,
+        max_P=0,
+        max_Q=0,
+        start_p=0,
+        start_q=0,
+        seasonal=False,
+        stepwise=False,
+        n_jobs=1,
+    )
+    forecaster.fit(y_train, X=X_train, fh=fh)
+
+    y_pred_oos = forecaster.predict(fh=fh, X=X_test)
+    y_pred_full_x = forecaster.predict(fh=fh, X=X)
+    pd.testing.assert_series_equal(y_pred_full_x, y_pred_oos)
+
+    cv = SingleWindowSplitter(fh=fh)
+    results = evaluate(
+        forecaster=forecaster.clone(),
+        y=y,
+        X=X,
+        cv=cv,
+        return_data=True,
+    )
+    pd.testing.assert_series_equal(results["y_pred"].iloc[0], y_pred_oos)
+    np.testing.assert_allclose(y_pred_oos.to_numpy(), y_test.to_numpy(), atol=0.2)

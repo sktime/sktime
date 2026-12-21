@@ -210,6 +210,15 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
             # Before v1.5.0 (from statsforecast) not all foreasters
             # have a "level" keyword argument in `predict`
             level_kw = {"level": level_arguments} if self._support_pred_int else {}
+            # statsforecast expects X for steps 1..h after the cutoff.
+            # Callers such as evaluate may pass X that also covers the
+            # training window, so subset before converting to numpy.
+            if X is not None:
+                fh_steps = ForecastingHorizon(
+                    range(1, int(maximum_forecast_horizon) + 1), is_relative=True
+                )
+                X = X.loc[fh_steps.to_absolute_index(self.cutoff)]
+                X = X.to_numpy(copy=False)
             predictions = predict_method(maximum_forecast_horizon, X=X, **level_kw)
             point_predictions = predictions["mean"]
 
@@ -293,8 +302,6 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
             should be of the same type as seen in _fit, as in "y_inner_mtype" tag
             Point predictions
         """
-        X_predict_input = X.to_numpy(copy=False) if X is not None else X
-
         in_sample_horizon, out_of_sample_horizon = self._split_horizon(fh)
 
         point_predictions = []
@@ -307,7 +314,7 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
 
         if out_of_sample_horizon:
             out_of_sample_point_predictions = self._predict_in_or_out_of_sample(
-                out_of_sample_horizon, "out-of-sample", X=X_predict_input
+                out_of_sample_horizon, "out-of-sample", X=X
             )
             point_predictions.append(out_of_sample_point_predictions)
 
@@ -354,8 +361,6 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
                 Upper/lower interval end forecasts are equivalent to
                 quantile forecasts at alpha = 0.5 - c/2, 0.5 + c/2 for c in coverage.
         """
-        X_predict_input = X if X is None else X.to_numpy(copy=False)
-
         in_sample_horizon, out_of_sample_horizon = self._split_horizon(fh)
 
         interval_predictions = []
@@ -372,7 +377,7 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
             out_of_sample_interval_predictions = self._predict_in_or_out_of_sample(
                 out_of_sample_horizon,
                 "out-of-sample",
-                X=X_predict_input,
+                X=X,
                 levels=coverage,
             )
             interval_predictions.append(out_of_sample_interval_predictions)
