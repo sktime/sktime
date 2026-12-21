@@ -13,8 +13,11 @@ from sktime.performance_metrics.forecasting._functions import mean_squared_log_e
 class MeanSquaredLogError(BaseForecastingErrorMetric):
     r"""Mean Squared Logarithmic Error (MSLE) or Root Mean Squared Log Error (RMSLE).
 
-    MSLE and RMSLE outputs are non-negative floating point numbers.
-    Lower values are better, and the lowest possible value is 0.0.
+    Aggregate MSLE and RMSLE scores are non-negative floating point numbers
+    (assuming non-negative ``sample_weight`` and custom ``multioutput``
+    weights); lower values are better, and the lowest possible value is 0.0.
+    Per-index RMSLE jackknife pseudo-values (``evaluate_by_index`` or
+    ``by_index=True`` with ``square_root=True``) can be negative.
 
     MSLE is the Mean Squared Error calculated in logarithmic space.
     It is useful when targets have exponential growth (e.g., population, sales)
@@ -41,25 +44,30 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
     divided by the number of time points :math:`n`, not by
     :math:`\sum_{i=1}^n w_i`.
 
-    ``multioutput`` and ``multilevel`` control averaging across variables and
-    hierarchy indices, see below. If ``square_root`` is True, averages across
-    outputs and levels are taken over the square roots of the mean squared log
-    errors.
+    ``multioutput`` and ``multilevel`` control aggregation across variables and
+    hierarchy indices, see below. If ``square_root`` is True, aggregation
+    across outputs (``multioutput``) and averaging across levels for
+    ``multilevel="uniform_average"`` are performed after taking the square
+    root (i.e., over per-output and per-level RMSLE values), whereas
+    ``multilevel="uniform_average_time"`` pools weighted squared log errors
+    across all levels and time points before taking the square root.
 
     ``evaluate_by_index`` returns, at a time index :math:`t_i`:
 
-    * if ``square_root`` is False, the squared logarithmic error at that time
-      index,
-      :math:`\left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2`,
+    * if ``square_root`` is False, the weighted squared logarithmic error at
+      that time index,
+      :math:`w_i \left(\log(1 + \tilde{y}_i) - \log(1 + \tilde{\widehat{y}}_i)\right)^2`,
       for all time indices :math:`t_1, \dots, t_n` in the input.
-    * if ``square_root`` is True, the jackknife pseudo-value of the RMSLE
-      at that time index,
-      :math:`n \cdot \bar{\varepsilon} - (n - 1) \cdot \varepsilon_i`,
-      where :math:`\bar{\varepsilon}` is the RMSLE over all time indices,
-      and :math:`\varepsilon_i` is the RMSLE with the :math:`i`-th time index
-      removed, i.e., using values
+    * if ``square_root`` is True, the weighted jackknife pseudo-value of the
+      unweighted RMSLE at that time index,
+      :math:`w_i \left(n \cdot \bar{\varepsilon} - (n - 1) \cdot \varepsilon_i\right)`,
+      where :math:`\bar{\varepsilon}` is the unweighted RMSLE over all time
+      indices, and :math:`\varepsilon_i` is the unweighted RMSLE with the
+      :math:`i`-th time index removed, i.e., using values
       :math:`y_1, \dots, y_{i-1}, y_{i+1}, \dots, y_n` and
       :math:`\widehat{y}_1, \dots, \widehat{y}_{i-1}, \widehat{y}_{i+1}, \dots, \widehat{y}_n`.
+      Note that ``sample_weight`` :math:`w_i` multiplies the unweighted
+      pseudo-value rather than weighting inside the RMSLE jackknife.
 
     Parameters
     ----------
