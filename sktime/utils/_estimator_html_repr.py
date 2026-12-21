@@ -265,9 +265,13 @@ def _get_reduced_path(input_path_string):
 class _HTMLDocumentationLinkMixin:
     """Mixin class allowing to generate a link to the API documentation.
 
-    This mixin relies on three attributes:
-    - `_doc_link_module`: it corresponds to the root module (e.g. `sktime`). Using this
-      mixin, the default value is `sktime`.
+    This mixin uses the ``source_pkg`` and ``source_pkg_version`` tags on
+    ``BaseObject`` subclasses (or ``_doc_link_module`` as fallback) to identify
+    the package an object belongs to and build its documentation URL.
+
+    Subclasses in 2nd or 3rd party extension packages can set the ``source_pkg``
+    (and optionally ``source_pkg_version``) tags and override
+    :meth:`_generate_doc_link` to customize documentation URL generation.
 
     The method :meth:`_get_doc_link` generates the link to the API documentation for a
     given estimator.
@@ -275,14 +279,37 @@ class _HTMLDocumentationLinkMixin:
 
     _doc_link_module = "sktime"
 
-    @classmethod
-    def _generate_doc_link(cls):
-        module = importlib.import_module(cls._doc_link_module)
-        version = parse_version(module.__version__).base_version
-        modpath = str(cls)[8:-2]
+    def _get_doc_link_module(self):
+        """Resolve the root source package name for documentation linking."""
+        if self._doc_link_module != "sktime":
+            return self._doc_link_module
+        if hasattr(self, "get_tag"):
+            source_pkg = self.get_tag("source_pkg", raise_error=False)
+            if source_pkg:
+                return source_pkg
+        return self._doc_link_module
+
+    def _get_doc_link_version(self, source_pkg):
+        """Resolve the package version string for documentation linking."""
+        raw_version = None
+        if hasattr(self, "get_tag"):
+            raw_version = self.get_tag("source_pkg_version", raise_error=False)
+        if raw_version is None:
+            module = importlib.import_module(source_pkg)
+            raw_version = module.__version__
+        return parse_version(raw_version).base_version
+
+    def _generate_doc_link(self):
+        """Generate the URL to the API documentation for this object."""
+        source_pkg = self._get_doc_link_module()
+        version = self._get_doc_link_version(source_pkg)
+        modpath = str(self.__class__)[8:-2]
         path = _get_reduced_path(modpath)
 
-        return f"https://www.sktime.net/en/v{version}/api_reference/auto_generated/{path}.html"
+        return (
+            f"https://www.sktime.net/en/v{version}/api_reference/"
+            f"auto_generated/{path}.html"
+        )
 
     def _get_doc_link(self):
         """Generate a link to the API documentation for a given base object.
@@ -293,15 +320,15 @@ class _HTMLDocumentationLinkMixin:
         -------
         url : str
             The URL to the API documentation for this estimator. If the estimator does
-            not belong to module `_doc_link_module`, the empty string (i.e. `""`) is
-            returned.
+            not belong to module ``source_pkg`` (or ``_doc_link_module``), the empty
+            string (i.e. ``""``) is returned.
         """
-        if self.__class__.__module__.split(".")[0] != self._doc_link_module:
+        if self.__class__.__module__.split(".")[0] != self._get_doc_link_module():
             return ""
 
         # TODO: add check if link is well-structured
         # TODO: add fallback to stable version (?)
-        return self.__class__._generate_doc_link()
+        return self._generate_doc_link()
 
     @property
     def _repr_html_(self):

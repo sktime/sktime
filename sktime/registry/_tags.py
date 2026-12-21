@@ -223,6 +223,48 @@ class sktime_version(_BaseTag):
     }
 
 
+class source_pkg(_BaseTag):
+    """Root source package from which the object originates.
+
+    Part of packaging metadata for the object.
+
+    - String name: ``"source_pkg"``
+    - Private tag, developer and framework facing
+    - Values: string, top-level Python package name
+    - Example: ``"sktime"``
+    - Default: ``"sktime"``
+    """
+
+    _tags = {
+        "tag_name": "source_pkg",
+        "parent_type": "object",
+        "tag_type": "str",
+        "short_descr": "root source package from which this object originates",
+        "user_facing": False,
+    }
+
+
+class source_pkg_version(_BaseTag):
+    """Version of the source package from which the object originates.
+
+    Part of packaging metadata for the object.
+
+    - String name: ``"source_pkg_version"``
+    - Private tag, developer and framework facing
+    - Values: string, version identifier of ``source_pkg``, or ``None``
+    - Example: ``"0.30.0"``
+    - Default: ``None``
+    """
+
+    _tags = {
+        "tag_name": "source_pkg_version",
+        "parent_type": "object",
+        "tag_type": "str",
+        "short_descr": "version of source_pkg from which this object originates",
+        "user_facing": False,
+    }
+
+
 class python_version(_BaseTag):
     """Python version requirement specifier for the object (PEP 440).
 
