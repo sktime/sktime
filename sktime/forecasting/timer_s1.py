@@ -109,7 +109,7 @@ class TimerS1Forecaster(BaseForecaster):
     >>> # By default, loads bytedance-research/Timer-S1.
     >>> forecaster = TimerS1Forecaster()  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Reduced-memory inference for the 8-billion-parameter model:
 
@@ -126,7 +126,7 @@ class TimerS1Forecaster(BaseForecaster):
     ...     quantization_config=BitsAndBytesConfig(load_in_8bit=True),
     ... )
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Loading a quantized smaller model directly:
 
@@ -137,7 +137,7 @@ class TimerS1Forecaster(BaseForecaster):
     ...     model_path="geetu040/Timer-S1-quantized-4bit",
     ... )
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Randomly initialized local model, useful for tests or local experimentation.
     This model is not trained by ``fit``; the weights stay random and should not
@@ -167,12 +167,13 @@ class TimerS1Forecaster(BaseForecaster):
     ... )
     >>> forecaster.fit(y)  # doctest: +SKIP
     >>> y_pred = forecaster.predict_quantiles(  # doctest: +SKIP
-    ...     fh=[1, 2, 3],
+    ...     fh=3,
     ...     alpha=[0.1, 0.5, 0.9],
     ... )
     """
 
     _tags = {
+        "category": ["deep_learning", "foundation_model"],
         "capability:exogenous": False,
         "requires-fh-in-fit": False,
         "capability:insample": False,
@@ -180,8 +181,12 @@ class TimerS1Forecaster(BaseForecaster):
         "authors": ["WenWeiTHU", "geetu040"],
         # WenWeiTHU for bytedance-research/Timer-S1
         "maintainers": ["geetu040"],
-        "python_dependencies": ["transformers[torch]>4.57.0,<5.0.0"],
+        "python_dependencies": ["transformers[torch]>4.57.0"],
+        # CI and test flags
+        # -----------------
         "tests:vm": True,
+        "tests:libs": ["sktime.libs.timer_s1"],
+        "tests:specific": ["sktime.forecasting.tests.test_timer_s1"],
     }
 
     def __init__(
@@ -635,5 +640,8 @@ class _CachedTimerS1:
         model = model.to(self.device_map)
         if self.dtype is not None:
             model = model.to(dtype=self.dtype)
+        # from_pretrained returns a model in eval mode, a fresh one is in
+        # training mode, which would leave dropout active in predict
+        model.eval()
 
         return model

@@ -29,6 +29,7 @@ Composition
     :template: class.rst
 
     DetectorPipeline
+    UpdateRefitsEveryDetector
     DetectorAsTransformer
 
 
@@ -125,6 +126,7 @@ Naive Baselines
     :template: class.rst
 
     DummyRegularAnomalies
+    DummyPretrainedAnomalies
     ZeroAnomalies
 
 .. currentmodule:: sktime.detection.naive

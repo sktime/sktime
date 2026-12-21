@@ -7,12 +7,14 @@
 
 __all__ = ["T0Forecaster"]
 
+import inspect
 from contextlib import nullcontext
 
 import numpy as np
 import pandas as pd
 from sklearn.utils import check_random_state
 
+from sktime.datatypes import update_data
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
@@ -110,15 +112,15 @@ class T0Forecaster(BaseForecaster):
     >>> y_train, y_test = temporal_train_test_split(y, test_size=12)
     >>> forecaster = T0Forecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y_train)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Probabilistic forecast (T0 returns quantiles natively):
 
     >>> y_quantiles = forecaster.predict_quantiles(
-    ...     fh=[1, 2, 3], alpha=[0.1, 0.5, 0.9]
+    ...     fh=3, alpha=[0.1, 0.5, 0.9]
     ... )  # doctest: +SKIP
     >>> y_interval = forecaster.predict_interval(
-    ...     fh=[1, 2, 3], coverage=0.9
+    ...     fh=3, coverage=0.9
     ... )  # doctest: +SKIP
 
     Forecast with known-future exogenous data (``X`` in both fit and predict):
@@ -128,7 +130,7 @@ class T0Forecaster(BaseForecaster):
     >>> y_tr, y_te, X_tr, X_te = temporal_train_test_split(y, X, test_size=3)
     >>> forecaster = T0Forecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y_tr, X=X_tr)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3], X=X_te)  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3, X=X_te)  # doctest: +SKIP
 
     Multivariate forecast on a real dataset (each column forecast independently):
 
@@ -137,7 +139,7 @@ class T0Forecaster(BaseForecaster):
     >>> y_multi_train = y_multi.iloc[:-3]
     >>> forecaster = T0Forecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y_multi_train)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
     """
 
     _tags = {
@@ -145,10 +147,16 @@ class T0Forecaster(BaseForecaster):
         # --------------
         "authors": ["siddharth7113"],
         "maintainers": ["siddharth7113"],
-        "python_dependencies": ["tfc-t0"],
+        "python_dependencies": [
+            "tfc-t0",
+            "torch",
+            "einops",
+            "rotary-embedding-torch",
+        ],
         "python_version": ">=3.11",
         # estimator type / capability tags
         # --------------------------------
+        "category": ["deep_learning", "foundation_model"],
         "property:randomness": "random",
         "capability:random_state": True,
         "capability:multivariate": True,
@@ -162,7 +170,18 @@ class T0Forecaster(BaseForecaster):
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
         "capability:non_contiguous_X": False,
+        # CI and testing tags
+        # -------------------
         "tests:vm": True,
+        "tests:specific": ["sktime.forecasting.tests.test_t0"],
+        # Shorthands
+        # -----------
+        "shorthands": {
+            "t0": (
+                'T0Forecaster(model_path="theforecastingcompany/t0-alpha", '
+                "license_accepted=True)"
+            ),
+        },
     }
 
     def __init__(
@@ -318,6 +337,10 @@ class T0Forecaster(BaseForecaster):
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
         self._y_index_names = y.index.names
+
+        # store past covariates for _build_future_covariates; the base class
+        # only maintains self._X when the "remember_data" config is True
+        self._X_fit = X
         return self
 
     def _predict(self, fh, X):
@@ -350,7 +373,7 @@ class T0Forecaster(BaseForecaster):
         out, index, pred_out = self._run_forecast(fh, X, quantiles=[0.5])
 
         # median point forecast, shape (n_series, horizon)
-        point_forecast = np.asarray(out.median)
+        point_forecast = np.asarray(out.median.detach().cpu().numpy())
 
         pred_df = pd.DataFrame(
             point_forecast.T,
@@ -359,8 +382,7 @@ class T0Forecaster(BaseForecaster):
         )
         pred_df.index.names = self._y_index_names
 
-        dateindex = pred_df.index.get_level_values(-1).map(lambda x: x in pred_out)
-        return pred_df.loc[dateindex]
+        return pred_df.loc[pred_df.index.isin(pred_out)]
 
     def _predict_quantiles(self, fh, X, alpha):
         """Compute/return prediction quantiles for a forecast.
@@ -400,7 +422,7 @@ class T0Forecaster(BaseForecaster):
         out, index, pred_out = self._run_forecast(fh, X, quantiles=quantile_levels)
 
         # quantiles array shape (n_series, horizon, n_quantile_levels)
-        q_values = np.asarray(out.quantiles)
+        q_values = np.asarray(out.quantiles.detach().cpu().numpy())
         var_names = self._get_varnames()
 
         columns = pd.MultiIndex.from_product([var_names, alpha])
@@ -413,8 +435,7 @@ class T0Forecaster(BaseForecaster):
         pred_df = pd.DataFrame(data, index=index, columns=columns)
         pred_df.index.names = self._y_index_names
 
-        dateindex = pred_df.index.get_level_values(-1).map(lambda x: x in pred_out)
-        return pred_df.loc[dateindex]
+        return pred_df.loc[pred_df.index.isin(pred_out)]
 
     def _run_forecast(self, fh, X, quantiles):
         """Run the T0 model for ``fh`` and return the forecast plus index helpers.
@@ -452,26 +473,79 @@ class T0Forecaster(BaseForecaster):
         else:
             rng_context = torch.random.fork_rng(devices=[])
 
+        sig = inspect.signature(self.model_.predict)
+        if "quantile_levels" in sig.parameters:
+            predict_kwargs["quantile_levels"] = quantiles
+        else:
+            predict_kwargs["quantiles"] = quantiles
+
         with rng_context:
             if self._random_state is not None:
                 torch.manual_seed(self._random_state)
-            out = self.model_.predict(
-                context, horizon=horizon, quantiles=quantiles, **predict_kwargs
-            )
+            out = self.model_.predict(context, horizon=horizon, **predict_kwargs)
 
         index = (
             ForecastingHorizon(range(1, horizon + 1)).to_absolute(self._cutoff)._values
         )
-        pred_out = fh.get_expected_pred_idx(self.context_, cutoff=self.cutoff)
+        pred_out = fh.to_absolute(self.cutoff)._values
         return out, index, pred_out
+
+    def _update(self, y, X=None, update_params=True):
+        """Update forecaster with new observations, extending the context series.
+
+        New observations are appended to the stored context (``self.context_``).
+        If ``context_length`` is set, the context is truncated to the most
+        recent ``context_length`` time points after appending.
+
+        ``update_params`` has no effect: T0 is a zero-shot model and does not
+        train, so there are no parameters to update. The context window is
+        always refreshed with the new data.
+
+        Parameters
+        ----------
+        y : sktime time series in ``y_inner_mtype`` format
+            New observations to append to the context.
+        X : sktime time series in ``X_inner_mtype`` format, optional
+            New exogenous observations. Must be provided if and only if ``X``
+            was provided in ``fit``; appended to the stored past covariates.
+        update_params : bool, optional (default=True)
+            Ignored; included for interface compatibility.
+
+        Returns
+        -------
+        self : reference to self
+        """
+        fit_has_covariates = getattr(self, "_X_fit", None) is not None
+        if fit_has_covariates != (X is not None):
+            raise ValueError(
+                "Inconsistent exogenous data: fit and update must either "
+                "both provide X or both omit it. T0 conditions forecasts "
+                "on covariates spanning the full context window, so "
+                "covariate presence must match between fit and update."
+            )
+
+        new_vals = y.values.T  # shape (n_series, n_new_timesteps)
+        self.context_ = np.concatenate([self.context_, new_vals], axis=1)
+
+        if (
+            self.context_length is not None
+            and self.context_.shape[1] > self.context_length
+        ):
+            self.context_ = self.context_[:, -self.context_length :]
+
+        # keep the stored past covariates aligned with the extended context
+        if X is not None:
+            self._X_fit = update_data(getattr(self, "_X_fit", None), X)
+
+        return self
 
     def _build_future_covariates(self, X, n_series, context_len, horizon):
         """Assemble the ``future_covariates`` tensor for the T0 predict call.
 
         T0 requires covariates spanning the context window and the horizon, i.e.
         shape ``(n_series, n_covariates, context_len + horizon)``. The context part
-        is taken from the exogenous data seen in ``fit`` (``self._X``), the horizon
-        part from the exogenous data ``X`` passed to ``predict``.
+        is taken from the exogenous data seen in ``fit`` (``self._X_fit``), the
+        horizon part from the exogenous data ``X`` passed to ``predict``.
 
         Returns ``None`` if no exogenous data is available.
         """
@@ -480,14 +554,14 @@ class T0Forecaster(BaseForecaster):
 
         import torch
 
-        if self._X is None:
+        if getattr(self, "_X_fit", None) is None:
             raise ValueError(
                 "X was not provided in fit but is provided in predict. "
                 "To use future covariates, provide past covariate values "
                 "in fit as well."
             )
 
-        past = self._X.values[-context_len:]  # (context_len, n_covariates)
+        past = self._X_fit.values[-context_len:]  # (context_len, n_covariates)
         future = X.values[:horizon]  # (horizon, n_covariates)
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 

@@ -93,7 +93,7 @@ class UpdateRefitsEvery(_StreamDataPoolMixin, _DelegatedForecaster):
     >>> y2 = y.iloc[-10:]
     >>> forecaster = TrendForecaster()
     >>> forecaster = UpdateRefitsEvery(forecaster, refit_interval=12)
-    >>> forecaster.fit(y0, fh=[1,2,3])
+    >>> forecaster.fit(y0, fh=3)
     UpdateRefitsEvery(...)
     >>> # predict etc could be called here
     >>> # e.g., forecaster.predict()
@@ -112,11 +112,17 @@ class UpdateRefitsEvery(_StreamDataPoolMixin, _DelegatedForecaster):
     _delegate_name = "forecaster_"
 
     _tags = {
+        # packaging info
+        # --------------
         "authors": "fkiraly",
+        # estimator type
+        # --------------
+        "category": ["composition"],
         "fit_is_empty": False,
         "requires-fh-in-fit": False,
         "y_inner_mtype": ALL_TIME_SERIES_MTYPES,
         "X_inner_mtype": ALL_TIME_SERIES_MTYPES,
+        "capability:update": True,
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
@@ -325,7 +331,7 @@ class UpdateEvery(_StreamDataPoolMixin, _DelegatedForecaster):
     >>> y2 = y.iloc[-10:]
     >>> inner_forecaster = TrendForecaster()
     >>> forecaster = UpdateEvery(inner_forecaster, update_interval=12)
-    >>> forecaster.fit(y0, fh=[1,2,3])
+    >>> forecaster.fit(y0, fh=3)
     UpdateEvery(...)
     >>> # predict etc could be called here
     >>> # e.g., forecaster.predict()
@@ -346,11 +352,17 @@ class UpdateEvery(_StreamDataPoolMixin, _DelegatedForecaster):
     _delegate_name = "forecaster_"
 
     _tags = {
+        # packaging info
+        # --------------
         "authors": "fkiraly",
+        # estimator type
+        # --------------
+        "category": ["composition"],
         "fit_is_empty": False,
         "requires-fh-in-fit": False,
         "y_inner_mtype": ALL_TIME_SERIES_MTYPES,
         "X_inner_mtype": ALL_TIME_SERIES_MTYPES,
+        "capability:update": True,
     }
 
     def __init__(self, forecaster, update_interval=None):
@@ -514,7 +526,7 @@ class DontUpdate(_DelegatedForecaster):
     >>> y2 = y.iloc[-10:]
     >>> inner_forecaster = TrendForecaster()
     >>> forecaster = DontUpdate(inner_forecaster)
-    >>> forecaster.fit(y0, fh=[1,2,3])
+    >>> forecaster.fit(y0, fh=3)
     DontUpdate(...)
     >>> # predict etc could be called here
     >>> # e.g., forecaster.predict()
@@ -532,11 +544,17 @@ class DontUpdate(_DelegatedForecaster):
     _delegate_name = "forecaster_"
 
     _tags = {
+        # packaging info
+        # --------------
         "authors": "fkiraly",
+        # estimator type
+        # --------------
+        "category": ["composition"],
         "fit_is_empty": False,
         "requires-fh-in-fit": False,
         "y_inner_mtype": ALL_TIME_SERIES_MTYPES,
         "X_inner_mtype": ALL_TIME_SERIES_MTYPES,
+        "capability:update": True,
     }
 
     def __init__(self, forecaster):

@@ -90,6 +90,16 @@ class RBFForecaster(BaseDeepNetworkPyTorch):
         ``"gelu"``.
     dropout_rate : float, optional (default=0.1)
         Dropout rate applied after each hidden layer. A value of 0 disables dropout.
+
+    Examples
+    --------
+    >>> from sktime.forecasting.rbf import RBFForecaster
+    >>> from sktime.datasets import load_airline
+    >>> y = load_airline()
+    >>> forecaster = RBFForecaster(window_length=12, hidden_size=16, epochs=10)
+    >>> forecaster.fit(y)
+    RBFForecaster(epochs=10, hidden_size=16, window_length=12)
+    >>> y_pred = forecaster.predict(fh=3)
     """
 
     _tags = {
@@ -100,6 +110,7 @@ class RBFForecaster(BaseDeepNetworkPyTorch):
         "python_dependencies": "torch",
         # estimator type
         # --------------
+        "category": ["deep_learning"],
         "capability:multivariate": False,
         "y_inner_mtype": "pd.Series",
         "capability:exogenous": False,
