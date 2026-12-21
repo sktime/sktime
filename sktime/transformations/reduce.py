@@ -110,6 +110,18 @@ class TimeBinner(BaseTransformer):
         Function used to aggregate the values in intervals.
         Should have signature 1D -> float and defaults
         to mean if None
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.transformations.reduce import TimeBinner
+    >>> X = pd.DataFrame({
+    ...     "a": [pd.Series([1, 2, 3, 4]), pd.Series([5, 6, 7, 8])]
+    ... })
+    >>> idx = pd.interval_range(start=0, end=4, freq=2, closed="left")
+    >>> Xt = TimeBinner(idx=idx, aggfunc=sum).fit_transform(X)
+    >>> Xt.to_numpy().tolist()
+    [[3, 7], [11, 15]]
     """
 
     _tags = {
