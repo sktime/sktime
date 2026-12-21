@@ -48,7 +48,9 @@ def _check_dl_dependencies(msg=None, severity="error"):
     if not isinstance(msg, str):
         msg = (
             "tensorflow is required for deep learning functionality in `sktime`. "
-            "To install these dependencies, run: `pip install sktime[dl]`"
+            "To install these dependencies, run: `pip install sktime[dl]`. "
+            "Note that this may not install `tensorflow` due to Python version "
+            "constraints in pyproject.toml (currently requires Python < 3.13)."
         )
     if find_spec("tensorflow") is not None:
         return True
