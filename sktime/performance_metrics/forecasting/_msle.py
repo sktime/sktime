@@ -50,7 +50,10 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
     ``multilevel="uniform_average"`` are performed after taking the square
     root (i.e., over per-output and per-level RMSLE values), whereas
     ``multilevel="uniform_average_time"`` pools weighted squared log errors
-    across all levels and time points before taking the square root.
+    across all levels and time points before taking the square root. When
+    ``multilevel="uniform_average_time"`` and ``sample_weight`` is provided,
+    one weight per pooled row (across all levels and time points) is required,
+    rather than one weight per time point in each series.
 
     ``evaluate_by_index`` returns, at a time index :math:`t_i`:
 
@@ -88,7 +91,9 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
         * If ``'uniform_average'`` (default),
           errors are mean-averaged across levels.
         * If ``'uniform_average_time'``,
-          metric is applied to all data, ignoring level index.
+          metric is applied to all data, ignoring level index (when
+          ``sample_weight`` is provided, it must contain one weight per pooled
+          row across all levels and time points).
         * If ``'raw_values'``,
           does not average errors across levels, hierarchy is retained.
 
