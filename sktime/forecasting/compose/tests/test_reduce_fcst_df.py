@@ -122,6 +122,32 @@ def test_create_fcst_df_rejects_incompatible_frequency(layout):
 
 
 @pytest.mark.parametrize("layout", ["panel", "hierarchical"])
+def test_create_fcst_df_accepts_sparse_datetime_horizon(layout):
+    """An absolute 2D horizon is valid for observed daily datetime cutoffs."""
+    origin, _ = _history("datetime", layout)
+    dates = pd.date_range("2024-05-01", periods=3, freq="2D")
+    assert_frame_equal(
+        _reduce._create_fcst_df(dates, origin),
+        _reference_create_fcst_df(dates, origin),
+    )
+
+
+@pytest.mark.parametrize("layout", ["panel", "hierarchical"])
+def test_create_fcst_df_ignores_unused_time_level_values(layout):
+    """Frequency checks use observed cutoffs, not unused MultiIndex levels."""
+    origin, _ = _history("datetime", layout)
+    index = origin.index
+    levels = list(index.levels)
+    levels[-1] = pd.date_range("2024-03-01", periods=100, freq="D")
+    origin.index = index.set_levels(levels[-1], level=-1)
+    dates = pd.date_range("2024-05-01", periods=3, freq="2D")
+    assert_frame_equal(
+        _reduce._create_fcst_df(dates, origin),
+        _reference_create_fcst_df(dates, origin),
+    )
+
+
+@pytest.mark.parametrize("layout", ["panel", "hierarchical"])
 def test_create_fcst_df_bypasses_per_instance_horizon_checks(monkeypatch, layout):
     """Absolute panel dates must not invoke per-instance cutoff/type checks."""
     origin, dates = _history("integer", layout)
