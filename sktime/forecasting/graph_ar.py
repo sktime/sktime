@@ -237,6 +237,14 @@ class GraphARForecaster(BaseForecaster):
         """Compute the update cutoff without mutating fitted state."""
         previous_cutoff = self.cutoff
         cutoff = get_cutoff(y, return_index=True)
+        if (
+            isinstance(cutoff, pd.DatetimeIndex)
+            and isinstance(previous_cutoff, pd.DatetimeIndex)
+            and cutoff.freq is not None
+            and previous_cutoff.freq is not None
+            and cutoff.freq != previous_cutoff.freq
+        ):
+            raise ValueError("Update frequency must match the fitted frequency.")
         if cutoff[0] < previous_cutoff[0]:
             return previous_cutoff
         if isinstance(cutoff, pd.DatetimeIndex) and cutoff.freq is None:

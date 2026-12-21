@@ -205,7 +205,8 @@ def test_graph_ar_single_timestamp_update_keeps_fitted_frequency():
     pd.testing.assert_index_equal(forecaster.predict(fh=[1, 2]).index, expected_index)
 
 
-def test_graph_ar_rejects_off_frequency_update_without_changing_state():
+@pytest.mark.parametrize("explicit_frequency", [False, True])
+def test_graph_ar_preserves_state_after_off_frequency_update(explicit_frequency):
     """Reject an off-grid timestamp before advancing cutoff or storing data."""
     index = pd.date_range("2020-01-01", periods=17, freq="MS")
     y = _example_series().set_axis(index[:-1])
@@ -215,6 +216,9 @@ def test_graph_ar_rejects_off_frequency_update_without_changing_state():
     history = forecaster._y.copy()
     update = y.iloc[[-1]].set_axis(pd.DatetimeIndex([index[-1]]))
     invalid = update.set_axis(update.index + pd.Timedelta(days=1))
+    if explicit_frequency:
+        daily_index = pd.date_range(invalid.index[0], periods=2, freq="D")
+        invalid = y.iloc[-2:].set_axis(daily_index)
 
     with pytest.raises(ValueError, match="frequency"):
         forecaster.update(invalid, update_params=False)
