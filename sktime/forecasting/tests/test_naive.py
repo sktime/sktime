@@ -89,6 +89,44 @@ def test_strategy_last_seasonal(fh, sp):
     not run_test_for_class(NaiveForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize(
+    "sp, window_length, expected",
+    [
+        (1, 3, [4, 2, 3, 4, 5, 6]),
+        (1, None, [4, 2, 3, 4, 4, 4]),
+        (2, 3, [4, np.nan, 2, 4, 6, np.nan]),
+    ],
+)
+@pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
+def test_strategy_mean_in_sample_uses_observed_windows(
+    sp, window_length, expected, monkeypatch
+):
+    """Detrending uses observations at earlier cutoffs without replaying updates."""
+    index = pd.date_range("2020-01-01", periods=6, freq="D")
+    y = pd.Series([2.0, 4.0, 6.0, np.nan, np.nan, 10.0], index=index, name="y")
+    f = NaiveForecaster(strategy="mean", sp=sp, window_length=window_length).fit(y)
+    calls = []
+    update_predict_single = NaiveForecaster.update_predict_single
+
+    def count_updates(self, *args, **kwargs):
+        calls.append(1)
+        return update_predict_single(self, *args, **kwargs)
+
+    monkeypatch.setattr(NaiveForecaster, "update_predict_single", count_updates)
+    result = f.predict(ForecastingHorizon(index, is_relative=False))
+
+    pd.testing.assert_series_equal(
+        result,
+        pd.Series(expected, index=index, name="y", dtype=float),
+        check_exact=True,
+    )
+    assert not calls
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("fh", TEST_OOS_FHS)
 @pytest.mark.parametrize("sp", TEST_SPS)
 @pytest.mark.parametrize("window_length", [*TEST_WINDOW_LENGTHS_INT, None])
