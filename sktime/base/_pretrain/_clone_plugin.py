@@ -39,7 +39,9 @@ class _PretrainedCloner(BaseCloner):
             hasattr(obj, "_pretrained_attrs")
             and hasattr(obj, "_state")
             and any(
-                hasattr(obj, attr) for attr in obj._get_protected_pretrained_attrs()
+                hasattr(obj, attr)
+                for attr in set(obj._pretrained_attrs)
+                | set(obj._get_protected_pretrained_attrs())
             )
             and obj._state in ("pretrained", "fitted")
         )
@@ -52,7 +54,9 @@ class _PretrainedCloner(BaseCloner):
         if obj.get_config()["clone_config"]:
             new_object.set_config(**obj.get_config())
         new_object._pretrained_attrs = list(obj._pretrained_attrs)
-        for attr in obj._get_protected_pretrained_attrs():
+        for attr in set(obj._pretrained_attrs) | set(
+            obj._get_protected_pretrained_attrs()
+        ):
             if hasattr(obj, attr):
                 setattr(new_object, attr, deepcopy(getattr(obj, attr)))
 
