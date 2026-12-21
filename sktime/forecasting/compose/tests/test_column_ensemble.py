@@ -116,3 +116,24 @@ def test_column_ensemble_hierarchical():
 
     f_hat = ColumnEnsembleForecaster(f)
     f_hat.fit(y=y_train, X=X_train, fh=1)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_predict_keeps_y_column_order():
+    """predict columns follow y in fit, not the order of the forecasters list."""
+    y = pd.DataFrame(
+        {"sales": np.arange(1000.0, 1020.0), "cost": np.arange(20.0)},
+        index=pd.period_range("2000-01", periods=20, freq="M"),
+    )
+    forecasters = [
+        ("fc", NaiveForecaster(), "cost"),
+        ("fs", NaiveForecaster(), "sales"),
+    ]
+    y_pred = ColumnEnsembleForecaster(forecasters).fit(y, fh=[1, 2]).predict()
+
+    assert list(y_pred.columns) == ["sales", "cost"]
+    np.testing.assert_array_equal(y_pred["sales"], [1019.0, 1019.0])
+    np.testing.assert_array_equal(y_pred["cost"], [19.0, 19.0])
