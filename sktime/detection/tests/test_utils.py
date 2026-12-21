@@ -29,3 +29,30 @@ def test_check_data_allows_nan_when_missing_allowed():
     result = check_data(X, min_length=2, allow_missing_values=True)
     assert isinstance(result, pd.DataFrame)
     assert result.shape == (3, 1)
+
+
+@pytest.mark.parametrize(
+    "X",
+    [
+        pd.DataFrame({"x": [1.0, pd.NA, 3.0]}),
+        pd.DataFrame({"x": pd.array([1.0, pd.NA, 3.0], dtype="Float64")}),
+        pd.DataFrame({"x": pd.array([1, pd.NA, 3], dtype="Int64")}),
+    ],
+)
+def test_check_data_allows_pd_na_when_missing_values_allowed(X):
+    """Test check_data preserves pd.NA when allow_missing_values=True."""
+    out = check_data(X, min_length=1, allow_missing_values=True)
+    pd.testing.assert_frame_equal(out, X)
+
+
+@pytest.mark.parametrize(
+    "X",
+    [
+        pd.DataFrame({"x": [1.0, pd.NA, np.inf]}),
+        pd.DataFrame({"x": pd.array([1.0, pd.NA, np.inf], dtype="Float64")}),
+    ],
+)
+def test_check_data_rejects_inf_alongside_pd_na(X):
+    """Test check_data raises ValueError for inf even when pd.NA is allowed."""
+    with pytest.raises(ValueError, match="infinite"):
+        check_data(X, min_length=1, allow_missing_values=True)
