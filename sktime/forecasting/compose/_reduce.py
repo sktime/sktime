@@ -800,6 +800,7 @@ class _DirectReducer(_Reducer):
         est_type = self._est_type
         # "regressor" for sklearn, "regressor_proba" for skpro
 
+        X = self._drop_empty_exog(X)
         if self._cur_X is not None and X is None:
             raise ValueError(
                 "`X` must be passed to `predict` if `X` is given in `fit`."
@@ -1171,6 +1172,7 @@ class _RecursiveReducer(_Reducer):
         -------
         y_return = pd.Series or pd.DataFrame
         """
+        X = self._drop_empty_exog(X)
         if self._cur_X is not None and X is None:
             raise ValueError(
                 "`X` must be passed to `predict` if `X` is given in `fit`."

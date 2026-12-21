@@ -723,6 +723,24 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
         )
         assert not pred_empty_x.isna().any().any()
 
+    # Local recursive prediction also normalizes zero-column X for both scitypes.
+    for est in [
+        LinearRegression(),
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+    ]:
+        f_local_empty = make_reduction(
+            est,
+            window_length=3,
+            strategy="recursive",
+            pooling="local",
+        ).fit(y_train, X=pd.DataFrame(index=y_train.index))
+        assert f_local_empty._cur_X is None
+        pred_local_empty = f_local_empty.predict(
+            fh=[1, 2], X=pd.DataFrame(index=y_new.index)
+        )
+        assert pred_local_empty.shape == (2, 1)
+        assert not pred_local_empty.isna().any().any()
+
     # Reducers with capability:exogenous=False keep ignoring X on update.
     dirrec = DirRecTabularRegressionForecaster(
         estimator=LinearRegression(), window_length=3
