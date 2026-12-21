@@ -80,38 +80,126 @@ def mean_arctangent_absolute_percentage_error(
 class MeanArctangentAbsolutePercentageError(BaseForecastingErrorMetric):
     r"""Mean Arctangent Absolute Percentage Error (MAAPE).
 
-    MAAPE is a variation of the Mean Absolute Percentage Error (MAPE) that is robust
-    to zero values in the ground truth series. While MAPE is undefined when y_true=0,
-    MAAPE uses the arctangent function to bound the error.
+    MAAPE [1]_ applies the arctangent function to absolute percentage errors
+    so that the loss remains finite and bounded even when denominator values
+    are zero or close to zero. Output is non-negative floating point in
+    radians; lower is better, with minimum ``0.0`` (attained for perfect
+    predictions).
 
-    The formula is defined as:
+    For a univariate, non-hierarchical, unweighted sample
+    (``sample_weight=None``) of actual values :math:`y_1, \dots, y_n` and
+    predicted values :math:`\widehat{y}_1, \dots, \widehat{y}_n` (in
+    :math:`\mathbb{R}`) at time indices :math:`t_1, \dots, t_n`, let the
+    denominator target :math:`d_i` be selected by ``relative_to`` as
 
     .. math::
-        \text{MAAPE} = \frac{1}{n} \sum_{t=1}^{n} \arctan \left(
-        \left| \frac{y_t - \hat{y}_t}{y_t} \right| \right)
 
-    where :math:`y_t` is the actual value and :math:`\hat{y}_t` is the forecast value.
+        d_i = \begin{cases}
+            y_i, & \text{if } \text{relative\_to} = \text{"y\_true"}, \\
+            \widehat{y}_i, & \text{if } \text{relative\_to} = \text{"y\_pred"}.
+        \end{cases}
 
-    The result is bounded between 0 and :math:`\pi/2` (approx 1.57).
+    With epsilon protection :math:`\max(|d_i|, \varepsilon)` (where
+    :math:`\varepsilon > 0` is ``eps``, defaulting to
+    ``np.finfo(np.float64).eps`` when ``eps=None``), the pointwise arctangent
+    absolute percentage error at time index :math:`t_i` is
+
+    .. math::
+
+        \text{AAPE}_i = \arctan\left(
+            \frac{|y_i - \widehat{y}_i|}{\max(|d_i|, \varepsilon)}
+        \right)
+
+    ``evaluate`` or a direct call (with ``by_index=False``) returns the
+    arithmetic mean of the pointwise errors:
+
+    .. math::
+
+        \text{MAAPE} = \frac{1}{n} \sum_{i=1}^{n} \text{AAPE}_i
+
+    (The time indices :math:`t_1, \dots, t_n` are not used.)
+
+    ``evaluate_by_index`` (or a direct call with ``by_index=True``) returns,
+    at each time index :math:`t_i`, the pointwise error :math:`\text{AAPE}_i`
+    directly rather than jackknife pseudo-values.
+
+    ``multioutput`` and ``multilevel`` control aggregation across variables
+    and hierarchy levels; see ``Parameters`` below.
+
+    For finite inputs with :math:`\varepsilon > 0`, since
+    :math:`\arctan(x) \in [0, \pi/2)` for :math:`x \ge 0`, each pointwise
+    error lies in :math:`[0, \pi/2)` (bounded above by
+    :math:`\pi/2 \approx 1.5708`, which can be reached in float64 for very
+    large ratios). For unweighted evaluation (and uniform-average or raw
+    aggregation across variables and levels), the aggregate MAAPE is likewise
+    bounded in :math:`[0, \pi/2]`. For zero-valued observations:
+
+    * If :math:`y_i = \widehat{y}_i = 0`, the numerator is ``0`` and the
+      protected denominator is :math:`\varepsilon`, giving
+      :math:`\text{AAPE}_i = \arctan(0) = 0.0`.
+    * If :math:`d_i = 0` and :math:`y_i \ne \widehat{y}_i`, then
+      :math:`\text{AAPE}_i = \arctan(|y_i - \widehat{y}_i| / \varepsilon)`,
+      which approaches :math:`\pi/2` under the default machine epsilon for
+      moderate errors and is smaller for larger custom ``eps``.
+    * If the non-denominator value is zero while :math:`|d_i| \ge \varepsilon`,
+      the ratio is ``1`` and :math:`\text{AAPE}_i = \arctan(1) = \pi/4`
+      (approx. ``0.7854``).
 
     Parameters
     ----------
-    multioutput : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple output values.
-    multilevel : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple hierarchical levels.
+    multioutput : 'uniform_average' (default), 1D array-like, or 'raw_values'
+        Whether and how to aggregate metric for multivariate (multioutput) data.
+
+        * If ``'uniform_average'`` (default),
+          errors of all outputs are averaged with uniform weight.
+        * If 1D array-like of length equal to the number of outputs,
+          per-output errors are combined via a dot product with the given
+          weights in the same order (a weighted average when weights sum to 1).
+        * If ``'raw_values'``,
+          does not aggregate across variables (outputs); per-variable errors
+          are returned.
+
+    multilevel : {'raw_values', 'uniform_average', 'uniform_average_time'}
+        How to aggregate the metric for panel or hierarchical data (with levels).
+
+        * If ``'uniform_average'`` (default),
+          errors are mean-averaged across levels.
+        * If ``'uniform_average_time'``,
+          metric is applied to all data, ignoring the level index.
+        * If ``'raw_values'``,
+          does not average errors across levels; hierarchy is retained.
+
     relative_to : {"y_true", "y_pred"}, default="y_true"
         Determines the denominator of the percentage error.
+
+        * If ``"y_true"`` (default), uses the actual values :math:`y_i`.
+        * If ``"y_pred"``, uses the predicted values :math:`\widehat{y}_i`.
+
     eps : float, default=None
-        Numerical epsilon used in denominator to avoid division by zero.
+        Numerical epsilon used in the denominator to avoid division by zero.
+        Denominator magnitudes smaller than ``eps`` are replaced by ``eps``
+        via :math:`\max(|d_i|, \varepsilon)`.
+        If ``None``, defaults to ``np.finfo(np.float64).eps``.
+
     by_index : bool, default=False
-        If True, return the metric value at each time point.
-        If False, return the aggregate metric value.
+        Controls aggregation over time points in direct calls to the metric
+        object.
+
+        * If ``False`` (default), direct call aggregates over time points,
+          equivalent to calling ``evaluate``.
+        * If ``True``, direct call evaluates the metric at each time point,
+          equivalent to calling ``evaluate_by_index``.
+
+    See Also
+    --------
+    MeanAbsolutePercentageError
+    MedianAbsolutePercentageError
+    mean_arctangent_absolute_percentage_error
 
     References
     ----------
-    Kim, S., & Kim, H. (2016). "A new metric of absolute percentage error
-    for intermittent demand forecasts". International Journal of Systems Science.
+    .. [1] Kim, S., & Kim, H. (2016). "A new metric of absolute percentage error
+       for intermittent demand forecasts". International Journal of Systems Science.
 
     Examples
     --------
@@ -124,6 +212,11 @@ class MeanArctangentAbsolutePercentageError(BaseForecastingErrorMetric):
     >>> maape = MeanArctangentAbsolutePercentageError()
     >>> round(float(maape(y_true, y_pred)), 3)
     0.107
+    >>> [round(float(v), 3) for v in maape.evaluate_by_index(y_true, y_pred)]
+    [0.0, 0.0, 0.322]
+    >>> maape_pred = MeanArctangentAbsolutePercentageError(relative_to="y_pred")
+    >>> round(float(maape_pred(y_true, y_pred)), 3)
+    0.082
     """
 
     func = mean_arctangent_absolute_percentage_error

@@ -4559,6 +4559,15 @@
         "doc",
         "maintenance"
       ]
+    },
+    {
+      "login": "stackSentinel-32",
+      "name": "Piyush Madheshiya",
+      "avatar_url": "https://avatars.githubusercontent.com/u/198457038?v=4",
+      "profile": "https://github.com/stackSentinel-32",
+      "contributions": [
+        "doc"
+      ]
     }
   ]
 }
