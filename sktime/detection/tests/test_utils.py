@@ -37,6 +37,7 @@ def test_check_data_allows_nan_when_missing_allowed():
         pd.DataFrame({"x": [1.0, pd.NA, 3.0]}),
         pd.DataFrame({"x": pd.array([1.0, pd.NA, 3.0], dtype="Float64")}),
         pd.DataFrame({"x": pd.array([1, pd.NA, 3], dtype="Int64")}),
+        pd.DataFrame({"x": pd.Series([1.0, pd.NaT, 3.0], dtype=object)}),
     ],
 )
 def test_check_data_allows_pd_na_when_missing_values_allowed(X):
@@ -50,6 +51,7 @@ def test_check_data_allows_pd_na_when_missing_values_allowed(X):
     [
         pd.DataFrame({"x": [1.0, pd.NA, np.inf]}),
         pd.DataFrame({"x": pd.array([1.0, pd.NA, np.inf], dtype="Float64")}),
+        pd.DataFrame({"x": pd.Series([1.0, pd.NaT, np.inf], dtype=object)}),
     ],
 )
 def test_check_data_rejects_inf_alongside_pd_na(X):
