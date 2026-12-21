@@ -519,6 +519,45 @@ def test_normalized_metrics_mixed_inputs(metric_name):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+def test_nmse_sparse_integer_with_nullable_float():
+    """Keep per-output scores and labels when only one target column is sparse."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    start = 2**54
+    index = pd.period_range("2020-01", periods=4, freq="M")
+    actual = pd.DataFrame(
+        {
+            "units": np.array([start + x for x in (0, 16, 32, 48)], dtype="uint64"),
+            "rate": pd.array([0.25, pd.NA, 0.75, 1.0], dtype="Float64"),
+        },
+        index=index,
+    )
+    predicted = actual.assign(
+        units=np.array([start + x for x in (-1, 0, 31, 47)], dtype="uint64"),
+        rate=pd.array([0.125, 0.5, 0.875, 1.125], dtype="Float64"),
+    )
+    dtype = pd.SparseDtype("uint64", fill_value=start)
+    sparse_actual = actual.assign(
+        units=pd.arrays.SparseArray(actual["units"], dtype=dtype)
+    )
+    sparse_predicted = predicted.assign(
+        units=pd.arrays.SparseArray(predicted["units"], dtype=dtype)
+    )
+    metric = MSEnormalizedBySD(multioutput="raw_values")
+
+    np.testing.assert_allclose(
+        metric(sparse_actual, sparse_predicted), metric(actual, predicted)
+    )
+    pd.testing.assert_frame_equal(
+        metric.evaluate_by_index(sparse_actual, sparse_predicted),
+        metric.evaluate_by_index(actual, predicted),
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_kln_class():
     """Test KLDivergenceNormal (KL-N).
 

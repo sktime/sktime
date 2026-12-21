@@ -5,9 +5,25 @@
 __author__ = ["michaelellis003"]
 
 import numpy as np
+import pandas as pd
+from pandas.api.types import is_integer_dtype
 
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 from sktime.performance_metrics.forecasting._common import _squared_residuals
+
+
+def _squared_deviations(y_true):
+    sparse_integers = [
+        isinstance(dtype, pd.SparseDtype) and is_integer_dtype(dtype.subtype)
+        for dtype in y_true.dtypes
+    ]
+    if any(sparse_integers):
+        # Sparse unsigned arithmetic can wrap or reject the squared fill value.
+        y_true = y_true.copy(deep=False)
+        for i, sparse_integer in enumerate(sparse_integers):
+            if sparse_integer:
+                y_true.isetitem(i, y_true.iloc[:, i].sparse.to_dense())
+    return (y_true - y_true.mean()) ** 2
 
 
 class MSEnormalizedBySD(BaseForecastingErrorMetric):
@@ -153,7 +169,7 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         raw_values = self._get_weighted_df(raw_values, **kwargs)
         mse = raw_values.mean()
 
-        y_var = ((y_true - y_true.mean()) ** 2).mean()
+        y_var = _squared_deviations(y_true).mean()
         y_var = np.maximum(y_var, eps)
 
         nmse = (mse / y_var).pow(0.5)
@@ -193,8 +209,8 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         sqe = self._get_weighted_df(sqe, **kwargs)
 
         mse = sqe.mean(axis=0)
-        y_var = ((y_true - y_true.mean()) ** 2).mean()
-        y_var = np.maximum(y_var, eps)
+        y_dev = _squared_deviations(y_true)
+        y_var = np.maximum(y_dev.mean(), eps)
         nmse = (mse / y_var).pow(0.5)
 
         # Jackknife leave-one-out for both numerator (MSE) and denominator
@@ -202,7 +218,6 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         # LOO mean; this is the standard first-order jackknife approximation
         # and the bias is O(1/n).
         sqe_sum = sqe.sum(axis=0)
-        y_dev = (y_true - y_true.mean()) ** 2
         y_dev_sum = y_dev.sum(axis=0)
 
         mse_jack = (sqe_sum - sqe) / (n - 1)
