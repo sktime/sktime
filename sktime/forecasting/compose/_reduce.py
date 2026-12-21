@@ -278,6 +278,38 @@ class _Reducer(_BaseWindowForecaster):
 
         self._est_type = _est_type
 
+    def _set_pooling_tags(self, pooling):
+        """Set inner mtype tags according to the pooling strategy."""
+        if pooling == "local":
+            mtypes_y = "pd.Series"
+            mtypes_x = "pd.DataFrame"
+        elif pooling == "global":
+            mtypes_y = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
+            mtypes_x = mtypes_y
+        elif pooling == "panel":
+            mtypes_y = ["pd.DataFrame", "pd-multiindex"]
+            mtypes_x = mtypes_y
+        else:
+            raise ValueError(
+                f"pooling in {type(self).__name__} must be one of"
+                ' "local", "global", "panel", '
+                f"but found {pooling}"
+            )
+        self.set_tags(**{"X_inner_mtype": mtypes_x})
+        self.set_tags(**{"y_inner_mtype": mtypes_y})
+
+    def _format_global_regressor_input(self, X_df):
+        """Format global feature DataFrame for the wrapped regressor scitype."""
+        if self._estimator_scitype != "time-series-regressor":
+            return X_df
+
+        Xt = X_df.to_numpy()
+        if self.transformers is None and self._cur_X is None:
+            # Default WindowSummarizer outputs [t-1, ..., t-W]; reverse to
+            # chronological order [t-W, ..., t-1] to match local pooling.
+            Xt = Xt[:, ::-1]
+        return np.expand_dims(Xt, axis=1)
+
     def _is_predictable(self, last_window):
         """Check if we can make predictions from last window."""
         return (
@@ -527,6 +559,7 @@ class _DirectReducer(_Reducer):
             transformers=transformers,
             pooling=pooling,
         )
+        self._set_pooling_tags(pooling)
 
     def _transform(self, y, X=None):
         fh = self.fh.to_relative(self.cutoff)
@@ -649,6 +682,11 @@ class _DirectReducer(_Reducer):
                 Xt_cut = Xt[: -(fh_rel[i] - 1)]
                 yt_cut = yt[: -(fh_rel[i] - 1), i]
 
+            if self.pooling == "global":
+                Xt_cut = self._format_global_regressor_input(Xt_cut)
+                if self._estimator_scitype == "time-series-regressor":
+                    yt_cut = yt_cut.to_numpy().ravel()
+
             # coercion to pandas for skpro proba regressors
             if self._est_type != "regressor" and not isinstance(Xt, pd.DataFrame):
                 Xt_cut = pd.DataFrame(Xt_cut)
@@ -711,7 +749,12 @@ class _DirectReducer(_Reducer):
         # Get last window of available data.
         # If we cannot generate a prediction from the available data, return nan.
 
-        if isinstance(X_last, pd.DataFrame):
+        if (
+            self.pooling == "global"
+            and self._estimator_scitype == "time-series-regressor"
+        ):
+            X_last = self._format_global_regressor_input(X_last)
+        elif isinstance(X_last, pd.DataFrame):
             X_last = prep_skl_df(X_last)
 
         def pool_preds(y_preds):
@@ -902,6 +945,21 @@ class _MultioutputReducer(_Reducer):
 class _RecursiveReducer(_Reducer):
     strategy = "recursive"
 
+    def __init__(
+        self,
+        estimator,
+        window_length=10,
+        transformers=None,
+        pooling="local",
+    ):
+        super().__init__(
+            estimator=estimator,
+            window_length=window_length,
+            transformers=transformers,
+            pooling=pooling,
+        )
+        self._set_pooling_tags(pooling)
+
     def _transform(self, y, X=None):
         # For the recursive strategy, the forecasting horizon for the sliding-window
         # transform is simply a one-step ahead horizon, regardless of the horizon
@@ -1004,6 +1062,8 @@ class _RecursiveReducer(_Reducer):
                 )
 
         yt, Xt = self._transform(y, X)
+        if self.pooling == "global":
+            Xt = self._format_global_regressor_input(Xt)
 
         # Make sure yt is 1d array to avoid DataConversion warning from scikit-learn.
         if self.transformers_ is not None:
@@ -1073,7 +1133,9 @@ class _RecursiveReducer(_Reducer):
 
             for i in range(fh_max):
                 # Generate predictions.
-                y_pred_vector = self.estimator_.predict(X_last)
+                y_pred_vector = self.estimator_.predict(
+                    self._format_global_regressor_input(X_last)
+                )
                 y_pred_curr = _create_fcst_df(
                     [index_range[i]], self._cur_y, fill=y_pred_vector
                 )
@@ -1297,38 +1359,6 @@ class DirectTabularRegressionForecaster(_DirectReducer):
         "category": ["reduction"],
     }
 
-    def __init__(
-        self,
-        estimator,
-        window_length=10,
-        transformers=None,
-        pooling="local",
-        windows_identical=True,
-    ):
-        super(_DirectReducer, self).__init__(
-            estimator=estimator, window_length=window_length, transformers=transformers
-        )
-        self.pooling = pooling
-        self.windows_identical = windows_identical
-
-        if pooling == "local":
-            mtypes_y = "pd.Series"
-            mtypes_x = "pd.DataFrame"
-        elif pooling == "global":
-            mtypes_y = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
-            mtypes_x = mtypes_y
-        elif pooling == "panel":
-            mtypes_y = ["pd.DataFrame", "pd-multiindex"]
-            mtypes_x = mtypes_y
-        else:
-            raise ValueError(
-                "pooling in DirectReductionForecaster must be one of"
-                ' "local", "global", "panel", '
-                f"but found {pooling}"
-            )
-        self.set_tags(**{"X_inner_mtype": mtypes_x})
-        self.set_tags(**{"y_inner_mtype": mtypes_y})
-
     _estimator_scitype = "tabular-regressor"
 
 
@@ -1387,36 +1417,6 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
-    def __init__(
-        self,
-        estimator,
-        window_length=10,
-        transformers=None,
-        pooling="local",
-    ):
-        super(_RecursiveReducer, self).__init__(
-            estimator=estimator, window_length=window_length, transformers=transformers
-        )
-        self.pooling = pooling
-
-        if pooling == "local":
-            mtypes_y = "pd.Series"
-            mtypes_x = "pd.DataFrame"
-        elif pooling == "global":
-            mtypes_y = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
-            mtypes_x = mtypes_y
-        elif pooling == "panel":
-            mtypes_y = ["pd.DataFrame", "pd-multiindex"]
-            mtypes_x = mtypes_y
-        else:
-            raise ValueError(
-                "pooling in DirectReductionForecaster must be one of"
-                ' "local", "global", "panel", '
-                f"but found {pooling}"
-            )
-        self.set_tags(**{"X_inner_mtype": mtypes_x})
-        self.set_tags(**{"y_inner_mtype": mtypes_y})
-
     _estimator_scitype = "tabular-regressor"
 
 
@@ -1458,6 +1458,15 @@ class DirectTimeSeriesRegressionForecaster(_DirectReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    transformers : list of transformers, optional (default=None)
+        A suitable list of transformers that allows for using an en-bloc approach with
+        make_reduction. Currently supports WindowSummarizer (or a list of
+        WindowSummarizers).
+    pooling : str {"local", "global", "panel"}, optional (default="local")
+        Specifies whether separate models will be fit at the level of each instance
+        ("local") or if a single model is fit to all instances ("global").
+    windows_identical : bool, optional (default=True)
+        Specifies whether all direct models use the same number of observations.
     """
 
     _tags = {
@@ -1539,6 +1548,13 @@ class RecursiveTimeSeriesRegressionForecaster(_RecursiveReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    transformers : list of transformers, optional (default=None)
+        A suitable list of transformers that allows for using an en-bloc approach with
+        make_reduction. Currently supports WindowSummarizer (or a list of
+        WindowSummarizers).
+    pooling : str {"local", "global", "panel"}, optional (default="local")
+        Specifies whether separate models will be fit at the level of each instance
+        ("local") or if a single model is fit to all instances ("global").
     """
 
     _tags = {
@@ -3084,6 +3100,38 @@ class YfromX(_ReducerMixin, BaseForecaster):
             )
 
         self._est_type = _est_type
+
+    def _set_pooling_tags(self, pooling):
+        """Set inner mtype tags according to the pooling strategy."""
+        if pooling == "local":
+            mtypes_y = "pd.Series"
+            mtypes_x = "pd.DataFrame"
+        elif pooling == "global":
+            mtypes_y = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
+            mtypes_x = mtypes_y
+        elif pooling == "panel":
+            mtypes_y = ["pd.DataFrame", "pd-multiindex"]
+            mtypes_x = mtypes_y
+        else:
+            raise ValueError(
+                f"pooling in {type(self).__name__} must be one of"
+                ' "local", "global", "panel", '
+                f"but found {pooling}"
+            )
+        self.set_tags(**{"X_inner_mtype": mtypes_x})
+        self.set_tags(**{"y_inner_mtype": mtypes_y})
+
+    def _format_global_regressor_input(self, X_df):
+        """Format global feature DataFrame for the wrapped regressor scitype."""
+        if self._estimator_scitype != "time-series-regressor":
+            return X_df
+
+        Xt = X_df.to_numpy()
+        if self.transformers is None and self._cur_X is None:
+            # Default WindowSummarizer outputs [t-1, ..., t-W]; reverse to
+            # chronological order [t-W, ..., t-1] to match local pooling.
+            Xt = Xt[:, ::-1]
+        return np.expand_dims(Xt, axis=1)
 
     def _fit(self, y, X, fh):
         """Fit forecaster to training data.

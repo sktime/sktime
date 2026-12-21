@@ -21,13 +21,19 @@ from sktime.datatypes import get_examples
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.compose import (
     DirectTabularRegressionForecaster,
+    DirectTimeSeriesRegressionForecaster,
     RecursiveTabularRegressionForecaster,
+    RecursiveTimeSeriesRegressionForecaster,
     make_reduction,
 )
 from sktime.forecasting.compose._reduce import _DirectReducer, _RecursiveReducer
 from sktime.performance_metrics.forecasting import mean_absolute_percentage_error
+from sktime.pipeline import make_pipeline as make_sktime_pipeline
+from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
 from sktime.split import temporal_train_test_split
 from sktime.tests.test_switch import run_test_for_class
+from sktime.transformations.panel.reduce import Tabularizer
+from sktime.transformations.summarize import WindowSummarizer
 from sktime.utils._testing.hierarchical import _make_hierarchical
 
 # HistGradientBoostingRegressor requires experimental flag in old sklearn versions
@@ -463,3 +469,133 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
     reducer._cur_y.iloc[-1, 0] = invalid_val
     res_invalid = reducer.predict(fh=fh)
     assert res_invalid.isna().all().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [
+            DirectTimeSeriesRegressionForecaster,
+            RecursiveTimeSeriesRegressionForecaster,
+            KNeighborsTimeSeriesRegressor,
+        ]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+@pytest.mark.parametrize("y_key", ["y_train_grp", "y_train_hier_unequal"])
+def test_time_series_regressor_global_pooling(strategy, y_key, y_dict):
+    """Test global pooling with time series regressors (issues #7552, #7669)."""
+    y = y_dict[y_key]
+    fh = [1, 2, 3]
+    forecaster = make_reduction(
+        KNeighborsTimeSeriesRegressor(n_neighbors=1),
+        window_length=5,
+        strategy=strategy,
+        pooling="global",
+    )
+
+    expected_mtypes = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
+    assert forecaster.get_tag("y_inner_mtype") == expected_mtypes
+    assert forecaster.get_tag("X_inner_mtype") == expected_mtypes
+
+    forecaster.fit(y, fh=fh)
+    # Global pooling must fit a single pooled reducer rather than per-series clones.
+    assert not hasattr(forecaster, "forecasters_")
+    if strategy == "recursive":
+        assert hasattr(forecaster, "estimator_")
+    else:
+        assert len(forecaster.estimators_) == len(fh)
+
+    y_pred = forecaster.predict()
+    assert y_pred.index.names == y.index.names
+    assert not y_pred.isna().any().any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTimeSeriesRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_time_series_regressor_global_matches_local_univariate():
+    """Verify global recursive time-series reduction matches local on univariate y."""
+    y = load_airline().iloc[:-12]
+    fh = list(range(1, 13))
+    reg = make_sktime_pipeline(Tabularizer(), LinearRegression())
+
+    f_local = make_reduction(
+        reg.clone(), window_length=12, strategy="recursive", pooling="local"
+    ).fit(y)
+    f_global = make_reduction(
+        reg.clone(), window_length=12, strategy="recursive", pooling="global"
+    ).fit(y)
+
+    np.testing.assert_allclose(
+        f_global.predict(fh=fh).to_numpy().ravel(),
+        f_local.predict(fh=fh).to_numpy().ravel(),
+        atol=1e-10,
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [
+            DirectTimeSeriesRegressionForecaster,
+            RecursiveTimeSeriesRegressionForecaster,
+            KNeighborsTimeSeriesRegressor,
+        ]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+def test_time_series_regressor_global_exog_and_transformers(strategy, y_dict):
+    """Test global time-series reduction with X, custom transformers, and w=1."""
+    y = y_dict["y_train_grp"]
+    n_instances = y.index.droplevel(-1).nunique()
+    X = pd.DataFrame(
+        {"exog": np.arange(len(y), dtype=float)},
+        index=y.index,
+    )
+    X_pred = X.groupby(level=0).tail(2)
+
+    forecaster_exog = make_reduction(
+        KNeighborsTimeSeriesRegressor(n_neighbors=1),
+        window_length=1,
+        strategy=strategy,
+        pooling="global",
+    ).fit(y, X=X, fh=[1, 2])
+    y_pred_exog = forecaster_exog.predict(fh=[1, 2], X=X_pred)
+    assert y_pred_exog.shape == (n_instances * 2, 1)
+    assert y_pred_exog.index.names == y.index.names
+    assert not y_pred_exog.isna().any().any()
+
+    ws = WindowSummarizer(lag_feature={"lag": [1, 2], "mean": [[1, 3]]}, n_jobs=1)
+    forecaster_ws = make_reduction(
+        KNeighborsTimeSeriesRegressor(n_neighbors=1),
+        transformers=[ws],
+        window_length=None,
+        strategy=strategy,
+        pooling="global",
+    ).fit(y, fh=[1, 2])
+    y_pred_ws = forecaster_ws.predict(fh=[1, 2])
+    assert y_pred_ws.shape == (n_instances * 2, 1)
+    assert y_pred_ws.index.names == y.index.names
+    assert not y_pred_ws.isna().any().any()
+
+
+@pytest.mark.parametrize(
+    "forecaster_cls",
+    [
+        DirectTabularRegressionForecaster,
+        RecursiveTabularRegressionForecaster,
+        DirectTimeSeriesRegressionForecaster,
+        RecursiveTimeSeriesRegressionForecaster,
+    ],
+)
+def test_reducer_invalid_pooling_raises(forecaster_cls):
+    """Test that an unknown pooling mode raises ValueError at construction."""
+    est = (
+        LinearRegression()
+        if forecaster_cls._estimator_scitype == "tabular-regressor"
+        else make_sktime_pipeline(Tabularizer(), LinearRegression())
+    )
+    with pytest.raises(ValueError, match="pooling in"):
+        forecaster_cls(estimator=est, window_length=2, pooling="invalid")
