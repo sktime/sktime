@@ -4,11 +4,9 @@ from typing import TYPE_CHECKING
 
 import torch
 import torch.nn as nn
-from fla.layers.attn import Attention
-from fla.models.utils import Cache
-from fla.modules import GatedMLP as GatedDeltaProductMLP
-from fla.modules import RMSNorm
 
+from ._fla import GatedMLP as GatedDeltaProductMLP
+from ._fla import RMSNorm
 from src.models.gated_deltaproduct.configuration_gated_deltaproduct import (
     GatedDeltaProductConfig,
 )
@@ -27,16 +25,7 @@ class GatedDeltaProductBlock(nn.Module):
 
         self.attn_norm = (RMSNorm if config.fuse_norm else nn.RMSNorm)(config.hidden_size, eps=config.norm_eps)
         if config.attn is not None and layer_idx in config.attn["layers"]:
-            self.attn = Attention(
-                hidden_size=config.hidden_size,
-                num_heads=config.attn["num_heads"],
-                num_kv_heads=config.attn["num_kv_heads"],
-                qkv_bias=config.attn["qkv_bias"],
-                window_size=config.attn["window_size"],
-                rope_theta=config.attn["rope_theta"],
-                max_position_embeddings=config.max_position_embeddings,
-                layer_idx=layer_idx,
-            )
+            raise NotImplementedError("Hybrid softmax attention layers are not supported.")
         else:
             self.attn = GatedDeltaProduct(
                 mode=config.attn_mode,
@@ -66,7 +55,7 @@ class GatedDeltaProductBlock(nn.Module):
         self,
         hidden_states: torch.Tensor,
         attention_mask: torch.Tensor | None = None,
-        past_key_values: Cache | list[torch.FloatTensor] | None = None,
+        past_key_values: list[torch.FloatTensor] | None = None,
         use_cache: bool | None = False,
         output_attentions: bool | None = False,
         initial_state: torch.FloatTensor | None = None,

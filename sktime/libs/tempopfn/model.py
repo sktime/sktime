@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
-from fla.modules import GatedMLP
 
+from ._fla import GatedMLP
 from src.data.containers import BatchTimeSeriesContainer
 from src.data.scalers import MinMaxScaler, RobustScaler
 from src.data.time_features import compute_batch_time_features
