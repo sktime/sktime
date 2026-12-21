@@ -12,33 +12,62 @@ from sktime.utils.singleton import _multiton
 
 
 class TempoPFNForecaster(BaseForecaster):
-    """Interface to the TempoPFN zero-shot forecaster.
+    """Interface to the TempoPFN zero-shot foundation model forecaster.
 
     TempoPFN is a univariate time series foundation model based on a linear
-    RNN, pretrained entirely on synthetic data. It returns nine quantiles,
-    from 0.1 to 0.9, and handles missing values with a learned NaN embedding.
-    The official paper, code, and weights are given at [1]_, [2]_, and [3]_.
+    RNN (Gated DeltaProduct), pretrained purely on synthetic data [1]_.
+    It natively handles missing values via a learned NaN embedding and outputs
+    nine quantiles from ``0.1`` to ``0.9``. Official code and Apache-2.0
+    pretrained weights are hosted at [2]_ and [3]_.
 
-    The model is zero-shot: ``fit`` only stores the history. The point forecast
-    returned by ``predict`` is the median (0.5 quantile), as the model has no
-    mean output. Columns of a multivariate ``y`` are forecast independently.
+    The model is zero-shot: ``fit`` stores the history and ``update`` appends
+    new observations without retraining. Multivariate ``y`` columns are forecast
+    independently.
+
+    The point forecast returned by ``predict`` is the median (``0.5``
+    quantile), as TempoPFN has no separate mean output. ``predict_quantiles``
+    linearly interpolates requested levels on the native ``0.1, ..., 0.9``
+    grid and clamps levels outside that range to the outermost native
+    quantiles. ``predict_proba`` returns a ``skpro`` ``HistogramQPD`` with
+    ``tails="mass"`` on the same grid, consistent with ``predict_quantiles``.
+
+    Upstream inference uses CUDA-only ``bfloat16`` Triton kernels from
+    ``flash-linear-attention``. ``sktime`` vendors a pure-PyTorch inference
+    implementation in ``sktime.libs.tempopfn`` that runs on CPU or CUDA in
+    ``float32``. Forecasts therefore differ slightly from upstream GPU
+    ``bfloat16`` runs (within ~0.6% relative error across reference checks,
+    bounded by ``bfloat16`` precision).
+
+    Calendar features are derived from the index of ``y``. Supported native
+    frequencies (``A``/``YE``, ``Q``/``QE``, ``M``/``ME``, ``W``, ``D``,
+    ``h``, ``s``, ``1min``, ``5min``, ``10min``, ``15min``, ``30min``) and
+    start-anchored aliases (``MS``, ``QS``, ``YS``) map directly. Business
+    and multi-step frequencies (e.g. ``B``, ``C``, ``BMS``, ``BME``, ``2h``)
+    are approximated by the nearest calendar unit with a warning. Integer and
+    ``RangeIndex`` series use a synthetic daily calendar starting on
+    ``1970-01-01``. Regular datetime indices without a frequency raise a
+    ``ValueError``.
 
     Parameters
     ----------
     model_path : str or None, default="AutoML-org/TempoPFN"
-        Hugging Face repository id or local directory of the TempoPFN checkpoint.
-        If ``None``, a tiny model with fixed random weights is used, intended for
-        testing only; its forecasts are meaningless.
+        Hugging Face repository id or local directory holding ``config.json``
+        and ``models/checkpoint_38M.pth`` (Apache-2.0, ungated). If ``None``,
+        a tiny model with fixed random weights is initialized for testing
+        without downloading weights; its forecasts are meaningless.
 
     device : str, default="cpu"
-        PyTorch device string, e.g. ``"cuda"`` or ``"cpu"``.
+        PyTorch device string, e.g. ``"cpu"`` or ``"cuda"``.
 
     max_context_length : int, default=3072
-        Number of most recent observations passed to the model as context.
+        Maximum number of most recent observations passed to the model as
+        context. Longer histories are truncated from the left.
 
     References
     ----------
-    .. [1] https://arxiv.org/abs/2510.25502
+    .. [1] Moroshan, V., Siems, J., Zela, A., Carstensen, T., & Hutter, F.
+       (2025). TempoPFN: Synthetic Pre-training of Linear RNNs for Zero-shot
+       Time Series Forecasting. https://arxiv.org/abs/2510.25502
     .. [2] https://github.com/automl/TempoPFN
     .. [3] https://huggingface.co/AutoML-org/TempoPFN
 
@@ -58,7 +87,12 @@ class TempoPFNForecaster(BaseForecaster):
         "category": ["deep_learning", "foundation_model"],
         "authors": ["vlad-moroshan", "arberzela", "hasanfaesal"],
         "maintainers": ["hasanfaesal"],
-        "python_dependencies": ["torch", "huggingface_hub", "einops", "pandas>=2.2"],
+        "python_dependencies": [
+            "torch>=2.1",
+            "huggingface_hub",
+            "einops",
+            "pandas>=2.2",
+        ],
         "capability:multivariate": False,
         "capability:exogenous": False,
         "capability:missing_values": True,
