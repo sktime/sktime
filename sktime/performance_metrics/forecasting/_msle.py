@@ -62,8 +62,9 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
 
         * If ``'uniform_average'`` (default),
           errors of all outputs are averaged with uniform weight.
-        * If 1D array-like, errors are averaged across variables,
-          with values used as averaging weights (same order).
+        * If 1D array-like, errors are combined across variables as a weighted
+          sum using the provided weights (same order, not normalized; pass
+          weights summing to 1 for a weighted average).
         * If ``'raw_values'``,
           does not average across variables (outputs), per-variable errors are returned.
 
