@@ -8,7 +8,16 @@ import pytest
 from skbase.utils.dependencies import _check_estimator_deps
 
 from sktime.datasets import load_airline
-from sktime.param_est.stationarity import StationarityADF, StationarityKPSS
+from sktime.param_est.stationarity import (
+    StationarityADF,
+    StationarityADFArch,
+    StationarityDFGLS,
+    StationarityKPSS,
+    StationarityKPSSArch,
+    StationarityPhillipsPerron,
+    StationarityVarianceRatio,
+    StationarityZivotAndrews,
+)
 
 
 @pytest.mark.skipif(
@@ -56,3 +65,35 @@ def test_run_stationarity_test_tuple_fallback():
         return 1.5, 0.03, 4, "ignored"
 
     assert _run_stationarity_test(old_style_test, x=None) == (1.5, 0.03, 4)
+
+
+ARCH_ESTIMATORS = [
+    StationarityADFArch,
+    StationarityDFGLS,
+    StationarityKPSSArch,
+    StationarityPhillipsPerron,
+    StationarityVarianceRatio,
+    StationarityZivotAndrews,
+]
+
+
+@pytest.mark.parametrize(
+    "estimator",
+    [
+        pytest.param(
+            est,
+            marks=pytest.mark.skipif(
+                not _check_estimator_deps(est, severity="none"),
+                reason="skip test if required soft dependencies not available",
+            ),
+        )
+        for est in ARCH_ESTIMATORS
+    ],
+)
+def test_stationarity_arch_pvalue_fitted(estimator):
+    """Test that arch based estimators expose the p-value as fitted parameter."""
+    X = load_airline()
+    sty_est = estimator()
+    sty_est.fit(X)
+    pvalue = sty_est.get_fitted_params()["pvalue"]
+    assert 0 <= pvalue <= 1
