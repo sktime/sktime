@@ -208,7 +208,7 @@ def _sliding_window_transform_global(y, window_length, X, transformers):
     yt = _cut_df(y, n_obs=n_cut)
 
     if X is not None:
-        X_cut = _cut_df(X, n_obs=n_cut)
+        X_cut = X.reindex(X_from_y_cut.index)
         Xt = pd.concat([X_from_y_cut, X_cut], axis=1)
     else:
         Xt = X_from_y_cut
@@ -309,6 +309,13 @@ class _Reducer(_BaseWindowForecaster):
             return all(est._fit_with_X for est in self.forecasters_.to_numpy().ravel())
         return self._fit_with_X
 
+    @staticmethod
+    def _drop_empty_exog(X):
+        """Treat a zero-column exogenous DataFrame as no exogenous input."""
+        if isinstance(X, pd.DataFrame) and X.shape[1] == 0:
+            return None
+        return X
+
     def _check_update_exog(self, y, X):
         """Reject exogenous ``X`` passed to update methods after target-only fit."""
         if (
@@ -326,15 +333,37 @@ class _Reducer(_BaseWindowForecaster):
     def update(self, y, X=None, update_params=True):
         """Update forecaster while rejecting exogenous ``X`` added post-fit."""
         self.check_is_fitted()
+        X = self._drop_empty_exog(X)
         self._check_update_exog(y, X)
         return super().update(y, X=X, update_params=update_params)
 
     def update_predict_single(self, y=None, fh=None, X=None, update_params=True):
         """Update and predict while rejecting exogenous ``X`` added post-fit."""
         self.check_is_fitted()
+        X = self._drop_empty_exog(X)
         self._check_update_exog(y, X)
         return super().update_predict_single(
             y=y, fh=fh, X=X, update_params=update_params
+        )
+
+    def update_predict(
+        self,
+        y,
+        cv=None,
+        X=None,
+        update_params=True,
+        reset_forecaster=True,
+    ):
+        """Update-predict playback while rejecting exogenous ``X`` added post-fit."""
+        self.check_is_fitted()
+        X = self._drop_empty_exog(X)
+        self._check_update_exog(y, X)
+        return super().update_predict(
+            y=y,
+            cv=cv,
+            X=X,
+            update_params=update_params,
+            reset_forecaster=reset_forecaster,
         )
 
     def _format_global_regressor_input(self, X_df):

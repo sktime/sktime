@@ -690,6 +690,25 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
         pred_before,
     )
 
+    # update_predict must also reject post-fit X before playback shifts cutoff.
+    from sktime.split import ExpandingWindowSplitter
+
+    y_pb = pd.DataFrame({"y": [12.0, 13.0]}, index=range(12, 14))
+    X_pb = pd.DataFrame({"exog": [3.0, 4.0]}, index=range(12, 14))
+    cv = ExpandingWindowSplitter(initial_window=1, step_length=1, fh=1)
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        forecaster.update_predict(y_pb, cv=cv, X=X_pb, reset_forecaster=False)
+
+    pd.testing.assert_index_equal(forecaster.cutoff, cutoff_before)
+    pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
+    assert forecaster._cur_X is None
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
+    # Zero-column exogenous DataFrame carries no features and is normalized to None.
+    forecaster.update(y_new, X=pd.DataFrame(index=y_new.index))
+    assert forecaster._cur_X is None
+    assert not forecaster.predict(fh=[1, 2]).isna().any().any()
+
     # Reducers with capability:exogenous=False keep ignoring X on update.
     dirrec = DirRecTabularRegressionForecaster(
         estimator=LinearRegression(), window_length=3
@@ -746,6 +765,40 @@ def test_slice_global_direct_horizon_interleaved_panel(max_horizon):
     assert list(Xt_cut.index.get_level_values("time") + 1) == list(
         yt_cut.index.get_level_values("time")
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [DirectTimeSeriesRegressionForecaster, RecursiveTimeSeriesRegressionForecaster]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+@pytest.mark.parametrize("windows_identical", [True, False])
+def test_global_fit_with_extra_X_timestamps(strategy, windows_identical):
+    """Ensure extra exogenous timestamps outside y do not misalign or break fit."""
+    idx_y = pd.MultiIndex.from_product([["A", "B"], range(10)], names=["series", "t"])
+    idx_X = pd.MultiIndex.from_product(
+        [["A", "B"], range(-1, 13)], names=["series", "t"]
+    )
+    y = pd.DataFrame({"y": np.arange(len(idx_y), dtype=float)}, index=idx_y)
+    X = pd.DataFrame({"exog": np.arange(len(idx_X), dtype=float)}, index=idx_X)
+    X_pred_idx = pd.MultiIndex.from_product(
+        [["A", "B"], [10, 11]], names=["series", "t"]
+    )
+    X_pred = pd.DataFrame({"exog": [1.0, 2.0, 3.0, 4.0]}, index=X_pred_idx)
+
+    kwargs = {"windows_identical": windows_identical} if strategy == "direct" else {}
+    forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy=strategy,
+        pooling="global",
+        **kwargs,
+    ).fit(y, X=X, fh=[1, 2])
+    y_pred = forecaster.predict(fh=[1, 2], X=X_pred)
+    assert y_pred.shape == (4, 1)
+    assert not y_pred.isna().any().any()
 
 
 @pytest.mark.parametrize(
