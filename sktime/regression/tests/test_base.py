@@ -3,6 +3,7 @@
 __author__ = ["ksharma6"]
 
 import pickle
+import random
 
 import numpy as np
 import pandas as pd
@@ -347,6 +348,29 @@ def test_predict_single_class(method):
         assert y_pred.ndim == 1
         assert y_pred.shape == (n_instances,)
         assert all(list(y_pred == 42))
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("tensorflow", severity="none"),
+    reason="skip test if required soft dependency not available",
+)
+def test_deep_regressor_seeded_fit_keeps_global_random_state():
+    """Check a seeded fit does not reset the global random state, see #3616.
+
+    Also checks that numpy integer seeds are accepted, keras only takes python int.
+    """
+    from sktime.regression.deep_learning.cnn import CNNRegressor
+
+    X, y = make_regression_problem(n_instances=10, n_timepoints=20)
+    params = {"n_epochs": 2, "batch_size": 4, "avg_pool_size": 4}
+
+    py_state = random.getstate()
+    np.random.seed(0)
+    np_expected = np.random.rand()
+    np.random.seed(0)
+    CNNRegressor(random_state=np.int64(42), **params).fit(X, y)
+    assert np.random.rand() == np_expected
+    assert random.getstate() == py_state
 
 
 @pytest.mark.skipif(
