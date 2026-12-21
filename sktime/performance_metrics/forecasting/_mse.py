@@ -8,6 +8,7 @@ the lower the better.
 """
 
 import numpy as np
+import pandas as pd
 
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 
@@ -174,8 +175,8 @@ class MeanSquaredError(BaseForecastingErrorMetric):
               i-th entry is the, metric calculated for i-th variable
         """
         multioutput = self.multioutput
-        y_true = y_true.astype(np.float64)
-        y_pred = y_pred.astype(np.float64)
+        y_true = y_true.astype(object)
+        y_pred = y_pred.astype(object)
 
         raw_values = (y_true - y_pred) ** 2
         raw_values = self._get_weighted_df(raw_values, **kwargs)
@@ -215,8 +216,8 @@ class MeanSquaredError(BaseForecastingErrorMetric):
         """
         multioutput = self.multioutput
 
-        y_true = y_true.astype(np.float64)
-        y_pred = y_pred.astype(np.float64)
+        y_true = y_true.astype(object)
+        y_pred = y_pred.astype(object)
 
         raw_values = (y_true - y_pred) ** 2
 
@@ -232,6 +233,10 @@ class MeanSquaredError(BaseForecastingErrorMetric):
             pseudo_values = raw_values
 
         pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
+
+        pseudo_values = pseudo_values.apply(pd.to_numeric, errors="coerce").astype(
+            np.float64
+        )
 
         return self._handle_multioutput(pseudo_values, multioutput)
 

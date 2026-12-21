@@ -236,6 +236,7 @@ def test_mse_evaluate_by_index_rmse_pseudo_values():
 
     np.testing.assert_allclose(by_index, expected)
 
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
@@ -271,11 +272,10 @@ def test_mse_int32_does_not_overflow(square_root, expected):
         (True, [50_000.0, 50_000.0]),
     ],
 )
-def test_mse_int32_evaluate_by_index_does_not_overflow(
-    square_root, expected
-):
+def test_mse_int32_evaluate_by_index_does_not_overflow(square_root, expected):
     """Test evaluate_by_index with large int32 inputs."""
     from sktime.performance_metrics.forecasting import MeanSquaredError
+
     y_true = pd.Series([50_000, 50_000], name="y", dtype=np.int32)
     y_pred = pd.Series([0, 0], name="y", dtype=np.int32)
 
@@ -283,6 +283,91 @@ def test_mse_int32_evaluate_by_index_does_not_overflow(
     result = metric.evaluate_by_index(y_true, y_pred)
 
     np.testing.assert_allclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "square_root, expected",
+    [
+        (False, 1.0),
+        (True, 1.0),
+    ],
+)
+def test_mse_large_int64_preserves_precision(square_root, expected):
+    """Test MSE preserves precision for integers larger than 2**53."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    y_true = pd.Series([2**53 + 1, 2**53 + 1], dtype=np.int64)
+    y_pred = pd.Series([2**53, 2**53], dtype=np.int64)
+
+    metric = MeanSquaredError(square_root=square_root)
+    result = metric(y_true, y_pred)
+
+    np.testing.assert_allclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "square_root, expected",
+    [
+        (False, 1.0),
+        (True, 1.0),
+    ],
+)
+def test_mse_handles_pd_na(square_root, expected):
+    """Test MSE handles missing values in object-dtype inputs."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    y_true = pd.Series([1, pd.NA], dtype=object)
+    y_pred = pd.Series([0, 0], dtype=object)
+
+    metric = MeanSquaredError(square_root=square_root)
+    result = metric(y_true, y_pred)
+
+    np.testing.assert_allclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_mse_large_int64_evaluate_by_index(square_root):
+    """Test evaluate_by_index preserves large integer precision."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    y_true = pd.Series([2**53 + 1, 2**53 + 1], dtype=np.int64)
+    y_pred = pd.Series([2**53, 2**53], dtype=np.int64)
+
+    result = MeanSquaredError(square_root=square_root).evaluate_by_index(y_true, y_pred)
+
+    np.testing.assert_allclose(result, [1.0, 1.0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("square_root", [False, True])
+def test_mse_pd_na_evaluate_by_index(square_root):
+    """Test evaluate_by_index handles missing values."""
+    from sktime.performance_metrics.forecasting import MeanSquaredError
+
+    y_true = pd.Series([1, pd.NA], dtype=object)
+    y_pred = pd.Series([0, 0], dtype=object)
+
+    result = MeanSquaredError(square_root=square_root).evaluate_by_index(y_true, y_pred)
+
+    assert np.isfinite(result.iloc[0])
+    assert pd.isna(result.iloc[1])
+
+
 @pytest.mark.parametrize(
     "metric_name",
     [
