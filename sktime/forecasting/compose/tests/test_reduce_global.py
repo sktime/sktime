@@ -26,7 +26,11 @@ from sktime.forecasting.compose import (
     RecursiveTimeSeriesRegressionForecaster,
     make_reduction,
 )
-from sktime.forecasting.compose._reduce import _DirectReducer, _RecursiveReducer
+from sktime.forecasting.compose._reduce import (
+    _DirectReducer,
+    _RecursiveReducer,
+    _slice_global_direct_horizon,
+)
 from sktime.performance_metrics.forecasting import mean_absolute_percentage_error
 from sktime.pipeline import make_pipeline as make_sktime_pipeline
 from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
@@ -512,21 +516,24 @@ def test_time_series_regressor_global_pooling(strategy, y_key, y_dict):
 
 
 @pytest.mark.skipif(
-    not run_test_for_class(RecursiveTimeSeriesRegressionForecaster),
+    not run_test_for_class(
+        [DirectTimeSeriesRegressionForecaster, RecursiveTimeSeriesRegressionForecaster]
+    ),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_time_series_regressor_global_matches_local_univariate():
-    """Verify global recursive time-series reduction matches local on univariate y."""
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+def test_time_series_regressor_global_matches_local_univariate(strategy):
+    """Verify global time-series reduction matches local on univariate data."""
     y = load_airline().iloc[:-12]
     fh = list(range(1, 13))
     reg = make_sktime_pipeline(Tabularizer(), LinearRegression())
 
     f_local = make_reduction(
-        reg.clone(), window_length=12, strategy="recursive", pooling="local"
-    ).fit(y)
+        reg.clone(), window_length=12, strategy=strategy, pooling="local"
+    ).fit(y, fh=fh)
     f_global = make_reduction(
-        reg.clone(), window_length=12, strategy="recursive", pooling="global"
-    ).fit(y)
+        reg.clone(), window_length=12, strategy=strategy, pooling="global"
+    ).fit(y, fh=fh)
 
     np.testing.assert_allclose(
         f_global.predict(fh=fh).to_numpy().ravel(),
@@ -554,7 +561,6 @@ def test_time_series_regressor_global_exog_and_transformers(strategy, y_dict):
         {"exog": np.arange(len(y), dtype=float)},
         index=y.index,
     )
-    X_pred = X.groupby(level=0).tail(2)
 
     forecaster_exog = make_reduction(
         KNeighborsTimeSeriesRegressor(n_neighbors=1),
@@ -562,7 +568,22 @@ def test_time_series_regressor_global_exog_and_transformers(strategy, y_dict):
         strategy=strategy,
         pooling="global",
     ).fit(y, X=X, fh=[1, 2])
-    y_pred_exog = forecaster_exog.predict(fh=[1, 2], X=X_pred)
+
+    if strategy == "recursive":
+        future_idx = ForecastingHorizon([1, 2]).get_expected_pred_idx(
+            y, cutoff=forecaster_exog.cutoff
+        )
+        X_pred = pd.DataFrame(
+            {"exog": np.arange(len(future_idx), dtype=float)},
+            index=future_idx,
+        )
+        X_pred_alt = X_pred + 1e6
+        y_pred_exog = forecaster_exog.predict(fh=[1, 2], X=X_pred)
+        y_pred_exog_alt = forecaster_exog.predict(fh=[1, 2], X=X_pred_alt)
+        assert not np.allclose(y_pred_exog.to_numpy(), y_pred_exog_alt.to_numpy())
+    else:
+        y_pred_exog = forecaster_exog.predict(fh=[1, 2], X=X.groupby(level=0).tail(2))
+
     assert y_pred_exog.shape == (n_instances * 2, 1)
     assert y_pred_exog.index.names == y.index.names
     assert not y_pred_exog.isna().any().any()
@@ -579,6 +600,63 @@ def test_time_series_regressor_global_exog_and_transformers(strategy, y_dict):
     assert y_pred_ws.shape == (n_instances * 2, 1)
     assert y_pred_ws.index.names == y.index.names
     assert not y_pred_ws.isna().any().any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [DirectTabularRegressionForecaster, DirectTimeSeriesRegressionForecaster]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "windows_identical,expected_counts", [(True, [3, 3]), (False, [7, 3])]
+)
+def test_direct_global_horizon_alignment_and_windows_identical(
+    windows_identical, expected_counts
+):
+    """Test horizon target alignment and windows_identical for global direct."""
+    y = pd.DataFrame({"y": np.arange(10, dtype=float)})
+    forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="direct",
+        pooling="global",
+        windows_identical=windows_identical,
+    ).fit(y, fh=[1, 5])
+
+    yt, Xt = forecaster._transform(y)
+    max_horizon = 5 if windows_identical else None
+    for horizon, expected in zip([1, 5], expected_counts):
+        Xt_cut, yt_cut = _slice_global_direct_horizon(
+            Xt, yt, horizon=horizon, max_horizon=max_horizon
+        )
+        assert len(Xt_cut) == expected
+        assert len(yt_cut) == expected
+
+    np.testing.assert_allclose(
+        forecaster.predict().to_numpy().ravel(), [10.0, 14.0], atol=1e-10
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTimeSeriesRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_reducer_update_with_X_after_target_only_fit_raises():
+    """Verify introducing exogenous X in update after target-only fit raises."""
+    y_train = pd.DataFrame({"y": np.arange(10, dtype=float)})
+    y_new = pd.DataFrame({"y": [10.0, 11.0]}, index=range(10, 12))
+    X_new = pd.DataFrame({"exog": [1.0, 2.0]}, index=range(10, 12))
+
+    forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="recursive",
+        pooling="global",
+    ).fit(y_train)
+
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        forecaster.update(y_new, X=X_new)
 
 
 @pytest.mark.parametrize(

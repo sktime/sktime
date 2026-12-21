@@ -298,13 +298,26 @@ class _Reducer(_BaseWindowForecaster):
         self.set_tags(**{"X_inner_mtype": mtypes_x})
         self.set_tags(**{"y_inner_mtype": mtypes_y})
 
+    def _store_fit_data(self, y, X=None):
+        """Store fit-time snapshot and whether exogenous ``X`` was provided."""
+        super()._store_fit_data(y, X)
+        self._fit_with_X = X is not None
+
+    def _update(self, y, X=None, update_params=True):
+        """Update stored snapshot while rejecting exogenous ``X`` added post-fit."""
+        if X is not None and not self._fit_with_X:
+            raise ValueError(
+                "Exogenous `X` cannot be passed in `update` after fitting without `X`."
+            )
+        return super()._update(y, X=X, update_params=update_params)
+
     def _format_global_regressor_input(self, X_df):
         """Format global feature DataFrame for the wrapped regressor scitype."""
         if self._estimator_scitype != "time-series-regressor":
             return X_df
 
         Xt = X_df.to_numpy()
-        if self.transformers is None and self._cur_X is None:
+        if self.transformers is None and not self._fit_with_X:
             # Default WindowSummarizer outputs [t-1, ..., t-W]; reverse to
             # chronological order [t-W, ..., t-1] to match local pooling.
             Xt = Xt[:, ::-1]
@@ -665,16 +678,21 @@ class _DirectReducer(_Reducer):
         if hasattr(Xt, "columns"):
             Xt.columns = Xt.columns.astype(str)
 
+        fh_rel = fh.to_relative(self.cutoff)
+        max_horizon = int(np.max(fh_rel)) if self.windows_identical else None
+
         # Iterate over forecasting horizon, fitting a separate estimator for each step.
         self.estimators_ = []
         for i in range(len(self.fh)):
-            fh_rel = fh.to_relative(self.cutoff)
             estimator = clone(self.estimator)
 
             if self.transformers_ is not None:
-                fh_rel = fh.to_relative(self.cutoff)
-                Xt_cut = _cut_df(Xt, n_timepoints - fh_rel[i] + 1, type="head")
-                yt_cut = _cut_df(yt, n_timepoints - fh_rel[i] + 1)
+                Xt_cut, yt_cut = _slice_global_direct_horizon(
+                    Xt,
+                    yt,
+                    horizon=int(fh_rel[i]),
+                    max_horizon=max_horizon,
+                )
             elif self.windows_identical is True or (fh_rel[i] - 1) == 0:
                 Xt_cut = Xt
                 yt_cut = yt[:, i]
@@ -1462,7 +1480,7 @@ class DirectTimeSeriesRegressionForecaster(_DirectReducer):
         A suitable list of transformers that allows for using an en-bloc approach with
         make_reduction. Currently supports WindowSummarizer (or a list of
         WindowSummarizers).
-    pooling : str {"local", "global", "panel"}, optional (default="local")
+    pooling : str {"local", "global"}, optional (default="local")
         Specifies whether separate models will be fit at the level of each instance
         ("local") or if a single model is fit to all instances ("global").
     windows_identical : bool, optional (default=True)
@@ -1552,7 +1570,7 @@ class RecursiveTimeSeriesRegressionForecaster(_RecursiveReducer):
         A suitable list of transformers that allows for using an en-bloc approach with
         make_reduction. Currently supports WindowSummarizer (or a list of
         WindowSummarizers).
-    pooling : str {"local", "global", "panel"}, optional (default="local")
+    pooling : str {"local", "global"}, optional (default="local")
         Specifies whether separate models will be fit at the level of each instance
         ("local") or if a single model is fit to all instances ("global").
     """
@@ -1879,6 +1897,39 @@ def _get_forecaster(scitype, strategy):
             f"Valid strategies are: {list(registry[scitype].keys())}."
         )
     return registry[scitype][strategy]
+
+
+def _slice_global_direct_horizon(Xt, yt, horizon, max_horizon=None):
+    """Align global feature windows and targets for a direct horizon step.
+
+    For each series, row ``t`` of ``Xt`` summarizes observations prior to ``t``
+    and pairs with ``yt[t]`` for ``horizon=1``. For ``horizon=h``, ``Xt[t]``
+    must pair with ``yt[t + h - 1]``. When ``max_horizon`` is supplied
+    (``windows_identical=True``), all horizons share the same feature windows
+    trimmed to the maximum horizon offset.
+    """
+    offset = horizon - 1
+    max_offset = (max_horizon - 1) if max_horizon is not None else offset
+    tail_trim_y = max_offset - offset
+
+    if isinstance(Xt.index, pd.MultiIndex):
+        levels = list(range(Xt.index.nlevels - 1))
+        grouped = Xt.iloc[:, 0].groupby(level=levels, sort=False)
+        pos = grouped.cumcount()
+        size = grouped.transform("size")
+    else:
+        size = len(Xt)
+        pos = np.arange(size)
+
+    x_mask = np.asarray(pos < (size - max_offset))
+    y_mask = np.asarray((pos >= offset) & (pos < (size - tail_trim_y)))
+
+    if not np.any(x_mask):
+        raise ValueError(
+            "The `window_length` and `fh` are incompatible with the length of `y`"
+        )
+
+    return Xt.iloc[x_mask], yt.iloc[y_mask]
 
 
 def _cut_df(X, n_obs=1, type="tail"):
@@ -3100,38 +3151,6 @@ class YfromX(_ReducerMixin, BaseForecaster):
             )
 
         self._est_type = _est_type
-
-    def _set_pooling_tags(self, pooling):
-        """Set inner mtype tags according to the pooling strategy."""
-        if pooling == "local":
-            mtypes_y = "pd.Series"
-            mtypes_x = "pd.DataFrame"
-        elif pooling == "global":
-            mtypes_y = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
-            mtypes_x = mtypes_y
-        elif pooling == "panel":
-            mtypes_y = ["pd.DataFrame", "pd-multiindex"]
-            mtypes_x = mtypes_y
-        else:
-            raise ValueError(
-                f"pooling in {type(self).__name__} must be one of"
-                ' "local", "global", "panel", '
-                f"but found {pooling}"
-            )
-        self.set_tags(**{"X_inner_mtype": mtypes_x})
-        self.set_tags(**{"y_inner_mtype": mtypes_y})
-
-    def _format_global_regressor_input(self, X_df):
-        """Format global feature DataFrame for the wrapped regressor scitype."""
-        if self._estimator_scitype != "time-series-regressor":
-            return X_df
-
-        Xt = X_df.to_numpy()
-        if self.transformers is None and self._cur_X is None:
-            # Default WindowSummarizer outputs [t-1, ..., t-W]; reverse to
-            # chronological order [t-W, ..., t-1] to match local pooling.
-            Xt = Xt[:, ::-1]
-        return np.expand_dims(Xt, axis=1)
 
     def _fit(self, y, X, fh):
         """Fit forecaster to training data.
