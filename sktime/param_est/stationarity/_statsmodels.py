@@ -10,6 +10,21 @@ __all__ = [
 from sktime.param_est.base import BaseParamFitter
 
 
+def _run_stationarity_test(func, **kwargs):
+    """Run statsmodels test, return statistic, p-value and number of lags.
+
+    Newer statsmodels versions return a result object, older ones a tuple.
+    """
+    from inspect import signature
+
+    if "result_object" in signature(func).parameters:
+        res = func(**kwargs, result_object=True)
+        return res.statistic, res.pvalue, res.lags
+
+    res = func(**kwargs)
+    return res[0], res[1], res[2]
+
+
 class StationarityADF(BaseParamFitter):
     """Test for stationarity via the Augmented Dickey-Fuller Unit Root Test (ADF).
 
@@ -113,16 +128,17 @@ class StationarityADF(BaseParamFitter):
 
         p_threshold = self.p_threshold
 
-        res = adfuller(
+        statistic, pvalue, lags = _run_stationarity_test(
+            adfuller,
             x=X,
             maxlag=self.maxlag,
             regression=self.regression,
             autolag=self.autolag,
         )
-        self.test_statistic_ = res[0]
-        self.pvalue_ = res[1]
-        self.stationary_ = res[1] <= p_threshold
-        self.used_lag_ = res[2]
+        self.test_statistic_ = statistic
+        self.pvalue_ = pvalue
+        self.stationary_ = pvalue <= p_threshold
+        self.used_lag_ = lags
 
         return self
 
@@ -252,16 +268,16 @@ class StationarityKPSS(BaseParamFitter):
 
         p_threshold = self.p_threshold
 
-        res = kpss(
+        statistic, pvalue, lags = _run_stationarity_test(
+            kpss,
             x=X,
             regression=self.regression,
             nlags=self.nlags,
         )
-        self.test_statistic_ = res[0]
-        self.pvalue_ = res[1]
-        self.stationary_ = res[1] > p_threshold
-        self.lags_ = res[2]
-
+        self.test_statistic_ = statistic
+        self.pvalue_ = pvalue
+        self.stationary_ = pvalue > p_threshold
+        self.lags_ = lags
         return self
 
     @classmethod
