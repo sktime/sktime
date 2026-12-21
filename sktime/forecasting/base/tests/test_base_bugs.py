@@ -303,3 +303,34 @@ def test_ltsf_pretrain_after_fit(network_type):
 
     f.fit(y_single, fh=[1, 2])
     assert len(f.predict()) == 2
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if forecasting base has changed",
+)
+def test_pretrain_after_fit_converts_absolute_horizon_before_reset():
+    """An absolute horizon keeps its meaning after fitted cutoff is cleared."""
+    from sktime.forecasting.base import ForecastingHorizon
+    from sktime.forecasting.dummy_global import DummyGlobalForecaster
+    from sktime.utils._testing.series import _make_series
+
+    class _HorizonForecaster(DummyGlobalForecaster):
+        def _pretrain(self, y, X=None, fh=None):
+            self.seen_fh_ = fh
+            return super()._pretrain(y=y, X=X, fh=fh)
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(2,), min_timepoints=12, max_timepoints=12
+    )
+    y_single = _make_series(n_timepoints=20)
+    forecaster = _HorizonForecaster().pretrain(y_panel)
+    forecaster.fit(y_single, fh=[1, 2])
+    cutoff = forecaster.cutoff
+    absolute_fh = ForecastingHorizon([cutoff + 1, cutoff + 2], is_relative=False)
+
+    forecaster.pretrain(y_panel, fh=absolute_fh)
+
+    assert forecaster.cutoff is None
+    assert forecaster.seen_fh_.is_relative
+    assert list(forecaster.seen_fh_) == [1, 2]
