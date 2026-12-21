@@ -1915,8 +1915,11 @@ def _create_fcst_df(target_date, origin_df, fill=None):
         fh = ForecastingHorizon(pd.Index(target_date), is_relative=False)
 
     if isinstance(origin_df.index, pd.MultiIndex):
-        # Retain frequency compatibility checks without inspecting each instance.
-        fh.freq = origin_df.index.levels[-1]
+        # Match the original per-instance cutoff frequency check using an observed
+        # time value. The full level may retain unused dates or an inferred
+        # frequency that is absent from the scalar cutoff.
+        if len(origin_df.index):
+            fh.freq = origin_df.index[0][-1]
         # Dates are absolute: no per-instance cutoff or mtype checks are needed.
         # Repeat only observed instance keys, not the product of hierarchy levels.
         instances = origin_df.index.droplevel(-1).unique()
