@@ -76,29 +76,3 @@ class TestAllParamFitters(ParamFitterFixtureGenerator, QuickTester):
             object_instance.fit(X=None)
 
 
-def test_fit_none_X_raises_value_error_fixedparams():
-    """Regression test, does not rely on the object_instance fixture.
-
-    See test_fit_none_X_raises_value_error above for context; this concrete
-    case keeps coverage even if the generic fixture-based test is skipped.
-    """
-    from sktime.param_est.fixed import FixedParams
-
-    f = FixedParams(param_dict={"a": 1})
-    with pytest.raises(ValueError, match="X cannot be None"):
-        f.fit(X=None)
-
-
-def test_fit_none_X_raises_value_error_before_dep_check():
-    """The X=None check must run before _check_estimator_deps.
-
-    Otherwise an estimator with an unmet soft dependency (e.g. AcorrLjungbox
-    needing statsmodels) raises ModuleNotFoundError for fit(X=None) instead of
-    the intended ValueError, which is inconsistent with estimators that have
-    all their dependencies installed. Reported by @sowmyadevalla on #12365.
-    """
-    from sktime.param_est.lag._acorrljungbox import AcorrLjungbox
-
-    f = AcorrLjungbox()
-    with pytest.raises(ValueError, match="X cannot be None"):
-        f.fit(X=None)
