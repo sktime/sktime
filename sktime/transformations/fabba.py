@@ -262,7 +262,13 @@ class FABBA(BaseTransformer):
                 compressed time series in form of list of tuples
                 each tuple is (length, slope, error)
         """
-        ts = ts.squeeze(-1)
+        ts = np.asarray(ts, dtype=float).squeeze(-1)
+        if not np.isfinite(ts).all():
+            raise ValueError(
+                "FABBA does not support non-finite values (NaN or Inf) in the input series."
+            )
+        if len(ts) < 2:
+            raise ValueError("FABBA requires series of length at least 2.")
         if self._max_len < 0:
             max_len = len(ts)
         else:
