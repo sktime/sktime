@@ -4,7 +4,11 @@
 
 __all__ = ["TempoPFNForecaster"]
 
+import numpy as np
+import pandas as pd
+
 from sktime.forecasting.base import BaseForecaster
+from sktime.utils.singleton import _multiton
 
 
 class TempoPFNForecaster(BaseForecaster):
@@ -15,21 +19,22 @@ class TempoPFNForecaster(BaseForecaster):
     from 0.1 to 0.9, and handles missing values with a learned NaN embedding.
     The official paper, code, and weights are given at [1]_, [2]_, and [3]_.
 
-    This estimator is an early skeleton. Model loading, ``fit``, ``predict``
-    and ``predict_proba`` are not implemented yet, and calling them raises
-    ``NotImplementedError``.
+    The model is zero-shot: ``fit`` only stores the history. The point forecast
+    returned by ``predict`` is the median (0.5 quantile), as the model has no
+    mean output. Columns of a multivariate ``y`` are forecast independently.
 
     Parameters
     ----------
-    model_path : str, default="AutoML-org/TempoPFN"
-        Hugging Face repository id or local path of the TempoPFN checkpoint.
+    model_path : str or None, default="AutoML-org/TempoPFN"
+        Hugging Face repository id or local directory of the TempoPFN checkpoint.
+        If ``None``, a tiny model with fixed random weights is used, intended for
+        testing only; its forecasts are meaningless.
 
-    device : str or None, optional, default=None
+    device : str, default="cpu"
         PyTorch device string, e.g. ``"cuda"`` or ``"cpu"``.
-        If ``None``, the device is chosen later by the implementation.
 
-    seed : int or None, optional, default=None
-        Random seed for reproducibility.
+    max_context_length : int, default=3072
+        Number of most recent observations passed to the model as context.
 
     References
     ----------
@@ -53,39 +58,49 @@ class TempoPFNForecaster(BaseForecaster):
         "category": ["deep_learning", "foundation_model"],
         "authors": ["vlad-moroshan", "arberzela", "hasanfaesal"],
         "maintainers": ["hasanfaesal"],
+        "python_dependencies": ["torch", "huggingface_hub", "einops", "pandas>=2.2"],
         "capability:multivariate": False,
         "capability:exogenous": False,
         "capability:missing_values": True,
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
         "capability:insample": False,
+        "capability:update": True,
         "requires-fh-in-fit": False,
         "y_inner_mtype": "pd.DataFrame",
         "tests:vm": True,
+        "tests:libs": ["sktime.libs.tempopfn"],
         "tests:specific": ["sktime.forecasting.tests.test_tempopfn"],
     }
 
     def __init__(
         self,
-        model_path: str = "AutoML-org/TempoPFN",
-        device: str | None = None,
-        seed: int | None = None,
+        model_path: str | None = "AutoML-org/TempoPFN",
+        device: str = "cpu",
+        max_context_length: int = 3072,
     ):
         self.model_path = model_path
         self.device = device
-        self.seed = seed
+        self.max_context_length = max_context_length
 
         super().__init__()
 
+    def _get_model(self):
+        """Return the TempoPFN model, loading it once per process."""
+        key = (self.model_path, self.device)
+        return _CachedTempoPFN(key, self.model_path, self.device).load()
+
     def _fit(self, y, X=None, fh=None):
         """Fit the forecaster to training data.
+
+        Loads the model into the cache and stores ``y`` as context.
 
         Parameters
         ----------
         y : pd.DataFrame
             Target time series.
         X : pd.DataFrame, optional
-            Exogenous covariates.
+            Ignored, exogenous data is not supported.
         fh : ForecastingHorizon, optional
             Forecasting horizon.
 
@@ -93,8 +108,50 @@ class TempoPFNForecaster(BaseForecaster):
         -------
         self
         """
-        # TODO: load the checkpoint from AutoML-org/TempoPFN with _multiton caching
-        raise NotImplementedError("TempoPFNForecaster._fit is not implemented yet.")
+        self._get_model()
+        self._cur_y = y
+        return self
+
+    def _update(self, y, X=None, update_params=True):
+        """Append new observations to the stored context."""
+        from sktime.datatypes import update_data
+
+        self._cur_y = update_data(self._cur_y, y)
+        return self
+
+    def _run_forecast(self, fh):
+        """Return the nine native quantiles at ``fh``, shape ``(len(fh), 9)``."""
+        import torch
+
+        from sktime.libs.tempopfn.constants import BASE_START_DATE
+        from sktime.libs.tempopfn.containers import BatchTimeSeriesContainer
+        from sktime.libs.tempopfn.frequency import Frequency, parse_frequency
+
+        model = self._get_model()
+        y = self._cur_y.iloc[-self.max_context_length :]
+        idx = y.index
+
+        if isinstance(idx, (pd.DatetimeIndex, pd.PeriodIndex)):
+            first = idx[0]
+            if isinstance(idx, pd.PeriodIndex):
+                first = first.to_timestamp()
+            start, freq = first.to_datetime64(), parse_frequency(self.cutoff.freqstr)
+        else:
+            # integer index has no calendar, so use a synthetic daily one
+            start, freq = BASE_START_DATE, Frequency.D
+
+        steps = fh.to_relative(self.cutoff).to_numpy()
+        history = torch.tensor(y.to_numpy(dtype=np.float32), device=self.device)
+        container = BatchTimeSeriesContainer(
+            history_values=history.reshape(1, -1, 1),
+            future_values=torch.zeros(1, int(steps.max()), 1, device=self.device),
+            start=[start],
+            frequency=[freq],
+        )
+        with torch.no_grad():
+            out = model(container, drop_enc_allow=False)
+            pred = model.scaler.inverse_scale(out["result"], out["scale_statistics"])
+        return pred[0, steps - 1, 0, :].cpu().numpy()
 
     def _predict(self, fh, X=None):
         """Forecast time series at future horizon.
@@ -104,42 +161,76 @@ class TempoPFNForecaster(BaseForecaster):
         fh : ForecastingHorizon
             Forecasting horizon.
         X : pd.DataFrame, optional
-            Future exogenous covariates.
+            Ignored, exogenous data is not supported.
 
         Returns
         -------
         y_pred : pd.DataFrame
-            Point forecasts.
+            Median forecasts.
         """
-        # TODO: median of the nine quantiles as the point forecast
-        raise NotImplementedError("TempoPFNForecaster._predict is not implemented yet.")
+        median_ix = self._get_model().quantiles.index(0.5)
+        return pd.DataFrame(
+            self._run_forecast(fh)[:, median_ix],
+            index=fh.to_absolute_index(self.cutoff),
+            columns=self._get_varnames(),
+        )
 
-    def _predict_proba(self, fh, X=None, marginal=True):
-        """Compute/return fully probabilistic forecasts.
+    def _predict_quantiles(self, fh, X, alpha):
+        """Compute prediction quantiles for a forecast.
+
+        Requested levels are linearly interpolated on the native quantile grid
+        ``0.1, ..., 0.9``. Levels outside that range are clamped to the nearest
+        native quantile.
 
         Parameters
         ----------
         fh : ForecastingHorizon
             Forecasting horizon.
         X : pd.DataFrame, optional
-            Future exogenous covariates.
-        marginal : bool, optional (default=True)
-            Whether the returned distribution is marginal by time index.
+            Ignored, exogenous data is not supported.
+        alpha : list of float
+            Quantile levels to compute.
 
         Returns
         -------
-        pred_dist : skpro BaseDistribution
-            Predictive distribution.
+        quantiles : pd.DataFrame
+            Column multi-index: variable name, then quantile level.
         """
-        # TODO: HistogramQPD on the native quantile grid from 0.1 to 0.9
-        raise NotImplementedError(
-            "TempoPFNForecaster._predict_proba is not implemented yet."
+        levels = self._get_model().quantiles
+        native = self._run_forecast(fh)
+        values = np.stack([np.interp(alpha, levels, row) for row in native])
+        return pd.DataFrame(
+            values,
+            index=fh.to_absolute_index(self.cutoff),
+            columns=pd.MultiIndex.from_product([self._get_varnames(), alpha]),
         )
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
         """Return testing parameter settings for the estimator."""
         return [
-            {"model_path": "AutoML-org/TempoPFN"},
-            {"model_path": "AutoML-org/TempoPFN", "seed": 42},
+            {"model_path": None},
+            {"model_path": None, "max_context_length": 16},
         ]
+
+
+@_multiton
+class _CachedTempoPFN:
+    """Multiton cache for a loaded TempoPFN model, keyed by path and device."""
+
+    def __init__(self, key, model_path, device):
+        self.key = key
+        self.model_path = model_path
+        self.device = device
+        self.model = None
+
+    def load(self):
+        """Load the model on first call and return the cached instance."""
+        if self.model is None:
+            from sktime.libs.tempopfn import load_tempopfn, tiny_tempopfn
+
+            if self.model_path is None:
+                self.model = tiny_tempopfn(self.device)
+            else:
+                self.model = load_tempopfn(self.model_path, self.device)
+        return self.model
