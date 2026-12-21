@@ -96,3 +96,35 @@ def test_pretrain_update_preserves_existing_state():
     assert estimator.total_ == 3
     assert estimator._batches == [1, 2]
     assert estimator.get_pretrained_params() == {"total_": 3, "updated_": True}
+
+
+class _TaggedPrivateEstimator(_IncrementalEstimator):
+    """Estimator with both public and private protected pretrained state."""
+
+    _tags = {"pretrain:fitted_params": ["total_", "_token"]}
+
+    def _pretrain(self, value):
+        super()._pretrain(value)
+        self._token = value
+
+    def _pretrain_update(self, value):
+        assert self._token is not None
+        super()._pretrain_update(value)
+
+
+@pytest.mark.parametrize("fitted", [False, True])
+def test_clone_preserves_tagged_pretrained_state(fitted):
+    """A clone retains tagged private state after fresh or repeated pretraining."""
+    estimator = _TaggedPrivateEstimator().pretrain(1)
+    if fitted:
+        estimator.fit()
+        estimator.pretrain(2)
+
+    cloned = estimator.clone()
+
+    assert cloned.state == "pretrained"
+    assert cloned._token == 1
+    assert cloned.total_ == (3 if fitted else 1)
+    assert cloned.get_pretrained_params() == {"total_": cloned.total_}
+    cloned.pretrain(4)
+    assert cloned.total_ == (7 if fitted else 5)
