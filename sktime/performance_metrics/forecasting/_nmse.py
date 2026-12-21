@@ -207,24 +207,36 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         if n > 1:
             rows = np.arange(n)
             for j in range(y_true.shape[1]):
-                # Subtracting the dominant term can erase the remainder.
-                # For nearly constant data, rounding the subset mean can
-                # also affect every exclusion. Match _evaluate directly
-                # in that case, keeping the usual path linear.
                 values = y_true.iloc[:, j]
-                precision = np.finfo(mean.iloc[j]).eps
-                constant = values.nunique() == 1
-                exclusions = [y_dev.iloc[:, j].argmax()]
-                if (
-                    not constant
-                    and y_dev.iloc[:, j].mean() <= precision * mean.iloc[j] ** 2
-                ):
-                    exclusions = rows
-                for i in exclusions:
-                    subset = values.iloc[rows != i]
-                    y_var_jack.iat[i, j] = ((subset - subset.mean()) ** 2).mean()
-                if constant:
-                    y_var_jack.iloc[:, j] = y_var_jack.iat[0, j]
+                # A DataFrame mean may promote float32 columns to float64.
+                # Round each remaining mean in its own reduction dtype.
+                col_mean = values.mean()
+                dtype = np.asarray(col_mean).dtype
+                threshold = np.sqrt(np.finfo(dtype).eps) * abs(col_mean)
+                if np.sqrt(y_dev.iloc[:, j].mean()) <= threshold:
+                    delta = offset.iloc[:, j].to_numpy()
+                    data = values.to_numpy(dtype=dtype)
+                    # Preserve reduction order for small samples with a
+                    # fixed upper bound on the size of the temporary array.
+                    if n <= 128:
+                        indices = rows[:-1] + (rows[:-1] >= rows[:, None])
+                        remaining = data[indices].mean(axis=1)
+                    else:
+                        # Start with the first exclusion. Each other subset
+                        # exchanges just one value, so reuse its rounded sum.
+                        # Rounding can differ from summing in a different order.
+                        total = data[1:].sum()
+                        remaining = (total + (data[0] - data)) / (n - 1)
+                    # Variance about a rounded mean increases by the squared
+                    # distance from the unrounded mean.
+                    y_var_jack.iloc[:, j] += (remaining - col_mean - delta) ** 2
+
+                # Subtracting a dominant term can erase the remainder.
+                # Recompute only one exclusion per sum and output.
+                i = y_dev.iloc[:, j].argmax()
+                subset = values.iloc[rows != i]
+                deviations = subset.astype(centered.iloc[:, j].dtype) - subset.mean()
+                y_var_jack.iat[i, j] = (deviations**2).mean()
                 i = sqe.iloc[:, j].argmax()
                 mse_jack.iat[i, j] = sqe.iloc[rows != i, j].mean()
 

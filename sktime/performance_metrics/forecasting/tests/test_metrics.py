@@ -368,8 +368,21 @@ def test_nmse_class():
         ({"a": [1e16, 1e16 + 2, 1e16 + 4]}, 2),
         ({"a": [1e16, 1e16 + 2]}, 1),
         ({"a": [1e16, 1e16, 1e16 + 2, 1e16 + 2]}, 2),
+        (
+            {
+                "a": np.array([1e8, 1e8, 1e8 + 8, 1e8 + 8], dtype=np.float32),
+                "b": [1.0, 2.0, 3.0, 4.0],
+            },
+            8,
+        ),
     ],
-    ids=["multivariate", "rounded-subset-mean", "rounded-full-mean", "repeated-large"],
+    ids=[
+        "multivariate",
+        "rounded-subset-mean",
+        "rounded-full-mean",
+        "repeated-large",
+        "mixed-precision",
+    ],
 )
 def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
     """Each jackknife score must use the mean of the remaining observations."""
@@ -385,6 +398,28 @@ def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
         for i in y_true.index
     ]
     np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_nmse_by_index_nearly_constant_series():
+    """Check selected exclusions on a long series with mixed column precision."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    n = 512
+    alternating = np.arange(n) % 2
+    y_true = pd.DataFrame(
+        {"a": 1e8 + alternating, "b": (1e8 + 8 * alternating).astype(np.float32)}
+    )
+    y_pred = y_true - 8
+    metric = MSEnormalizedBySD(multioutput="raw_values")
+    result = metric.evaluate_by_index(y_true, y_pred)
+    full = metric(y_true, y_pred)
+    for i in [0, 1, 2, n // 2, n - 1]:
+        expected = n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
+        np.testing.assert_allclose(result.iloc[i], expected)
 
 
 @pytest.mark.skipif(
