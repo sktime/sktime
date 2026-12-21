@@ -48,6 +48,32 @@ def test_tempopfn_index_types(index):
     assert y_pred.index.equals(forecaster.fh.to_absolute_index(forecaster.cutoff))
 
 
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tempopfn_probabilistic_consistency():
+    """Median, quantiles, clamped intervals and distribution agree."""
+    from skpro.distributions import HistogramQPD
+
+    forecaster = TempoPFNForecaster(model_path=None).fit(load_airline(), fh=[1, 2, 3])
+    y_pred = forecaster.predict().to_numpy()
+    quantiles = forecaster.predict_quantiles(alpha=[0.05, 0.1, 0.5, 0.9, 0.95])
+    q = quantiles.to_numpy()
+
+    np.testing.assert_allclose(q[:, 2], y_pred)
+    assert (np.diff(q, axis=1) >= 0).all()
+    # levels outside the native 0.1..0.9 grid clamp to its edges
+    np.testing.assert_array_equal(q[:, 0], q[:, 1])
+    np.testing.assert_array_equal(q[:, 4], q[:, 3])
+    interval = forecaster.predict_interval(coverage=0.99).to_numpy()
+    np.testing.assert_allclose(interval, q[:, [1, 3]])
+
+    dist = forecaster.predict_proba()
+    assert isinstance(dist, HistogramQPD)
+    np.testing.assert_allclose(dist.ppf(0.5).to_numpy().ravel(), y_pred, rtol=1e-6)
+
+
 # Golden output tests against upstream TempoPFN (see #10672) will be added
 # here once the implementation is in. Generic checks run through check_estimator.
 @pytest.mark.skipif(

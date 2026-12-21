@@ -120,7 +120,7 @@ class TempoPFNForecaster(BaseForecaster):
         return self
 
     def _run_forecast(self, fh):
-        """Return the nine native quantiles at ``fh``, shape ``(len(fh), 9)``."""
+        """Return sorted native quantiles at ``fh``, shape ``(len(fh), 9)``."""
         import torch
 
         from sktime.libs.tempopfn.constants import BASE_START_DATE
@@ -152,7 +152,8 @@ class TempoPFNForecaster(BaseForecaster):
         with torch.no_grad():
             out = model(container, drop_enc_allow=False)
             pred = model.scaler.inverse_scale(out["result"], out["scale_statistics"])
-        return pred[0, steps - 1, 0, :].cpu().numpy()
+        # the model does not enforce non-crossing quantiles, HistogramQPD needs them
+        return np.sort(pred[0, steps - 1, 0, :].cpu().numpy(), axis=1)
 
     def _predict(self, fh, X=None):
         """Forecast time series at future horizon.
@@ -205,6 +206,42 @@ class TempoPFNForecaster(BaseForecaster):
             index=fh.to_absolute_index(self.cutoff),
             columns=pd.MultiIndex.from_product([self._get_varnames(), alpha]),
         )
+
+    def _predict_proba(self, fh, X, marginal=True):
+        """Compute a fully probabilistic forecast.
+
+        Returns a ``skpro`` ``HistogramQPD`` built from the native quantile grid
+        ``0.1, ..., 0.9``. ``tails="mass"`` puts the remaining tail probability as
+        point masses at the outermost native quantiles, matching the clamping of
+        ``predict_quantiles``.
+
+        Parameters
+        ----------
+        fh : ForecastingHorizon
+            Forecasting horizon.
+        X : pd.DataFrame, optional
+            Ignored, exogenous data is not supported.
+        marginal : bool, default=True
+            Ignored, the returned distribution is always marginal.
+
+        Returns
+        -------
+        pred_dist : skpro.distributions.HistogramQPD
+            Predictive distribution, one row per step of ``fh``.
+        """
+        from skpro.distributions import HistogramQPD
+
+        levels = self._get_model().quantiles
+        native = self._run_forecast(fh)
+        index = fh.to_absolute_index(self.cutoff)
+        columns = self._get_varnames()
+        # rows of quantile_df are (quantile level, time index), see HistogramQPD docs
+        quantile_df = pd.DataFrame(
+            native.T.reshape(-1, 1),
+            index=pd.MultiIndex.from_product([levels, index]),
+            columns=columns,
+        )
+        return HistogramQPD(quantile_df, tails="mass", index=index, columns=columns)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
