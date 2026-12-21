@@ -245,6 +245,26 @@ class FABBA(BaseTransformer):
         else:
             self._auto_digitize = auto_digitize
 
+    @staticmethod
+    def _compression_block_fits(ts, x, start, end, block_end, limit):
+        """Bound the errors for all candidate endpoints in a compression block."""
+        start_value = ts[start]
+        offsets = x[: block_end - start + 1]
+        values = ts[start : block_end + 1]
+
+        # Each fitted value is monotone in the slope. Bound the absolute
+        # residual at every point using the extreme slopes in the block.
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            slopes = (ts[end : block_end + 1] - start_value) / offsets[end - start :]
+            lower = start_value + slopes.min() * offsets - values
+            upper = start_value + slopes.max() * offsets - values
+            residual_bound = np.maximum(-lower, upper)
+            error_bound = np.inner(residual_bound, residual_bound)
+
+        # The limit cannot decrease within the block. Leave a factor of two
+        # for differences in rounding between the two dot products.
+        return error_bound < 0.5 * limit
+
     def _custom_compress(self, ts):
         """Compress Using Polynomial Chain Approximation.
 
@@ -273,25 +293,46 @@ class FABBA(BaseTransformer):
         pieces = list()
         x = np.arange(0, len(ts))
         epsilon = np.finfo(float).eps
+        # Bound the accumulation error of the nonnegative dot products.
+        can_batch = (
+            ts.dtype == np.float64
+            and len(ts) * epsilon < 0.25
+            and 0 <= self.tolerance < np.inf
+        )
+        first_block_length = 256
+        next_block_length = first_block_length
 
         # Polynomial Chain Approximation Algorithm
         while end < len(ts):
+            length = end - start
+            if length == next_block_length and can_batch:
+                # Small blocks keep the slope bounds tight. Geometric growth
+                # keeps the total work of failed checks linear in segment length.
+                next_block_length += length // 8
+                block_end = min(start + next_block_length - 1, len(ts) - 1)
+                limit = self.tolerance * (length - 1) + epsilon
+                if (
+                    block_end > end
+                    and block_end - start - 1 < max_len
+                    and self._compression_block_fits(
+                        ts, x, start, end, block_end, limit
+                    )
+                ):
+                    # Evaluate the last endpoint normally to retain its exact error.
+                    end = block_end
+                    length = end - start
+
             inc = ts[end] - ts[start]
-            err = (
-                ts[start]
-                + (inc / (end - start)) * x[0 : end - start + 1]
-                - ts[start : end + 1]
-            )
+            err = ts[start] + (inc / length) * x[: length + 1] - ts[start : end + 1]
             err = np.inner(err, err)
 
-            if (err <= self.tolerance * (end - start - 1) + epsilon) and (
-                end - start - 1 < max_len
-            ):
+            if err <= self.tolerance * (length - 1) + epsilon and length - 1 < max_len:
                 (lastinc, lasterr) = (inc, err)
                 end += 1
             else:
-                pieces.append([end - start - 1, lastinc, lasterr])
+                pieces.append([length - 1, lastinc, lasterr])
                 start = end - 1
+                next_block_length = first_block_length
 
         pieces.append([end - start - 1, lastinc, lasterr])
         return pieces
