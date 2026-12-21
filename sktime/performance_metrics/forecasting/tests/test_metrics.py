@@ -354,18 +354,30 @@ def test_mse_large_int64_evaluate_by_index(square_root):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
-@pytest.mark.parametrize("square_root", [False, True])
-def test_mse_pd_na_evaluate_by_index(square_root):
-    """Test evaluate_by_index handles missing values."""
+@pytest.mark.parametrize(
+    "square_root, expected",
+    [
+        (False, [1.0, 4.0, np.nan]),
+        (
+            True,
+            [
+                2 * np.sqrt(2.5) - 2.0,
+                2 * np.sqrt(2.5) - 1.0,
+                np.nan,
+            ],
+        ),
+    ],
+)
+def test_mse_pd_na_evaluate_by_index(square_root, expected):
+    """Test evaluate_by_index handles missing values correctly."""
     from sktime.performance_metrics.forecasting import MeanSquaredError
 
-    y_true = pd.Series([1, pd.NA], dtype=object)
-    y_pred = pd.Series([0, 0], dtype=object)
+    y_true = pd.Series([1, 2, pd.NA], dtype=object)
+    y_pred = pd.Series([0, 0, 0], dtype=object)
 
     result = MeanSquaredError(square_root=square_root).evaluate_by_index(y_true, y_pred)
 
-    assert np.isfinite(result.iloc[0])
-    assert pd.isna(result.iloc[1])
+    np.testing.assert_allclose(result, expected)
 
 
 @pytest.mark.parametrize(

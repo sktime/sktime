@@ -148,6 +148,21 @@ class MeanSquaredError(BaseForecastingErrorMetric):
             by_index=by_index,
         )
 
+    @staticmethod
+    def _squared_errors(y_true, y_pred):
+        """Calculate squared errors without overflowing integer inputs."""
+        y_true = y_true.copy()
+        y_pred = y_pred.copy()
+
+        for col in y_true.columns:
+            if pd.api.types.is_integer_dtype(
+                y_true[col].dtype
+            ) and pd.api.types.is_integer_dtype(y_pred[col].dtype):
+                y_true[col] = y_true[col].astype(object)
+                y_pred[col] = y_pred[col].astype(object)
+
+        return (y_true - y_pred) ** 2
+
     def _evaluate(self, y_true, y_pred, **kwargs):
         """Evaluate the desired metric on given inputs.
 
@@ -175,12 +190,12 @@ class MeanSquaredError(BaseForecastingErrorMetric):
               i-th entry is the, metric calculated for i-th variable
         """
         multioutput = self.multioutput
-        y_true = y_true.astype(object)
-        y_pred = y_pred.astype(object)
 
-        raw_values = (y_true - y_pred) ** 2
+        raw_values = self._squared_errors(y_true, y_pred)
         raw_values = self._get_weighted_df(raw_values, **kwargs)
+
         msqe = raw_values.mean()
+        msqe = pd.to_numeric(msqe, errors="coerce").astype(np.float64)
 
         if self.square_root:
             msqe = msqe.pow(0.5)
@@ -216,27 +231,53 @@ class MeanSquaredError(BaseForecastingErrorMetric):
         """
         multioutput = self.multioutput
 
-        y_true = y_true.astype(object)
-        y_pred = y_pred.astype(object)
-
-        raw_values = (y_true - y_pred) ** 2
+        raw_values = self._squared_errors(y_true, y_pred)
 
         if self.square_root:
-            n = raw_values.shape[0]
-            mse = raw_values.mean(axis=0)
-            rmse = mse.pow(0.5)
-            sqe_sum = raw_values.sum(axis=0)
-            mse_jackknife = (sqe_sum - raw_values) / (n - 1)
-            rmse_jackknife = mse_jackknife.pow(0.5)
-            pseudo_values = n * rmse - (n - 1) * rmse_jackknife
+            pseudo_values = pd.DataFrame(
+                np.nan,
+                index=raw_values.index,
+                columns=raw_values.columns,
+            )
+
+            for col_idx, col in enumerate(raw_values.columns):
+                errors = raw_values[col]
+                valid_mask = errors.notna()
+                valid_errors = errors[valid_mask]
+                n_valid = len(valid_errors)
+
+                if n_valid < 2:
+                    continue
+
+                mse = valid_errors.mean()
+                rmse = np.sqrt(mse)
+
+                sqe_sum = valid_errors.sum()
+                leave_one_out_sse = sqe_sum - valid_errors
+
+                leave_one_out_mse = pd.to_numeric(
+                    leave_one_out_sse,
+                    errors="coerce",
+                ).astype(np.float64) / (n_valid - 1)
+
+                rmse_jackknife = np.sqrt(leave_one_out_mse)
+
+                pseudo_valid = n_valid * rmse - (n_valid - 1) * rmse_jackknife
+
+                pseudo_values.iloc[
+                    np.flatnonzero(valid_mask.to_numpy()),
+                    col_idx,
+                ] = pseudo_valid.to_numpy()
+
         else:
             pseudo_values = raw_values
 
         pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
 
-        pseudo_values = pseudo_values.apply(pd.to_numeric, errors="coerce").astype(
-            np.float64
-        )
+        pseudo_values = pseudo_values.apply(
+            pd.to_numeric,
+            errors="coerce",
+        ).astype(np.float64)
 
         return self._handle_multioutput(pseudo_values, multioutput)
 
