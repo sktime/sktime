@@ -34,11 +34,8 @@ from sktime.forecasting.compose._reduce import (
 )
 from sktime.performance_metrics.forecasting import mean_absolute_percentage_error
 from sktime.pipeline import make_pipeline as make_sktime_pipeline
-from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
 from sktime.split import temporal_train_test_split
 from sktime.tests.test_switch import run_test_for_class
-from sktime.transformations.panel.reduce import Tabularizer
-from sktime.transformations.summarize import WindowSummarizer
 from sktime.utils._testing.hierarchical import _make_hierarchical
 
 # HistGradientBoostingRegressor requires experimental flag in old sklearn versions
@@ -481,7 +478,6 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
         [
             DirectTimeSeriesRegressionForecaster,
             RecursiveTimeSeriesRegressionForecaster,
-            KNeighborsTimeSeriesRegressor,
         ]
     ),
     reason="run test only if softdeps are present and incrementally (if requested)",
@@ -490,6 +486,8 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
 @pytest.mark.parametrize("y_key", ["y_train_grp", "y_train_hier_unequal"])
 def test_time_series_regressor_global_pooling(strategy, y_key, y_dict):
     """Test global pooling with time series regressors (issues #7552, #7669)."""
+    from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+
     y = y_dict[y_key]
     fh = [1, 2, 3]
     forecaster = make_reduction(
@@ -525,6 +523,8 @@ def test_time_series_regressor_global_pooling(strategy, y_key, y_dict):
 @pytest.mark.parametrize("strategy", ["recursive", "direct"])
 def test_time_series_regressor_global_matches_local_univariate(strategy):
     """Verify global time-series reduction matches local on univariate data."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
     y = load_airline().iloc[:-12]
     fh = list(range(1, 13))
     reg = make_sktime_pipeline(Tabularizer(), LinearRegression())
@@ -548,7 +548,6 @@ def test_time_series_regressor_global_matches_local_univariate(strategy):
         [
             DirectTimeSeriesRegressionForecaster,
             RecursiveTimeSeriesRegressionForecaster,
-            KNeighborsTimeSeriesRegressor,
         ]
     ),
     reason="run test only if softdeps are present and incrementally (if requested)",
@@ -556,6 +555,9 @@ def test_time_series_regressor_global_matches_local_univariate(strategy):
 @pytest.mark.parametrize("strategy", ["recursive", "direct"])
 def test_time_series_regressor_global_exog_and_transformers(strategy, y_dict):
     """Test global time-series reduction with X, custom transformers, and w=1."""
+    from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+    from sktime.transformations.summarize import WindowSummarizer
+
     y = y_dict["y_train_grp"]
     n_instances = y.index.droplevel(-1).nunique()
     X = pd.DataFrame(
@@ -616,6 +618,8 @@ def test_direct_global_horizon_alignment_and_windows_identical(
     windows_identical, expected_counts
 ):
     """Test horizon target alignment and windows_identical for global direct."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
     y = pd.DataFrame({"y": np.arange(10, dtype=float)})
     forecaster = make_reduction(
         make_sktime_pipeline(Tabularizer(), LinearRegression()),
@@ -645,6 +649,8 @@ def test_direct_global_horizon_alignment_and_windows_identical(
 )
 def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
     """Verify rejecting exogenous X in update leaves cutoff and history intact."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
     y_train = pd.DataFrame({"y": np.arange(10, dtype=float)})
     y_new = pd.DataFrame({"y": [10.0, 11.0]}, index=range(10, 12))
     X_new = pd.DataFrame({"exog": [1.0, 2.0]}, index=range(10, 12))
@@ -809,6 +815,8 @@ def test_slice_global_direct_horizon_interleaved_panel(max_horizon):
 @pytest.mark.parametrize("windows_identical", [True, False])
 def test_global_fit_with_extra_X_timestamps(strategy, windows_identical):
     """Ensure extra exogenous timestamps outside y do not misalign or break fit."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
     idx_y = pd.MultiIndex.from_product([["A", "B"], range(10)], names=["series", "t"])
     idx_X = pd.MultiIndex.from_product(
         [["A", "B"], range(-1, 13)], names=["series", "t"]
@@ -855,6 +863,8 @@ def test_global_fit_with_extra_X_timestamps(strategy, windows_identical):
 )
 def test_reducer_invalid_pooling_raises(forecaster_cls):
     """Test that an unknown pooling mode raises ValueError at construction."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
     est = (
         LinearRegression()
         if forecaster_cls._estimator_scitype == "tabular-regressor"
