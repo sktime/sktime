@@ -81,8 +81,9 @@ def test_correctness(dist, uni_multi):
     if not run_test_for_class([dist.dist_func, dist.dist_instance.__class__]):
         return None
 
-    # msm distance is not implemented for multivariate
-    if uni_multi == "multi" and dist.canonical_name in ["msm"]:
+    # The TSML fixture predates dependent MSM. The corresponding BasicMotions
+    # check for Eq. 30 and Algorithm 1 is in test_msm_multivariate.py.
+    if uni_multi == "multi" and dist.canonical_name == "msm":
         return None
 
     dist_str = dist.canonical_name
