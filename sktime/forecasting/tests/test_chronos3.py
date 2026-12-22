@@ -540,3 +540,51 @@ def test_chronos3_future_X_uses_fh_freq_if_cutoff_has_none():
     y_expected = y_refit.predict(fh=[1, 2], X=X.iloc[40:])
 
     pd.testing.assert_frame_equal(y_pred, y_expected, check_freq=False)
+
+
+@pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
+def test_chronos3_missing_values_match_upstream():
+    """NaNs in y, past X and future X are passed through to the upstream pipeline."""
+    rng = np.random.default_rng(5)
+    n_steps, horizon = 60, 4
+    target = rng.standard_normal(n_steps).astype(np.float32)
+    past_num = rng.standard_normal(n_steps).astype(np.float32)
+    past_cat = np.array(["a", "b", "c"] * 20, dtype=object)
+    future_num = rng.standard_normal(horizon).astype(np.float32)
+    future_cat = np.array(["a", np.nan, "c", "b"], dtype=object)
+    target[[0, 10, 11, -1]] = np.nan
+    past_num[[5, 20]] = np.nan
+    past_cat[[7, 30]] = np.nan
+    future_num[1] = np.nan
+
+    y = pd.DataFrame({"target": target})
+    X_train = pd.DataFrame({"num": past_num, "cat": past_cat})
+    X_future = pd.DataFrame(
+        {"num": future_num, "cat": future_cat},
+        index=range(n_steps, n_steps + horizon),
+    )
+
+    forecaster = Chronos3Forecaster(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        model_kwargs=_base_model_kwargs(),
+    )
+    forecaster.fit(y, X=X_train)
+    y_pred = forecaster.predict(fh=np.arange(1, horizon + 1), X=X_future)
+
+    pipeline = forecaster.model_pipeline
+    expected = pipeline.predict(
+        [
+            {
+                "target": target,
+                "past_covariates": {"num": past_num, "cat": past_cat},
+                "future_covariates": {"num": future_num, "cat": future_cat},
+            }
+        ],
+        prediction_length=horizon,
+    )[0][0, pipeline.quantiles.index(0.5)]
+
+    assert y_pred.notna().all(axis=None)
+    np.testing.assert_allclose(
+        y_pred["target"].to_numpy(), expected.numpy(), rtol=1e-5, atol=1e-5
+    )

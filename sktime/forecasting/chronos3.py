@@ -50,8 +50,9 @@ class Chronos3Forecaster(BaseForecaster):
     passed in ``fit`` are treated as known-future covariates if also present in
     the predict-time ``X``, and as past-only covariates otherwise; predict-time
     ``X`` must cover every step from 1 through ``max(fh)``, not only the
-    timestamps in ``fh``. Calling ``update`` extends the stored context without
-    reloading pretrained weights.
+    timestamps in ``fh``. Missing values in ``y`` and ``X`` are passed to the
+    model as NaN, without imputation. Calling ``update`` extends the stored
+    context without reloading pretrained weights.
 
     Probabilistic forecasts via ``predict_quantiles``, ``predict_interval``,
     and ``predict_proba`` (returning an ``skpro`` ``HistogramQPD`` with
@@ -159,7 +160,7 @@ class Chronos3Forecaster(BaseForecaster):
         "capability:categorical_in_X": True,
         "requires-fh-in-fit": False,
         "X-y-must-have-same-index": True,
-        "capability:missing_values": False,
+        "capability:missing_values": True,
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
         "y_inner_mtype": "pd.DataFrame",
