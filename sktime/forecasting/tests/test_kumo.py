@@ -358,3 +358,22 @@ def test_kumo_update_accepts_differently_named_univariate_series():
 
     expected = KumoForecaster(**params).fit(y).predict(fh=[1, 2])
     pd.testing.assert_series_equal(y_pred, expected, check_names=False)
+
+
+def test_kumo_checkpoint_d_model_overrides_t5_config(tmp_path):
+    """Width inferred from the checkpoint takes precedence in ``t5_config`` too."""
+    import torch
+
+    from sktime.libs.kumo_forecast import BackboneModel
+
+    config = _tiny_config()
+    ckpt_path = tmp_path / "tiny.pt"
+    torch.save(BackboneModel(config).state_dict(), ckpt_path)
+    conflicting = {**config, "t5_config": {**config["t5_config"], "d_model": 4}}
+
+    y = pd.Series(np.random.default_rng(5).normal(size=10))
+    expected = KumoForecaster(str(ckpt_path), config=config).fit(y).predict(fh=[1, 2])
+    y_pred = KumoForecaster(str(ckpt_path), config=conflicting).fit(y).predict([1, 2])
+
+    pd.testing.assert_series_equal(y_pred, expected)
+    assert conflicting["t5_config"]["d_model"] == 4

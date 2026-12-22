@@ -112,6 +112,8 @@ def infer_config_from_state_dict(
             "revin_affine": "normalizer.affine_weight" in state_dict,
         }
     )
+    if inferred.get("t5_config"):
+        inferred["t5_config"] = {**inferred["t5_config"], "d_model": int(d_model)}
     return inferred
 
 
