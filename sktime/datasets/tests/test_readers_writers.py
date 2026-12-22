@@ -30,7 +30,7 @@ from sktime.datasets import (
 )
 from sktime.datasets._data_io import MODULE, _load_provided_dataset
 from sktime.datasets._readers_writers.tsf import _convert_tsf_to_hierarchical
-from sktime.datatypes import check_is_mtype
+from sktime.datatypes import check_is_mtype, convert
 
 
 # TODO: Refactor this, create a file and test tsfile instead of creating and
@@ -1307,6 +1307,39 @@ def test_write_panel_to_tsfile_unequal_length(dataset_name, tmpdir):
         full_file_path_and_name=load_path, return_data_type="nested_univ"
     )
     assert np.array_equal(y, newy)
+
+
+@pytest.mark.parametrize("mtype", ["nested_univ", "pd-multiindex", "df-list"])
+@pytest.mark.parametrize("target", [None, np.array(["a", "b"])])
+def test_write_panel_to_tsfile_unequal_length_mtypes(mtype, target, tmp_path):
+    """Test that unequal length panels are written for all mtypes and targets."""
+    dates = pd.date_range("2020-01-01", periods=3)
+    index = pd.MultiIndex.from_tuples(
+        [(0, dates[0]), (0, dates[1]), (0, dates[2]), (1, dates[0]), (1, dates[1])]
+    )
+    X = pd.DataFrame(
+        {"var_0": [1.0, 2.0, 3.0, 4.0, 5.0], "var_1": [0.1, 0.2, 0.3, 0.4, 0.5]},
+        index=index,
+    )
+    X = convert(X, from_type="pd-multiindex", to_type=mtype)
+
+    write_panel_to_tsfile(data=X, path=tmp_path, target=target, problem_name="test")
+
+    lines = (tmp_path / "test" / "test.ts").read_text().splitlines()
+    expected = ["1.0,2.0,3.0:0.1,0.2,0.3", "4.0,5.0:0.4,0.5"]
+    if target is not None:
+        expected = [f"{case}:{label}" for case, label in zip(expected, target)]
+    assert lines[lines.index("@data") + 1 :] == expected
+
+
+def test_write_dataframe_to_tsfile_unequal_length_no_class_values(tmp_path):
+    """Test that missing values are written as labels if only class_label is given."""
+    X = pd.DataFrame({"var_0": [pd.Series([1.0, 2.0]), pd.Series([3.0])]})
+
+    write_dataframe_to_tsfile(X, tmp_path, problem_name="test", class_label=["a", "b"])
+
+    lines = (tmp_path / "test" / "test.ts").read_text().splitlines()
+    assert lines[lines.index("@data") + 1 :] == ["1.0,2.0:NaN", "3.0:NaN"]
 
 
 @pytest.mark.parametrize("dataset", ["ItalyPowerDemand", "BasicMotions"])
