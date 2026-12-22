@@ -51,12 +51,14 @@ with zero dependency on ``sktime``::
         return pred[0, :, 0, :].float().cpu().numpy()  # shape (horizon, 9)
 """
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
-from sktime.forecasting.tempopfn import TempoPFNForecaster
+from sktime.forecasting.tempopfn import TempoPFNForecaster, _to_tempopfn_freq
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -95,6 +97,31 @@ def test_tempopfn_index_types(index):
     y_pred = forecaster.predict()
     assert np.isfinite(y_pred.to_numpy()).all()
     assert y_pred.index.equals(forecaster.fh.to_absolute_index(forecaster.cutoff))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "freq, expected, warns",
+    [
+        ("15min", "15min", False),
+        ("60min", "h", False),
+        ("1440min", "D", False),
+        ("2min", "1min", True),
+        ("20min", "15min", True),
+        ("90min", "h", True),
+    ],
+)
+def test_tempopfn_minute_frequencies(freq, expected, warns):
+    """Minute multiples map to the nearest supported unit, warning if inexact."""
+    offset = pd.tseries.frequencies.to_offset(freq)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        mapped = _to_tempopfn_freq(offset, None)
+    assert mapped.value == expected
+    assert any("approximating" in str(w.message) for w in record) == warns
 
 
 @pytest.mark.skipif(

@@ -41,7 +41,8 @@ class TempoPFNForecaster(BaseForecaster):
     Calendar features are derived from the index of ``y``. Supported native
     frequencies (``A``/``YE``, ``Q``/``QE``, ``M``/``ME``, ``W``, ``D``,
     ``h``, ``s``, ``1min``, ``5min``, ``10min``, ``15min``, ``30min``) and
-    start-anchored aliases (``MS``, ``QS``, ``YS``) map directly. Business
+    start-anchored aliases (``MS``, ``QS``, ``YS``) map directly, as do ``60min``
+    (to ``h``) and ``1440min`` (to ``D``). Other minute multiples, business
     and multi-step frequencies (e.g. ``B``, ``C``, ``BMS``, ``BME``, ``2h``)
     are approximated by the nearest calendar unit with a warning. Integer and
     ``RangeIndex`` series use a synthetic daily calendar starting on
@@ -298,8 +299,27 @@ def _to_tempopfn_freq(offset, obj):
         )
     freqstr = offset.freqstr
     base = offset.name.split("-")[0]
+    if base == "min":
+        # upstream maps every minute multiple it does not know, e.g. 60min, to 1min
+        minutes = {
+            1: Frequency.T1,
+            5: Frequency.T5,
+            10: Frequency.T10,
+            15: Frequency.T15,
+            30: Frequency.T30,
+            60: Frequency.H,
+            1440: Frequency.D,
+        }
+        nearest = min(minutes, key=lambda n: abs(n - offset.n))
+        if nearest != offset.n:
+            warn(
+                f"TempoPFN has no '{freqstr}' frequency, approximating it by "
+                f"'{minutes[nearest].value}'.",
+                obj=obj,
+            )
+        return minutes[nearest]
     # upstream maps multiples like 2h to h, so the calendar features would step wrongly
-    if offset.n != 1 and base != "min":
+    if offset.n != 1:
         warn(
             f"TempoPFN has no '{freqstr}' frequency, calendar features use "
             f"'{base}' steps instead.",
