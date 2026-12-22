@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from sklearn.utils import check_random_state
 
+from sktime.datatypes import update_data
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
@@ -336,6 +337,10 @@ class T0Forecaster(BaseForecaster):
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
         self._y_index_names = y.index.names
+
+        # store past covariates for _build_future_covariates; the base class
+        # only maintains self._X when the "remember_data" config is True
+        self._X_fit = X
         return self
 
     def _predict(self, fh, X):
@@ -368,7 +373,7 @@ class T0Forecaster(BaseForecaster):
         out, index, pred_out = self._run_forecast(fh, X, quantiles=[0.5])
 
         # median point forecast, shape (n_series, horizon)
-        point_forecast = np.asarray(out.median)
+        point_forecast = np.asarray(out.median.detach().cpu().numpy())
 
         pred_df = pd.DataFrame(
             point_forecast.T,
@@ -417,7 +422,7 @@ class T0Forecaster(BaseForecaster):
         out, index, pred_out = self._run_forecast(fh, X, quantiles=quantile_levels)
 
         # quantiles array shape (n_series, horizon, n_quantile_levels)
-        q_values = np.asarray(out.quantiles)
+        q_values = np.asarray(out.quantiles.detach().cpu().numpy())
         var_names = self._get_varnames()
 
         columns = pd.MultiIndex.from_product([var_names, alpha])
@@ -501,7 +506,8 @@ class T0Forecaster(BaseForecaster):
         y : sktime time series in ``y_inner_mtype`` format
             New observations to append to the context.
         X : sktime time series in ``X_inner_mtype`` format, optional
-            New exogenous observations (ignored here, handled by base class).
+            New exogenous observations. Must be provided if and only if ``X``
+            was provided in ``fit``; appended to the stored past covariates.
         update_params : bool, optional (default=True)
             Ignored; included for interface compatibility.
 
@@ -509,6 +515,15 @@ class T0Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
+        fit_has_covariates = getattr(self, "_X_fit", None) is not None
+        if fit_has_covariates != (X is not None):
+            raise ValueError(
+                "Inconsistent exogenous data: fit and update must either "
+                "both provide X or both omit it. T0 conditions forecasts "
+                "on covariates spanning the full context window, so "
+                "covariate presence must match between fit and update."
+            )
+
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
 
@@ -518,6 +533,10 @@ class T0Forecaster(BaseForecaster):
         ):
             self.context_ = self.context_[:, -self.context_length :]
 
+        # keep the stored past covariates aligned with the extended context
+        if X is not None:
+            self._X_fit = update_data(getattr(self, "_X_fit", None), X)
+
         return self
 
     def _build_future_covariates(self, X, n_series, context_len, horizon):
@@ -525,8 +544,8 @@ class T0Forecaster(BaseForecaster):
 
         T0 requires covariates spanning the context window and the horizon, i.e.
         shape ``(n_series, n_covariates, context_len + horizon)``. The context part
-        is taken from the exogenous data seen in ``fit`` (``self._X``), the horizon
-        part from the exogenous data ``X`` passed to ``predict``.
+        is taken from the exogenous data seen in ``fit`` (``self._X_fit``), the
+        horizon part from the exogenous data ``X`` passed to ``predict``.
 
         Returns ``None`` if no exogenous data is available.
         """
@@ -535,14 +554,14 @@ class T0Forecaster(BaseForecaster):
 
         import torch
 
-        if self._X is None:
+        if getattr(self, "_X_fit", None) is None:
             raise ValueError(
                 "X was not provided in fit but is provided in predict. "
                 "To use future covariates, provide past covariate values "
                 "in fit as well."
             )
 
-        past = self._X.values[-context_len:]  # (context_len, n_covariates)
+        past = self._X_fit.values[-context_len:]  # (context_len, n_covariates)
         future = X.values[:horizon]  # (horizon, n_covariates)
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
