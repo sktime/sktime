@@ -345,3 +345,16 @@ def test_kumo_padding_values_do_not_affect_short_series_forecast():
     unmasked = standardizer.inverse(unmasked.numpy().ravel())
     np.testing.assert_allclose(y_pred.to_numpy(), masked, rtol=1e-5, atol=1e-5)
     assert not np.allclose(masked, unmasked)
+
+
+def test_kumo_update_accepts_differently_named_univariate_series():
+    """Univariate update does not depend on the name of the series."""
+    y = pd.Series(np.random.default_rng(4).normal(size=12), name="a")
+    params = {"model_path": None, "device": "cpu", "config": _tiny_config()}
+
+    forecaster = KumoForecaster(**params).fit(y.iloc[:9])
+    forecaster.update(y.iloc[9:].rename(None))
+    y_pred = forecaster.predict(fh=[1, 2])
+
+    expected = KumoForecaster(**params).fit(y).predict(fh=[1, 2])
+    pd.testing.assert_series_equal(y_pred, expected, check_names=False)

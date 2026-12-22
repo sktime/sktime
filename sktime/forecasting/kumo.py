@@ -247,6 +247,9 @@ class KumoForecaster(BaseForecaster):
         from sktime.datatypes import update_data
 
         expected_cols = self._cur_y.columns
+        if len(expected_cols) == 1 and len(y.columns) == 1:
+            # the name of a univariate series carries no information
+            y = y.set_axis(expected_cols, axis=1)
         if set(y.columns) != set(expected_cols):
             raise ValueError(
                 "Columns of `y` in `update` must match fit-time columns "
