@@ -427,7 +427,12 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
               segments. Possible labels are integers starting from 0.
         """
         y_sparse = self.predict(X)
-        y_dense = self.sparse_to_dense(y_sparse, pd.RangeIndex(len(X)))
+        index = (
+            X.index
+            if isinstance(X, (pd.DataFrame, pd.Series))
+            else pd.RangeIndex(len(X))
+        )
+        y_dense = self.sparse_to_dense(y_sparse, index=index)
         y_dense = self._coerce_to_df(y_dense, columns=["labels"])
         return y_dense
 
@@ -683,13 +688,11 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
         y_sparse = self.fit_predict(X, y=y)
 
         # Handle both pandas and numpy inputs
-        if hasattr(X, "index"):
-            # X is pandas DataFrame or Series
-            index = X.index
-        else:
-            # X is numpy array or other array-like without index
-            # Create a default integer index
-            index = pd.RangeIndex(len(X))
+        index = (
+            X.index
+            if isinstance(X, (pd.DataFrame, pd.Series))
+            else pd.RangeIndex(len(X))
+        )
 
         y_dense = self.sparse_to_dense(y_sparse, index=index)
         y_dense = self._coerce_to_df(y_dense, columns=["labels"])
@@ -1274,7 +1277,17 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
             y_sparse and 0 otherwise.
         """
         y_dense = pd.Series(np.zeros(len(index)), index=index, dtype="int64")
-        y_dense[y_sparse.values.flatten()] = 1
+        if isinstance(y_sparse, pd.DataFrame) and "ilocs" in y_sparse.columns:
+            ilocs = y_sparse["ilocs"].to_numpy(dtype=int)
+            if len(ilocs) > 0:
+                values = (
+                    y_sparse["labels"].to_numpy() if "labels" in y_sparse.columns else 1
+                )
+                y_dense.iloc[ilocs] = values
+        else:
+            ilocs = y_sparse.values.flatten().astype(int)
+            if len(ilocs) > 0:
+                y_dense.iloc[ilocs] = 1
         return y_dense
 
     @staticmethod
@@ -1310,12 +1323,24 @@ class BaseDetector(_PretrainMixin, BaseEstimator):
         interval_ixs = seg_index.get_indexer(index_rg)
 
         if "labels" not in y_sparse.columns:
-            y_dense = pd.DataFrame({"labels": interval_ixs}, index=index_rg)
+            y_dense = pd.DataFrame({"labels": interval_ixs}, index=index)
             return y_dense
         else:
-            y_dense = y_sparse.labels.loc[interval_ixs]
-            y_dense = y_dense.reset_index(drop=True)
-            return pd.DataFrame({"labels": y_dense}, index=index_rg)
+            if (interval_ixs == -1).any():
+                matched = interval_ixs != -1
+                fill_dtype = (
+                    y_sparse["labels"].dtype
+                    if pd.api.types.is_signed_integer_dtype(y_sparse["labels"].dtype)
+                    else object
+                )
+                labels = np.full(len(index), -1, dtype=fill_dtype)
+                if matched.any():
+                    labels[matched] = (
+                        y_sparse["labels"].iloc[interval_ixs[matched]].to_numpy()
+                    )
+            else:
+                labels = y_sparse["labels"].iloc[interval_ixs].to_numpy()
+            return pd.DataFrame({"labels": labels}, index=index)
 
     @staticmethod
     def dense_to_sparse(y_dense):
