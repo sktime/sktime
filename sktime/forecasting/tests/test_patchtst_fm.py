@@ -22,32 +22,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Tiny offline configurations matching r1 (transformer) and r2 (overlapping conformer)
-_R1_OFFLINE_CFG = {
-    "context_length": 64,
-    "prediction_length": 8,
-    "d_patch": 4,
-    "d_model": 16,
-    "n_head": 2,
-    "n_layer": 1,
-    "pretrain_mask_cont": 2,
-    "block_type": "transformer",
-}
-
-_R2_OFFLINE_CFG = {
-    "context_length": 64,
-    "prediction_length": 8,
-    "d_patch": 4,
-    "patch_stride": 2,
-    "patch_loss_windowing": "hamming",
-    "d_model": 16,
-    "n_head": 2,
-    "n_layer": 2,
-    "pretrain_mask_cont": 2,
-    "block_type": "conformer",
-    "conv_kernel_size": [5, 3],
-    "prehead_norm": True,
-    "qkv_bias": False,
-}
+_R1_OFFLINE_CFG, _R2_OFFLINE_CFG = (
+    params["config"] for params in PatchTSTFMForecaster.get_test_params()
+)
 
 
 def _make_series(n=40, columns=("y",), start=0, seed=0):
