@@ -371,6 +371,12 @@ def test_nmse_class():
         ({"a": 1e16 + 2 * (np.arange(129) % 4)}, 2),
         (np.column_stack([1e16 + 2 * (np.arange(129) % 4)] * 2), 2),
         (
+            np.repeat(np.column_stack([1e16 + 2 * (np.arange(9) % 3)] * 2), 2, axis=0)[
+                ::2
+            ],
+            2,
+        ),
+        (
             {
                 "a": np.array([1e8, 1e8, 1e8 + 8, 1e8 + 8], dtype=np.float32),
                 "b": [1.0, 2.0, 3.0, 4.0],
@@ -385,6 +391,7 @@ def test_nmse_class():
         "repeated-large",
         "rounded-long-subset",
         "rounded-frame-mean",
+        "row-sliced-frame",
         "mixed-precision",
     ],
 )
@@ -420,14 +427,15 @@ def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
             8,
         ),
         ({"a": 1e16 + 2 * (np.arange(513) % 4)}, 2),
+        (np.column_stack([1e8 + 1e-4 * (np.arange(2000) % 2)] * 2), 2),
     ],
-    ids=["mixed-precision", "pairwise-blocks"],
+    ids=["mixed-precision", "pairwise-blocks", "strided-alternating"],
 )
 def test_nmse_by_index_nearly_constant_series(actual, error):
     """Check selected exclusions on a long series with mixed column precision."""
     from sktime.performance_metrics.forecasting import MSEnormalizedBySD
 
-    y_true = pd.DataFrame(actual)
+    y_true = pd.DataFrame(actual, copy=False)
     n = len(y_true)
     y_pred = y_true - error
     metric = MSEnormalizedBySD(multioutput="raw_values")

@@ -14,17 +14,42 @@ def _strided_leave_one_out_sums(data):
     prefix = np.empty_like(data)
     prefix[0] = 0
     np.cumsum(data[:-1], out=prefix[1:])
-    # Adjacent omissions share a prefix and suffix. If adding either
-    # candidate rounds to the same value, their final sums agree too.
-    changes = np.flatnonzero(prefix[:-1] + data[1:] != prefix[1:])
-    sums = np.empty_like(data)
-    start = 0
-    for i in changes:
-        tail = data[i:].copy()
-        tail[0] = prefix[i]
-        sums[start : i + 1] = np.cumsum(tail)[-1]
-        start = i + 1
-    sums[start:] = prefix[-1]
+    # Group additions by the spacing of the running sum. Within a group,
+    # adding a value translates the accumulator by a fixed number of
+    # representable steps, except for ties, which round to even.
+    sums = prefix.copy()
+    # Handle transitions explicitly, including the adjacent steps where
+    # the omitted value can change which side of a power of two we land on.
+    edges = np.flatnonzero(np.diff(np.frexp(prefix)[1])) + 1
+    # The final deletion sum may cross a boundary beyond the last prefix.
+    edges = np.r_[1, edges, len(data) - 1]
+    cuts = np.unique(np.clip(edges[:, None] + np.arange(-1, 3), 0, len(data)))
+    for start, stop in zip(cuts[:-1], cuts[1:]):
+        if stop == start + 1:
+            sums[:start] += data[start]
+            continue
+        step = abs(np.spacing(prefix[start]))
+        units = data[start:stop] / step
+        rounded = np.rint(units)
+        # Each omission starts consuming the suffix just after its index.
+        suffix = np.cumsum(rounded[::-1], dtype=np.float64)[::-1]
+        targets = sums[: stop - 1]
+        positions = np.maximum(np.arange(1, stop) - start, 0)
+        ties = abs(units - rounded) == 0.5
+        if ties.any():
+            # After the first tie both parities become even. Use the
+            # actual rounded path starting at the first tie for the rest.
+            tail = np.cumsum(np.r_[prefix[start - 1], data[start:stop]])
+            indices = np.where(ties, np.arange(len(units)), len(units))
+            first = np.minimum.accumulate(indices[::-1])[::-1][positions]
+            before = suffix[positions] - np.r_[suffix, 0][first]
+            targets += before * step
+            mask = first < len(units)
+            k = first[mask]
+            targets[mask] += data[start + k]
+            targets[mask] += tail[-1] - tail[k + 1]
+        else:
+            targets += suffix[positions] * step
     return sums
 
 
@@ -259,15 +284,15 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
 
         if n > 1:
             rows = np.arange(n)
+            # Taking rows can change the layout of a sliced frame.
+            reduced = y_true.take(rows[1:])
             for j in range(y_true.shape[1]):
                 values = y_true.iloc[:, j]
                 # Use the same centre as "centered". A Series reduction can
                 # round differently, but preserves the column's precision.
                 col_mean = mean.iloc[j]
                 dtype = np.asarray(values.mean()).dtype
-                strided = (
-                    y_true.shape[1] > 1 and not values.to_numpy().flags.c_contiguous
-                )
+                strided = not reduced.iloc[:, j].to_numpy().flags.c_contiguous
                 threshold = np.sqrt(np.finfo(dtype).eps) * abs(col_mean)
                 if np.sqrt(y_dev.iloc[:, j].mean()) <= threshold:
                     delta = offset.iloc[:, j].to_numpy()
