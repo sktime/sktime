@@ -1,7 +1,7 @@
 """Utilities to profile computational and memory performance of estimators."""
 
 from sktime.utils.profiling._classifier import profile_classifier
-from ._compare import compare_refs
+from sktime.utils.profiling._compare import compare_refs
 from sktime.utils.profiling._measure import measure
 from sktime.utils.profiling._parity import check_parity, compare_outputs
 

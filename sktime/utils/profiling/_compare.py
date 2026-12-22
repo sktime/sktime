@@ -11,8 +11,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ._measure import COUNTERS, _format_error, _get_calls, _merge, _prepare, _summarize
-from ._parity import _compare_runs
+from sktime.utils.profiling._measure import (
+    COUNTERS,
+    _format_error,
+    _get_calls,
+    _merge,
+    _prepare,
+    _summarize,
+)
+from sktime.utils.profiling._parity import _compare_runs
 
 _SUMMARIES = ["wall_min", "wall_riqr", "cpu_min", "peak_mb", *COUNTERS]
 
