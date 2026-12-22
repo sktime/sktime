@@ -52,7 +52,8 @@ def _make_fixed_cdf_quantile_weights(fixed_quantiles, quantile_points):
 
 def _mle_edf_cost_cached(cumulative_edf, starts, ends):
     """Approximate MLE EDF cost from cumulative EDF quantiles."""
-    n_samples, num_quantiles = cumulative_edf.shape
+    n_samples = cumulative_edf.shape[0] - 1
+    num_quantiles = cumulative_edf.shape[1]
     edf_scale = -np.log(2 * n_samples - 1)
 
     segment_edfs = (cumulative_edf[ends, :] - cumulative_edf[starts, :]) / (
@@ -125,9 +126,9 @@ class EmpiricalDistributionCost(BaseCost):
     >>> X = np.concatenate([block, block + 10.]).reshape(-1, 1)
     >>> cost = EmpiricalDistributionCost()
     >>> cost.evaluate(X, [[0, 20], [20, 40], [10, 30]]).round(2)
-    array([[ 82.58],
-           [ 82.58],
-           [124.31]])
+    array([[ 82.11],
+           [ 82.11],
+           [123.6 ]])
 
     The first two intervals each cover a homogeneous part of the series, while
     the third straddles the change and is more costly. The cost makes no
@@ -138,9 +139,9 @@ class EmpiricalDistributionCost(BaseCost):
 
     >>> cost = EmpiricalDistributionCost(num_approximation_quantiles=5)
     >>> cost.evaluate(X, [[0, 20], [20, 40], [10, 30]]).round(2)
-    array([[ 73.01],
-           [ 73.01],
-           [136.09]])
+    array([[ 72.59],
+           [ 72.59],
+           [135.32]])
     """
 
     _tags = {
@@ -203,6 +204,11 @@ class EmpiricalDistributionCost(BaseCost):
             fixed_samples = fixed_samples.reshape(-1, 1)
         if fixed_quantiles.ndim == 1:
             fixed_quantiles = fixed_quantiles.reshape(-1, 1)
+        if fixed_samples.ndim != 2:
+            raise ValueError(
+                "Fixed samples and quantiles must be 1D or 2D arrays, "
+                f"got {fixed_samples.ndim}D."
+            )
         if not np.all(np.diff(fixed_samples, axis=0) > 0):
             raise ValueError("Fixed samples must be sorted and strictly increasing.")
         if not np.all(np.diff(fixed_quantiles, axis=0) > 0):
@@ -214,6 +220,11 @@ class EmpiricalDistributionCost(BaseCost):
         if fixed_samples.shape[1] == 1 and X.shape[1] > 1:
             fixed_samples = np.tile(fixed_samples, (1, X.shape[1]))
             fixed_quantiles = np.tile(fixed_quantiles, (1, X.shape[1]))
+        elif fixed_samples.shape[1] != X.shape[1]:
+            raise ValueError(
+                "Fixed samples and quantiles must have 1 column or match "
+                f"X.shape[1]={X.shape[1]}, got {fixed_samples.shape[1]}."
+            )
 
         return fixed_samples, fixed_quantiles
 
