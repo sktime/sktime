@@ -530,42 +530,27 @@ class TabICLForecaster(_DelegatedForecaster):
         )
 
     def _fit(self, y, X=None, fh=None):
-        """Fit forecaster to training data.
-
-        Parameters
-        ----------
-        y : pd.Series, pd.DataFrame, or multiindex panel/hierarchy
-            Target time series to which to fit the forecaster.
-        X : pd.DataFrame or multiindex panel/hierarchy, optional (default=None)
-            Exogenous time series.
-        fh : ForecastingHorizon or None, optional (default=None)
-            Forecasting horizon with the steps ahead to predict.
-
-        Returns
-        -------
-        self : reference to self
-        """
+        """Fit the reduction delegate and record whether ``X`` was used."""
         self.forecaster_ = self._make_delegate()
         self.forecaster_.fit(y=y, X=X, fh=fh)
+        self._fit_with_exog_ = X is not None and self.get_tag("capability:exogenous")
         return self
 
-    def fit(self, y, X=None, fh=None):
-        """Fit and record whether exogenous variables were used."""
-        result = super().fit(y=y, X=X, fh=fh)
-        self._fit_with_exog_ = X is not None and self.get_tag("capability:exogenous")
-        return result
-
-    def update(self, y, X=None, update_params=True):
-        """Update the forecaster, requiring X consistently with the fit call."""
-        self.check_is_fitted()
+    def _update(self, y, X=None, update_params=True):
+        """Update the delegate, requiring ``X`` to match the fit call."""
         fit_with_exog = getattr(self, "_fit_with_exog_", False)
-
         if fit_with_exog and X is None:
             raise ValueError(
                 "X must be provided when updating a TabICLForecaster fitted "
                 "with exogenous variables."
             )
-        return super().update(y=y, X=X, update_params=update_params)
+        if not fit_with_exog and X is not None:
+            raise ValueError(
+                "X must be omitted when updating a TabICLForecaster fitted "
+                "without exogenous variables."
+            )
+        super()._update(y=y, X=X, update_params=update_params)
+        return self
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
