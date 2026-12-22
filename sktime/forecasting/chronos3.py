@@ -254,7 +254,7 @@ class Chronos3Forecaster(BaseForecaster):
             k: "<redacted>" if k == "token" else v for k, v in load_kwargs.items()
         }
         key = str(sorted(key_kwargs.items()))
-        return _CachedChronos3(key=key, load_kwargs=load_kwargs).load_from_checkpoint()
+        return _CachedChronos3(key=key).load_from_checkpoint(load_kwargs)
 
     def _ensure_model_pipeline_loaded(self):
         """Reload model pipeline lazily after unpickling."""
@@ -529,19 +529,22 @@ class Chronos3Forecaster(BaseForecaster):
 class _CachedChronos3:
     """Cached Chronos-3 pipeline to share one immutable instance in memory."""
 
-    def __init__(self, key, load_kwargs):
+    def __init__(self, key):
         self.key = key
-        self.load_kwargs = load_kwargs
         self.model_pipeline = None
 
-    def load_from_checkpoint(self):
-        """Load Chronos-3 pipeline from pretrained checkpoint."""
+    def load_from_checkpoint(self, load_kwargs):
+        """Load Chronos-3 pipeline from pretrained checkpoint.
+
+        ``load_kwargs`` are not stored, so that a load that failed because of a
+        wrong token, which is not part of the key, can be retried with another.
+        """
         if self.model_pipeline is not None:
             return self.model_pipeline
 
         from chronos import Chronos3Pipeline
 
-        pipeline = Chronos3Pipeline.from_pretrained(**self.load_kwargs)
+        pipeline = Chronos3Pipeline.from_pretrained(**load_kwargs)
         pipeline.model.eval()
         self.model_pipeline = pipeline
         return self.model_pipeline
