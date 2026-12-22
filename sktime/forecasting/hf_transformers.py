@@ -493,8 +493,9 @@ class HFTransformersForecaster(BaseForecaster):
                     "in the base sktime installation. "
                     "To use this functionality, please install 'peft' by running: "
                     "`pip install peft` or `pip install sktime[dl]`. "
-                    "To install all soft dependencies, "
-                    "run: `pip install sktime[all_extras]`"
+                    "Note that `pip install sktime[dl]` may not install 'peft' "
+                    "due to Python version constraints in pyproject.toml "
+                    "(currently requires Python < 3.12)."
                 ),
             ):
                 from peft import get_peft_model
