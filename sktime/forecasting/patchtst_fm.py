@@ -152,9 +152,6 @@ class PatchTSTFMForecaster(BaseForecaster):
       environment variable (never hardcode tokens in source code). If loading
       fails due to missing access or credentials, loading raises ``ValueError``
       (wrapping ``GatedRepoError``) with authentication instructions.
-    - **Dependencies**: ``granite-tsfm`` on PyPI requires ``>=3.11,<3.14``,
-      ``transformers>=4.57.6,<6``, ``torch>=2.10,<2.12``,
-      ``scikit-learn<1.8``, ``pandas>=2.3.3,<4``, and ``numpy<3``.
 
     References
     ----------
@@ -178,7 +175,6 @@ class PatchTSTFMForecaster(BaseForecaster):
         # --------------
         "authors": ["aryamanDutta"],
         "maintainers": ["aryamanDutta"],
-        "python_version": ">=3.11,<3.14",
         "python_dependencies": ["granite-tsfm>=0.3.9", "torch"],
         # estimator type
         # --------------
