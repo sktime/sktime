@@ -201,12 +201,13 @@ class ExpandingCutoffSplitter(BaseSplitter):
         step_length = check_step_length(self.step_length)
         cutoff_index = self._get_first_cutoff_index(y)
         cutoffs = np.array([cutoff_index])
-        offset = fh.max()
+        # for in-sample fh, the training window is what must fit in y
+        offset = max(fh.max(), 0)
         if cutoff_index + offset >= len(y):
             raise ValueError(
-                "`fh` is incompatible with given `cutoff` and `y`, the first test "
-                f"window exceeds the end of `y`. Found cutoff={self.cutoff}, "
-                f"max(fh)={offset}, len(y)={len(y)}."
+                "`fh` is incompatible with given `cutoff` and `y`, the first split "
+                f"exceeds the end of `y`. Found cutoff={self.cutoff}, "
+                f"max(fh)={fh.max()}, len(y)={len(y)}."
             )
         while cutoff_index + offset + step_length < len(y):
             cutoff_index += step_length

@@ -372,3 +372,22 @@ def test_expandingcutoff_cutoff_not_usable():
         cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1], step_length=1)
         with pytest.raises(ValueError, match="training window would be empty"):
             cv.get_cutoffs(y)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingCutoffSplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_expandingcutoff_in_sample_fh():
+    """Test that training windows stay within y for negative fh, see #12424."""
+    y = _make_series(n_timepoints=10, index_type="datetime", random_state=42)
+
+    cv = ExpandingCutoffSplitter(cutoff=5, fh=[-3], step_length=1)
+    splits = list(cv.split(y))
+    assert len(splits) == 6
+    np.testing.assert_array_equal(splits[-1][0], np.arange(10))
+    np.testing.assert_array_equal(splits[-1][1], [6])
+
+    cv = ExpandingCutoffSplitter(cutoff=12, fh=[-5], step_length=1)
+    with pytest.raises(ValueError, match="`fh` is incompatible"):
+        list(cv.split(y))
