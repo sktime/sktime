@@ -5,8 +5,8 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 pytestmark = pytest.mark.skipif(
-    not _check_soft_dependencies("torch", "einops", severity="none"),
-    reason="torch / einops not installed",
+    not _check_soft_dependencies("torch", "einops", "pandas>=2.2", severity="none"),
+    reason="torch / einops / pandas>=2.2 not installed",
 )
 
 
