@@ -276,19 +276,11 @@ class PatchTSTFMForecaster(BaseForecaster):
         state["_cached_model"] = None
         return state
 
-    def _slice_context(
-        self, y: pd.DataFrame, max_context: int | None = None
-    ) -> pd.DataFrame:
-        limit = max_context
+    def _slice_context(self, y: pd.DataFrame, max_context: int) -> pd.DataFrame:
+        """Return the trailing rows of y that the model can use."""
         if self.context_length is not None:
-            limit = (
-                self.context_length
-                if limit is None
-                else min(limit, self.context_length)
-            )
-        if limit is not None and len(y) > limit:
-            return y.iloc[-limit:].copy()
-        return y.copy()
+            max_context = min(max_context, self.context_length)
+        return y.iloc[-max_context:].copy()
 
     def _fit(self, y, X, fh):
         """Validate configuration, load model into cache, and store context.
@@ -383,11 +375,8 @@ class PatchTSTFMForecaster(BaseForecaster):
                 f"context_length ({cfg.context_length})."
             )
 
-        # Further trim context beyond _fit's cap because the horizon buffer fl
-        # consumes part of the total model.config.context_length token window.
-        ctx_df = self._slice_context(
-            self._context_y, max_context=cfg.context_length - fl
-        )
+        # upstream trims the context further, to make room for the horizon
+        ctx_df = self._context_y
         var_names = ctx_df.columns
 
         # Build (batch=1, T, n_vars) tensor on model's device/dtype + observed mask.
