@@ -86,17 +86,17 @@ class _CachedPatchTSTFM:
 class PatchTSTFMForecaster(BaseForecaster):
     """Zero-shot forecaster wrapping IBM Granite PatchTST-FM via ``granite-tsfm``.
 
-    PatchTST-FM is a patched time-series foundation model family built around
+    PatchTST-FM [1]_ is a patched time-series foundation model family built around
     masked reconstruction in channel-independent patch space with a 99-quantile
     output head and internal reversible instance normalization (RevIN). Both
-    release generations share the ``PatchTSTFMForPrediction`` interface:
+    release generations share the ``PatchTSTFMForPrediction`` interface [2]_:
 
     - **r1** (``ibm-granite/granite-timeseries-patchtst-fm-r1``, Apache-2.0):
       20-layer Transformer backbone (~258M parameters, non-overlapping patches).
     - **r2** (``ibm-granite/granite-timeseries-patchtst-fm-r2``, dual-licensed
       Apache-2.0 / OpenMDW-1.0): 30-layer Conformer backbone (~385M parameters,
       overlapping strided patches with Hamming windowing and overlap-and-add
-      output folding).
+      output folding) [3]_.
 
     Multivariate forecasting is channel-independent: each column of ``y`` is
     normalized via internal RevIN and forecast independently in a single
