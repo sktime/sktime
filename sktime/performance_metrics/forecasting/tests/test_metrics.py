@@ -887,3 +887,25 @@ def test_msep_evaluate_by_index_negative_mean(square_root, sign):
     assert not by_index.isna().any()
     assert np.allclose(by_index.to_numpy(), expected)
     assert np.allclose(by_index.to_numpy(), mirrored.to_numpy())
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_msep_evaluate_by_index_zero_leave_one_out_error():
+    """RMSE% evaluate_by_index is not NaN if a leave-one-out error is zero.
+
+    Failure case: the leave-one-out MSE is rounded to a tiny negative number,
+    and its square root is NaN.
+    """
+    from sktime.performance_metrics.forecasting import MeanSquaredErrorPercentage
+
+    metric = MeanSquaredErrorPercentage(square_root=True)
+    y_true = pd.Series([1.0, 1.0, 1.0])
+    y_pred = pd.Series([1.0, 1.0, 1.7])
+
+    by_index = metric.evaluate_by_index(y_true, y_pred)
+    assert not by_index.isna().any()
+    # without the last point the forecast is perfect, so only n * RMSE% remains
+    assert np.isclose(by_index.iloc[-1], 3 * metric(y_true, y_pred))

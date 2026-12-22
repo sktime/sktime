@@ -181,7 +181,8 @@ class MeanSquaredErrorPercentage(BaseForecastingErrorMetricFunc):
         denom_jk = denom_mean * (1 + 1 / (n - 1)) - raw_values_p / (n - 1)
 
         # absolute value of the mean, consistent with _evaluate
-        msep_jk = num_jk / denom_jk.abs()
+        # leave-one-out MSEs can be slightly negative due to floating point rounding
+        msep_jk = num_jk.clip(lower=0) / denom_jk.abs()
         msep = num_mean / denom_mean.abs()
 
         if self.square_root:
