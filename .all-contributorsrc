@@ -4559,6 +4559,16 @@
         "doc",
         "maintenance"
       ]
+    },
+    {
+      "login": "mandar-342",
+      "name": "Mandar Bhalerao",
+      "avatar_url": "https://avatars.githubusercontent.com/u/225028789?v=4",
+      "profile": "https://github.com/mandar-342",
+      "contributions": [
+        "bug",
+        "code"
+      ]
     }
   ]
 }
