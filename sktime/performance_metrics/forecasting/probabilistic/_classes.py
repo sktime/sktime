@@ -581,7 +581,7 @@ class PinballLoss(_BaseProbaForecastingErrorMetric):
         sign = (diff >= 0).astype(diff.dtype)
         loss = alpha_mat * sign * diff - (1 - alpha_mat) * (1 - sign) * diff
 
-        out_df = pd.DataFrame(loss, columns=alpha_preds.columns)
+        out_df = pd.DataFrame(loss, index=y_pred.index, columns=alpha_preds.columns)
 
         return out_df
 
@@ -695,7 +695,9 @@ class EmpiricalCoverage(_BaseProbaForecastingErrorMetric):
         )
 
         out_df = pd.DataFrame(
-            truth_array, columns=pd.MultiIndex.from_product([vars, scores])
+            truth_array,
+            index=y_pred.index,
+            columns=pd.MultiIndex.from_product([vars, scores]),
         )
 
         return out_df
@@ -917,7 +919,9 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
         )
 
         out_df = pd.DataFrame(
-            int_distance, columns=pd.MultiIndex.from_product([vars, scores])
+            int_distance,
+            index=y_pred.index,
+            columns=pd.MultiIndex.from_product([vars, scores]),
         )
 
         return out_df
