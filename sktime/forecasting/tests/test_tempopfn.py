@@ -195,6 +195,7 @@ def _make_daily_with_nans():
 # (6*sigma ~= 1.10e-2). The ~0.5% gap comes from bfloat16's 7-bit mantissa
 # (1 ULP = 2^-7 ~= 7.8e-3) across 10 state-woven layers; rtol=1e-2, atol=1e-2
 # bounds this measured precision gap while catching wrapper/vendoring bugs.
+_TEMPOPFN_REVISION = "f88ff0ab3231415e48e55c9dc9d4f636e7200ea5"
 _TEMPOPFN_UPSTREAM_CASES = [
     {
         "id": "airline_full",
@@ -245,8 +246,8 @@ _TEMPOPFN_UPSTREAM_CASES = [
 def test_tempopfn_predictions_match_upstream_reference():
     """Full TempoPFNForecaster matches upstream CUDA bfloat16 reference outputs.
 
-    Cases loop in one test to avoid parallel pytest-xdist download races on the
-    unpinned HF repo ref and to reuse the cached 499 MB checkpoint across cases.
+    Cases loop in one test to avoid parallel pytest-xdist download races and
+    to reuse the cached 499 MB checkpoint across cases.
     """
     alphas = [0.1, 0.5, 0.9]
     for case in _TEMPOPFN_UPSTREAM_CASES:
@@ -254,7 +255,9 @@ def test_tempopfn_predictions_match_upstream_reference():
         y = case["series"]()
         fh = np.arange(1, case["horizon"] + 1)
 
-        forecaster = TempoPFNForecaster(device="cpu", **case["kwargs"]).fit(y)
+        forecaster = TempoPFNForecaster(
+            device="cpu", revision=_TEMPOPFN_REVISION, **case["kwargs"]
+        ).fit(y)
         y_pred = forecaster.predict(fh=fh).to_numpy().ravel()
 
         np.testing.assert_allclose(

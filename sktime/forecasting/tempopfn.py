@@ -64,6 +64,10 @@ class TempoPFNForecaster(BaseForecaster):
         Maximum number of most recent observations passed to the model as
         context. Longer histories are truncated from the left.
 
+    revision : str or None, default=None
+        Hugging Face revision (branch, tag or commit) of ``model_path``. ``None``
+        uses the default branch. Ignored for local directories.
+
     References
     ----------
     .. [1] Moroshan, V., Siems, J., Zela, A., Carstensen, T., & Hutter, F.
@@ -113,17 +117,19 @@ class TempoPFNForecaster(BaseForecaster):
         model_path: str | None = "AutoML-org/TempoPFN",
         device: str = "cpu",
         max_context_length: int = 3072,
+        revision: str | None = None,
     ):
         self.model_path = model_path
         self.device = device
         self.max_context_length = max_context_length
+        self.revision = revision
 
         super().__init__()
 
     def _get_model(self):
         """Return the TempoPFN model, loading it once per process."""
-        key = (self.model_path, self.device)
-        return _CachedTempoPFN(key, self.model_path, self.device).load()
+        key = (self.model_path, self.device, self.revision)
+        return _CachedTempoPFN(key, self.model_path, self.device, self.revision).load()
 
     def _fit(self, y, X=None, fh=None):
         """Fit the forecaster to training data.
@@ -359,12 +365,13 @@ def _to_tempopfn_freq(offset, obj):
 
 @_multiton
 class _CachedTempoPFN:
-    """Multiton cache for a loaded TempoPFN model, keyed by path and device."""
+    """Multiton cache for a loaded TempoPFN model, keyed by path, device, revision."""
 
-    def __init__(self, key, model_path, device):
+    def __init__(self, key, model_path, device, revision):
         self.key = key
         self.model_path = model_path
         self.device = device
+        self.revision = revision
         self.model = None
 
     def load(self):
@@ -375,5 +382,5 @@ class _CachedTempoPFN:
             if self.model_path is None:
                 self.model = tiny_tempopfn(self.device)
             else:
-                self.model = load_tempopfn(self.model_path, self.device)
+                self.model = load_tempopfn(self.model_path, self.device, self.revision)
         return self.model
