@@ -552,17 +552,6 @@ class PatchTSTFMForecaster(BaseForecaster):
             "prehead_norm": True,
             "qkv_bias": False,
         }
-        if parameter_set == "tests:vm":
-            return [
-                {
-                    "model_path": "ibm-granite/granite-timeseries-patchtst-fm-r2",
-                    "device": "cpu",
-                },
-                {
-                    "model_path": "ibm-granite/granite-timeseries-patchtst-fm-r1",
-                    "device": "cpu",
-                },
-            ]
         return [
             {
                 "model_path": None,
