@@ -368,6 +368,7 @@ def test_nmse_class():
         ({"a": [1e16, 1e16 + 2, 1e16 + 4]}, 2),
         ({"a": [1e16, 1e16 + 2]}, 1),
         ({"a": [1e16, 1e16, 1e16 + 2, 1e16 + 2]}, 2),
+        ({"a": 1e16 + 2 * (np.arange(129) % 4)}, 2),
         (
             {
                 "a": np.array([1e8, 1e8, 1e8 + 8, 1e8 + 8], dtype=np.float32),
@@ -381,6 +382,7 @@ def test_nmse_class():
         "rounded-subset-mean",
         "rounded-full-mean",
         "repeated-large",
+        "rounded-long-subset",
         "mixed-precision",
     ],
 )
@@ -404,20 +406,31 @@ def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
-def test_nmse_by_index_nearly_constant_series():
+@pytest.mark.parametrize(
+    "actual, error",
+    [
+        (
+            {
+                "a": 1e8 + np.arange(512) % 2,
+                "b": (1e8 + 8 * (np.arange(512) % 2)).astype(np.float32),
+            },
+            8,
+        ),
+        ({"a": 1e16 + 2 * (np.arange(513) % 4)}, 2),
+    ],
+    ids=["mixed-precision", "pairwise-blocks"],
+)
+def test_nmse_by_index_nearly_constant_series(actual, error):
     """Check selected exclusions on a long series with mixed column precision."""
     from sktime.performance_metrics.forecasting import MSEnormalizedBySD
 
-    n = 512
-    alternating = np.arange(n) % 2
-    y_true = pd.DataFrame(
-        {"a": 1e8 + alternating, "b": (1e8 + 8 * alternating).astype(np.float32)}
-    )
-    y_pred = y_true - 8
+    y_true = pd.DataFrame(actual)
+    n = len(y_true)
+    y_pred = y_true - error
     metric = MSEnormalizedBySD(multioutput="raw_values")
     result = metric.evaluate_by_index(y_true, y_pred)
     full = metric(y_true, y_pred)
-    for i in [0, 1, 2, n // 2, n - 1]:
+    for i in [0, 1, 2, 127, 128, 129, n // 2, n - 1]:
         expected = n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
         np.testing.assert_allclose(result.iloc[i], expected)
 

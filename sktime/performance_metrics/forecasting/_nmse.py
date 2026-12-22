@@ -9,6 +9,40 @@ import numpy as np
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 
 
+def _leave_one_out_sums(data):
+    """Sum each one-row deletion in NumPy's pairwise reduction order.
+
+    Splitting the reduced sequence at k requires overlapping input blocks.
+    Deleting before k leaves the right block unchanged, and deleting after
+    k leaves the left unchanged. At k itself both choices agree.
+    """
+    cache = {}
+
+    def reduce_block(block):
+        size = len(block) - 1
+        # Reuse repeated blocks, retaining only one example of each size.
+        if size in cache:
+            previous, sums = cache[size]
+            if np.array_equal(block, previous):
+                return sums
+
+        # NumPy's pairwise sum splits on an eight-element boundary above
+        # 128. Only materialize subsets inside these bounded leaves.
+        if size <= 128:
+            cols = np.arange(size)
+            indices = cols + (cols >= np.arange(size + 1)[:, None])
+            sums = block[indices].sum(axis=1)
+        else:
+            k = (size // 2) // 8 * 8
+            left = reduce_block(block[: k + 1])
+            right = reduce_block(block[k:])
+            sums = np.concatenate((left[:-1] + right[0], left[-1] + right))
+        cache[size] = block, sums
+        return sums
+
+    return reduce_block(data)
+
+
 class MSEnormalizedBySD(BaseForecastingErrorMetric):
     r"""Normalized mean squared error (NMSE).
 
@@ -216,17 +250,14 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
                 if np.sqrt(y_dev.iloc[:, j].mean()) <= threshold:
                     delta = offset.iloc[:, j].to_numpy()
                     data = values.to_numpy(dtype=dtype)
-                    # Preserve reduction order for small samples with a
-                    # fixed upper bound on the size of the temporary array.
-                    if n <= 128:
-                        indices = rows[:-1] + (rows[:-1] >= rows[:, None])
-                        remaining = data[indices].mean(axis=1)
+                    # Integer-valued floats within the exact summation
+                    # range need no special handling for reduction order.
+                    if np.max(np.abs(data)) <= 2 / (n * np.finfo(dtype).eps) and np.all(
+                        data == np.trunc(data)
+                    ):
+                        remaining = (data.sum() - data) / (n - 1)
                     else:
-                        # Start with the first exclusion. Each other subset
-                        # exchanges just one value, so reuse its rounded sum.
-                        # Rounding can differ from summing in a different order.
-                        total = data[1:].sum()
-                        remaining = (total + (data[0] - data)) / (n - 1)
+                        remaining = _leave_one_out_sums(data) / (n - 1)
                     # Variance about a rounded mean increases by the squared
                     # distance from the unrounded mean.
                     y_var_jack.iloc[:, j] += (remaining - col_mean - delta) ** 2
