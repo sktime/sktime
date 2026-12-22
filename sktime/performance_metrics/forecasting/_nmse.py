@@ -9,6 +9,25 @@ import numpy as np
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 
 
+def _strided_leave_one_out_sums(data):
+    """Match the sequential addition order of a row-major frame."""
+    prefix = np.empty_like(data)
+    prefix[0] = 0
+    np.cumsum(data[:-1], out=prefix[1:])
+    # Adjacent omissions share a prefix and suffix. If adding either
+    # candidate rounds to the same value, their final sums agree too.
+    changes = np.flatnonzero(prefix[:-1] + data[1:] != prefix[1:])
+    sums = np.empty_like(data)
+    start = 0
+    for i in changes:
+        tail = data[i:].copy()
+        tail[0] = prefix[i]
+        sums[start : i + 1] = np.cumsum(tail)[-1]
+        start = i + 1
+    sums[start:] = prefix[-1]
+    return sums
+
+
 def _leave_one_out_sums(data):
     """Sum each one-row deletion in NumPy's pairwise reduction order.
 
@@ -242,10 +261,13 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
             rows = np.arange(n)
             for j in range(y_true.shape[1]):
                 values = y_true.iloc[:, j]
-                # A DataFrame mean may promote float32 columns to float64.
-                # Round each remaining mean in its own reduction dtype.
-                col_mean = values.mean()
-                dtype = np.asarray(col_mean).dtype
+                # Use the same centre as "centered". A Series reduction can
+                # round differently, but preserves the column's precision.
+                col_mean = mean.iloc[j]
+                dtype = np.asarray(values.mean()).dtype
+                strided = (
+                    y_true.shape[1] > 1 and not values.to_numpy().flags.c_contiguous
+                )
                 threshold = np.sqrt(np.finfo(dtype).eps) * abs(col_mean)
                 if np.sqrt(y_dev.iloc[:, j].mean()) <= threshold:
                     delta = offset.iloc[:, j].to_numpy()
@@ -256,6 +278,8 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
                         data == np.trunc(data)
                     ):
                         remaining = (data.sum() - data) / (n - 1)
+                    elif strided:
+                        remaining = _strided_leave_one_out_sums(data) / (n - 1)
                     else:
                         remaining = _leave_one_out_sums(data) / (n - 1)
                     # Variance about a rounded mean increases by the squared
@@ -266,7 +290,11 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
                 # Recompute only one exclusion per sum and output.
                 i = y_dev.iloc[:, j].argmax()
                 subset = values.iloc[rows != i]
-                deviations = subset.astype(centered.iloc[:, j].dtype) - subset.mean()
+                if strided:
+                    subset_mean = subset.to_numpy(dtype=dtype).cumsum()[-1] / (n - 1)
+                else:
+                    subset_mean = subset.mean()
+                deviations = subset.astype(centered.iloc[:, j].dtype) - subset_mean
                 y_var_jack.iat[i, j] = (deviations**2).mean()
                 i = sqe.iloc[:, j].argmax()
                 mse_jack.iat[i, j] = sqe.iloc[rows != i, j].mean()

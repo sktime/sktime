@@ -369,6 +369,7 @@ def test_nmse_class():
         ({"a": [1e16, 1e16 + 2]}, 1),
         ({"a": [1e16, 1e16, 1e16 + 2, 1e16 + 2]}, 2),
         ({"a": 1e16 + 2 * (np.arange(129) % 4)}, 2),
+        (np.column_stack([1e16 + 2 * (np.arange(129) % 4)] * 2), 2),
         (
             {
                 "a": np.array([1e8, 1e8, 1e8 + 8, 1e8 + 8], dtype=np.float32),
@@ -383,6 +384,7 @@ def test_nmse_class():
         "rounded-full-mean",
         "repeated-large",
         "rounded-long-subset",
+        "rounded-frame-mean",
         "mixed-precision",
     ],
 )
@@ -390,7 +392,8 @@ def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
     """Each jackknife score must use the mean of the remaining observations."""
     from sktime.performance_metrics.forecasting import MSEnormalizedBySD
 
-    y_true = pd.DataFrame(actual)
+    # Keep the row-major layout of the two-column NumPy fixture.
+    y_true = pd.DataFrame(actual, copy=False)
     y_pred = y_true - np.asarray(error)
     metric = MSEnormalizedBySD(multioutput=multioutput)
     n = len(y_true)
