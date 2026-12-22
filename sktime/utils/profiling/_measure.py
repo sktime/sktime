@@ -175,6 +175,12 @@ def _pickle_calls(scenario, est):
     return pickle.dumps(calls)
 
 
+def _resize(scenario, **sizes):
+    """Return scenario with the given sizes, ignoring sizes it does not support."""
+    sizes = {k: v for k, v in sizes.items() if v and getattr(scenario, k) is not None}
+    return type(scenario)(**sizes) if sizes else scenario
+
+
 def _get_calls(est, scenarios=None, n_timepoints=None, n_instances=None):
     """Coerce arguments of ``measure`` to dict scenario name -> pickled calls."""
     from sktime.registry import scitype
@@ -182,7 +188,7 @@ def _get_calls(est, scenarios=None, n_timepoints=None, n_instances=None):
 
     sizes = {"n_timepoints": n_timepoints, "n_instances": n_instances}
     if scenarios is None:
-        scenarios = retrieve_scenarios(est, **sizes)
+        scenarios = [_resize(s, **sizes) for s in retrieve_scenarios(est)]
         if len(scenarios) == 0:
             raise ValueError(f"No test scenarios are applicable to {est}.")
     if isinstance(scenarios, str):
@@ -194,14 +200,15 @@ def _get_calls(est, scenarios=None, n_timepoints=None, n_instances=None):
         scenarios = dict(zip(names, scenarios))
 
     if any(isinstance(s, str) for s in scenarios.values()):
-        known = retrieve_scenarios(scitype(est), **sizes)
+        known = retrieve_scenarios(scitype(est))
         known = {type(s).__name__: s for s in known}
         unknown = [s for s in scenarios.values() if isinstance(s, str)]
         unknown = [s for s in unknown if s not in known]
         if unknown:
             raise ValueError(f"Unknown scenarios {unknown}, choose from {list(known)}.")
         scenarios = {
-            name: known[s] if isinstance(s, str) else s for name, s in scenarios.items()
+            name: _resize(known[s], **sizes) if isinstance(s, str) else s
+            for name, s in scenarios.items()
         }
     for size, value in sizes.items():
         used = [getattr(s, size) == value for s in scenarios.values()]
@@ -259,7 +266,8 @@ def measure(
         default = all applicable scenarios, from ``retrieve_scenarios``
     n_timepoints, n_instances : int, optional, default = default size of each scenario
         Number of time points and number of series of default and named scenarios,
-        see ``retrieve_scenarios``. Objects in ``scenarios`` are not changed.
+        ignored by scenarios that do not support them. Objects in ``scenarios`` are
+        not changed.
     repeats : int, optional, default = 5
         number of timed runs per scenario
     memory : bool, optional, default = True
