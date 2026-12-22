@@ -273,7 +273,7 @@ class WindowSummarizer(BaseTransformer):
                 )
 
         if self.target_cols is None:
-            self._target_cols = [X_name[0]]
+            self._target_cols = [X.columns[0]]
         else:
             self._target_cols = self.target_cols
 
@@ -328,7 +328,23 @@ class WindowSummarizer(BaseTransformer):
         func_dict = self._func_dict
         target_cols = self._target_cols
 
-        X.columns = X.columns.map(str)
+        string_columns = X.columns.map(str)
+        if string_columns.is_unique:
+            X.columns = string_columns
+            target_cols = [str(label) for label in target_cols]
+        elif self.target_cols is not None:
+            # Prefer the original label when string conversion would merge columns.
+            target_cols = []
+            for label in self._target_cols:
+                if label in X.columns:
+                    target_cols.append(label)
+                else:
+                    matches = X.columns[string_columns == label]
+                    if len(matches) != 1:
+                        raise ValueError(
+                            f"target_cols label {label!r} does not identify one column."
+                        )
+                    target_cols.append(matches[0])
         Xt_out = []
         if self.truncate == "bfill":
             bfill = True

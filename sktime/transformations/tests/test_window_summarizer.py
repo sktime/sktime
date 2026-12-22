@@ -378,3 +378,19 @@ def test_windowsummarizer_bfill_respects_multiindex_groups():
         assert pd.isna(group.iloc[2][lag_1_col]), (
             f"Group {name} row 3 lag_1 should be NaN but got {group.iloc[2][lag_1_col]}"
         )
+
+
+@pytest.mark.parametrize(
+    "target_cols, lagged, passthrough",
+    [
+        (None, 1, "1"),
+        (["1"], "1", 1),
+    ],
+)
+def test_windowsummarizer_distinguishes_column_labels(target_cols, lagged, passthrough):
+    """String conversion must preserve distinct input columns."""
+    X = pd.DataFrame({1: [1.0, 2.0, 3.0], "1": [10.0, 20.0, 30.0]})
+    result = WindowSummarizer(target_cols=target_cols, n_jobs=1).fit_transform(X)
+    expected = pd.DataFrame({"1_lag_1": X[lagged].shift(), passthrough: X[passthrough]})
+
+    pd.testing.assert_frame_equal(result, expected)
