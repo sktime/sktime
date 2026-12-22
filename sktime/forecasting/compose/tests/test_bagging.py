@@ -120,6 +120,12 @@ def test_bagging_forecaster_missing_values_tag():
 
     t_allow = STLBootstrapTransformer()
     t_allow.set_tags(**{"capability:missing_values": True})
+    assert (
+        BaggingForecaster(bootstrap_transformer=t_allow).get_tag(
+            "capability:missing_values"
+        )
+        is True
+    )
     fc_allow = NaiveForecaster()
     fc_allow.set_tags(**{"capability:missing_values": True})
     assert (
