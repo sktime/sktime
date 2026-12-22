@@ -149,6 +149,7 @@ def test_tempopfn_update_without_freq():
 )
 def test_tempopfn_probabilistic_consistency():
     """Median, quantiles, clamped intervals and distribution agree."""
+    pytest.importorskip("skpro")
     from skpro.distributions import HistogramQPD
 
     forecaster = TempoPFNForecaster(model_path=None).fit(load_airline(), fh=[1, 2, 3])
