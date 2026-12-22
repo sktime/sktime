@@ -27,3 +27,24 @@ def test_boxcox_transform():
 
     expected, _ = boxcox(np.asarray(y))  # returns fitted lambda as second output
     np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TabularToSeriesAdaptor),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_inverse_transform_label_encoder():
+    """Test inverse_transform with LabelEncoder returns the original labels."""
+    import pandas as pd
+    from sklearn.preprocessing import LabelEncoder
+
+    X = pd.Series(
+        [20.0, 10.0, 30.0, 10.0, 20.0],
+        index=pd.period_range("2000-01", periods=5, freq="M"),
+    )
+    t = TabularToSeriesAdaptor(LabelEncoder())
+
+    Xt = t.fit_transform(X)
+    Xi = t.inverse_transform(Xt)
+
+    np.testing.assert_array_equal(np.asarray(Xi).ravel(), X.to_numpy())

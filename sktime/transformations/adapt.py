@@ -393,6 +393,13 @@ class TabularToSeriesAdaptor(BaseTransformer):
         fit_args = self._get_args(X, y, method="fit")
         it_args = self._get_args(X, y, method="inverse_transform")
 
+        # label codes arrive as float after conversion to numpy, cast back to int
+        if not self._trafo_has_X:
+            codes = it_args["y"]
+            if isinstance(codes, np.ndarray) and codes.dtype.kind == "f":
+                if np.all(np.mod(codes, 1) == 0):
+                    it_args["y"] = codes.astype(int)
+
         if self.fit_in_transform:
             Xt = self.transformer_.fit(X, **fit_args).inverse_transform(X, **it_args)
         else:
