@@ -7,13 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sktime.forecasting.naive import NaiveForecaster
 from sktime.registry import get_base_class_lookup, get_obj_scitype_list
 from sktime.utils._testing.scenarios import TestScenario
 from sktime.utils._testing.scenarios_forecasting import (
     ForecasterFitPredictUnivariateNoX,
 )
-from sktime.utils._testing.scenarios_getter import retrieve_scenarios
+from sktime.utils._testing.scenarios_getter import retrieve_scenarios, scenarios
 from sktime.utils.deep_equals import deep_equals
 
 
@@ -77,8 +76,9 @@ SIZED_SCITYPES = ["forecaster", "transformer", "classifier", "regressor"]
 def test_scenario_sizes(scitype_string, m):
     """Test that sizes are respected in the generated data."""
     n = 60
-    scenarios = retrieve_scenarios(scitype_string, n_timepoints=n, n_instances=m)
-    for scenario in scenarios:
+    args = {"n_timepoints": n, "n_instances": m}
+    for cls in scenarios[scitype_string]:
+        scenario = cls(**{k: v for k, v in args.items() if getattr(cls, k) is not None})
         data = scenario.get_args("fit")
         data = data["y"] if scitype_string == "forecaster" else data["X"]
         if scenario.n_instances is None:
@@ -102,7 +102,6 @@ def test_scenario_reproducible(scitype_string):
 
 
 def test_scenario_size_not_supported():
-    """Test that only retrieval ignores sizes that a scenario does not support."""
-    assert len(retrieve_scenarios(NaiveForecaster, n_instances=5)) > 0
+    """Test that sizes a scenario does not support raise an error."""
     with pytest.raises(ValueError, match="n_instances"):
         ForecasterFitPredictUnivariateNoX(n_instances=5)
