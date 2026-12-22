@@ -450,6 +450,29 @@ def test_nmse_by_index_nearly_constant_series(actual, error):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+def test_nmse_by_index_float32_variance(multioutput):
+    """Accumulate squared deviations about the rounded subset mean."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    rng = np.random.default_rng(27)
+    offsets = rng.integers(-3, 4, 3 * (9 + 129 + 513 + 2000))[-2000:]
+    values = (1e8 + 8 * offsets).astype(np.float32)
+    y_true = pd.DataFrame(np.column_stack([values, values]), copy=False)
+    y_pred = y_true - np.float32(8)
+    metric = MSEnormalizedBySD(multioutput=multioutput)
+    result = metric.evaluate_by_index(y_true, y_pred)
+    n = len(y_true)
+    full = metric(y_true, y_pred)
+    for i in [0, 1, n // 2, n - 1]:
+        expected = n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
+        np.testing.assert_allclose(result.iloc[i], expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_nmse_by_index_mixed_scales():
     """Removing a large observation must preserve the small remaining variance."""
     from sktime.performance_metrics.forecasting import MSEnormalizedBySD

@@ -310,6 +310,19 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
                     # Variance about a rounded mean increases by the squared
                     # distance from the unrounded mean.
                     y_var_jack.iloc[:, j] += (remaining - col_mean - delta) ** 2
+                    # For float32, shifting an already rounded sum of squares
+                    # can lose precision. When all deletions share a mean,
+                    # reduce the squared deviations in the original order once.
+                    if y_dev.iloc[:, j].dtype == np.float32 and np.all(
+                        remaining == remaining[0]
+                    ):
+                        squared = (data - remaining[0]) ** 2
+                        reduce_sums = (
+                            _strided_leave_one_out_sums
+                            if strided
+                            else _leave_one_out_sums
+                        )
+                        y_var_jack.iloc[:, j] = reduce_sums(squared) / (n - 1)
 
                 # Subtracting a dominant term can erase the remainder.
                 # Recompute only one exclusion per sum and output.
@@ -320,7 +333,11 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
                 else:
                     subset_mean = subset.mean()
                 deviations = subset.astype(centered.iloc[:, j].dtype) - subset_mean
-                y_var_jack.iat[i, j] = (deviations**2).mean()
+                squared = deviations**2
+                if strided:
+                    y_var_jack.iat[i, j] = squared.to_numpy().cumsum()[-1] / (n - 1)
+                else:
+                    y_var_jack.iat[i, j] = squared.mean()
                 i = sqe.iloc[:, j].argmax()
                 mse_jack.iat[i, j] = sqe.iloc[rows != i, j].mean()
 
