@@ -76,6 +76,7 @@ class SaturnTransformer(BaseTransformer):
             "huggingface_hub>=0.34",
         ],
         "tests:vm": True,
+        "tests:libs": ["sktime.libs.saturn"],
         "tests:specific": ["sktime.transformations.tests.test_saturn"],
         "X_inner_mtype": "pd-multiindex",
         "scitype:transform-input": "Series",
