@@ -46,7 +46,7 @@ class TempoPFNForecaster(BaseForecaster):
     and multi-step frequencies (e.g. ``B``, ``C``, ``BMS``, ``BME``, ``2h``)
     are approximated by the nearest calendar unit with a warning. Integer and
     ``RangeIndex`` series use a synthetic daily calendar starting on
-    ``1970-01-01``. Regular datetime indices without a frequency raise a
+    ``1700-01-01``. Regular datetime indices without a frequency raise a
     ``ValueError``.
 
     Parameters
