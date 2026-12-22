@@ -16,8 +16,10 @@ class SeasonalityPeriodogram(BaseParamFitter):
     Welch's method of periodogram averaging [1]_.
 
     Computes significant periods based on a threshold of the maximum power,
-    i.e., periods with power above ``thresh * maxpower`` are considered significant,
-    and the one with highest power is considered the main seasonality period.
+    i.e., periods with positive, finite power of at least ``thresh * maxpower``
+    are considered significant. The one with highest power is the main period.
+    If no usable power is available, e.g., for a constant series or a spectrum
+    of NaNs, the estimated period is 1.
 
     Significance is determined by thresholding as above, not by statistical testing.
 
@@ -32,11 +34,12 @@ class SeasonalityPeriodogram(BaseParamFitter):
         Disregard periods longer than this number of samples.
         Defaults to None
     thresh : float (0..1)
-        Retain periods scoring above thresh*maxscore. Defaults to 0.10
+        Fraction of maximum power to retain. Zero keeps every positive finite
+        power, and one keeps only peaks tied for the maximum. Defaults to 0.10.
 
     Attributes
     ----------
-    sp_ : int, seasonality period with highest power, if any sub-threshold, else 1
+    sp_ : int, period with highest power, or 1 if there are no usable peaks
     sp_significant_ : list of int, array of Fourier periods in descending order
         of their powers.
 
@@ -100,7 +103,7 @@ class SeasonalityPeriodogram(BaseParamFitter):
             Disregard periods longer than this number of samples.
             Defaults to the smaller of len(data)/MIN_FFT_CYCLES or MAX_FFT_PERIOD
         thresh : float (0..1), optional, default=0.9
-            Retain periods scoring above thresh*maxscore.
+            Retain positive finite powers at least this fraction of the maximum.
 
         Returns
         -------
@@ -117,20 +120,28 @@ class SeasonalityPeriodogram(BaseParamFitter):
         ----------
         .. [1] https://github.com/welch/seasonal
         """
+        if not 0 <= thresh <= 1:
+            raise ValueError("thresh must be between 0 and 1, inclusive.")
+
+        # Check for a constant signal before the FFT introduces roundoff.
+        data = np.asarray(data)
+        if len(data) < 3 or np.all(data == data[0]):
+            return None
+
         periods, power = self.periodogram(data, min_period, max_period)
-        if np.all(np.isclose(power, 0.0)):
-            return None  # DC
+        valid = np.isfinite(power) & (power > 0)
+        if not valid.any():
+            return None
+
+        # Visit each eligible period once, keeping the original order for ties.
+        keep = thresh * power[valid].max()
+        peaks = np.flatnonzero(valid & (power >= keep))
         result = []
-        keep = power.max() * thresh
-        while True:
-            peak_i = power.argmax()
-            if power[peak_i] < keep:
-                break
+        for peak_i in peaks[np.argsort(-power[peaks], kind="stable")]:
             min_period = periods[min(peak_i + 1, len(periods) - 1)]
             max_period = periods[max(peak_i - 1, 0)]
             result.append([periods[peak_i], power[peak_i], min_period, max_period])
-            power[peak_i] = 0
-        return result if len(result) else None
+        return result
 
     def periodogram(self, data, min_period=4, max_period=None):
         """Score periodicities by their spectral power.
