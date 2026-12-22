@@ -80,7 +80,6 @@ class _CachedPatchTSTFM:
         self.model.to(device)
         # Eval mode is mandatory: conformer/transformer blocks contain dropout layers.
         self.model.eval()
-        self.device = device
 
 
 class PatchTSTFMForecaster(BaseForecaster):
