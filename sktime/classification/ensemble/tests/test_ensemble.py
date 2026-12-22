@@ -11,6 +11,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sktime.classification.ensemble import (
     BaggingClassifier,
     ComposableTimeSeriesForestClassifier,
+    WeightedEnsembleClassifier,
 )
 from sktime.datasets import load_unit_test
 from sktime.tests.test_switch import run_test_for_class
@@ -184,3 +185,44 @@ def test_bagging_does_not_reseed_global_numpy_rng():
             "fit mutated the process-global numpy RNG state "
             f"(random_state={random_state!r})"
         )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(WeightedEnsembleClassifier),
+    reason="run test only if soft dependency present and increment test module",
+)
+@pytest.mark.parametrize("label_dtype", [str, int])
+def test_weighted_ensemble_proba_metric_receives_probabilities(label_dtype):
+    """With metric_type="proba", the metric must receive float probabilities.
+
+    Previously the probabilities were written into the array of predicted
+    class labels, so they were cast to the label dtype, e.g., 0.6 became "0"
+    for string labels or 0 for integer labels.
+    """
+    from sktime.classification.dummy import DummyClassifier
+
+    X_train, y_train = load_unit_test(split="train", return_type="numpy3D")
+    y_train = y_train.astype(label_dtype)
+
+    received = []
+
+    def metric(y_true, y_pred):
+        received.append(np.asarray(y_pred))
+        return 1.0
+
+    clf = WeightedEnsembleClassifier(
+        [DummyClassifier(strategy="prior"), DummyClassifier(strategy="uniform")],
+        weights=1,
+        metric=metric,
+        metric_type="proba",
+    )
+    clf.fit(X_train, y_train)
+
+    expected = [
+        np.max(est.fit(X_train, y_train).predict_proba(X_train), axis=1)
+        for _, est in clf.classifiers_
+    ]
+    assert len(received) == len(expected)
+    for y_pred, y_exp in zip(received, expected):
+        assert np.issubdtype(y_pred.dtype, np.floating)
+        np.testing.assert_allclose(y_pred, y_exp)

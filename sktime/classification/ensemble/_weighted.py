@@ -199,10 +199,11 @@ class WeightedEnsembleClassifier(_HeterogenousMetaEstimator, BaseClassifier):
             exponent = self.weights
             for clf_name, clf in self.classifiers_:
                 train_probs = clf.fit_predict_proba(X=X, y=y, cv=self.cv)
-                train_preds = clf.classes_[np.argmax(train_probs, axis=1)]
                 if self.metric_type == "proba":
-                    for i in range(len(train_preds)):
-                        train_preds[i] = train_probs[i, np.argmax(train_probs[i, :])]
+                    # probability of the most probable class, as a float array
+                    train_preds = np.max(train_probs, axis=1)
+                else:
+                    train_preds = clf.classes_[np.argmax(train_probs, axis=1)]
                 metric = self._metric
                 self.weights_[clf_name] = metric(y, train_preds) ** exponent
 
