@@ -5,7 +5,7 @@ weights carry the same license and are obtained separately at runtime.
 
 Changes from upstream: `__init__.py` only imports the modules when torch,
 safetensors and huggingface_hub are installed, so that sktime can be imported
-without them.
+without them. It also has a provenance docstring, and no `__version__`.
 In `encoder.py`, `tokenizer.py` and `io.py`, the top-level `torch` and
 `safetensors` imports use `_safe_import` from `skbase`, for the same reason.
 Nothing else differs from upstream.
