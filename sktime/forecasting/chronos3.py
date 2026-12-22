@@ -109,13 +109,15 @@ class Chronos3Forecaster(BaseForecaster):
         [1]_. Commonly used keys include:
 
         - ``"batch_size"`` : int, default=128
-            Number of series per forward pass.
+            Number of series per forward pass, counting each target and
+            covariate as one series.
         - ``"limit_prediction_length"`` : bool, default=False
             If ``True``, raise when the horizon exceeds 1,024 steps instead of
             unrolling autoregressively.
         - ``"trend_differencing"`` : bool, default=False
             If ``True``, also forecast trending series from first differences
-            and average with the level forecast.
+            and average with the level forecast. Upstream's ``predict_df``
+            enables this for daily or coarser data, ``predict`` does not.
         - ``"clip_nonnegative"`` : bool, default=True
             If ``True``, clip forecasts at 0 for non-negative histories.
         - ``"snap_integers"`` : bool, default=True
