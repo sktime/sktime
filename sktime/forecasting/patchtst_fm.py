@@ -1,7 +1,7 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Interface for IBM Granite PatchTST-FM time series foundation models."""
 
-__author__ = ["aryamanDutta"]
+__author__ = ["wgifford", "aryamanDutta"]
 __all__ = ["PatchTSTFMForecaster"]
 
 import json
@@ -177,7 +177,8 @@ class PatchTSTFMForecaster(BaseForecaster):
     _tags = {
         # packaging info
         # --------------
-        "authors": ["aryamanDutta"],
+        "authors": ["wgifford", "aryamanDutta"],
+        # wgifford for ibm-granite/granite-tsfm
         "maintainers": ["aryamanDutta"],
         "python_dependencies": ["granite-tsfm>=0.3.9", "torch"],
         # estimator type
