@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.chronos3 import Chronos3Forecaster
 from sktime.tests.test_switch import run_test_for_class
 
@@ -510,3 +511,32 @@ def test_chronos3_update_reordered_columns_preserves_labels():
     y_pred = forecaster.predict(fh=fh)
     y_refit = Chronos3Forecaster(**kwargs).fit(y_all[["b", "a", "c"]]).predict(fh=fh)
     pd.testing.assert_frame_equal(y_pred, y_refit, rtol=1e-5, atol=1e-4)
+
+
+@pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
+def test_chronos3_future_X_uses_fh_freq_if_cutoff_has_none():
+    """Predicting with X works if only fh, and not the cutoff, carries a freq."""
+    index = pd.date_range("2020-01-01", periods=42, freq="D")
+    rng = np.random.default_rng(3)
+    y = pd.DataFrame({"target": rng.standard_normal(40)}, index=index[:40])
+    X = pd.DataFrame({"cov": rng.standard_normal(42)}, index=index)
+
+    kwargs = dict(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        symmetric_averaging=False,
+        context_upsampling=False,
+        model_kwargs=_base_model_kwargs(),
+    )
+    # a single-row index without freq leaves the cutoff without freq
+    last = pd.DatetimeIndex([index[39]])
+    forecaster = Chronos3Forecaster(**kwargs).fit(y.iloc[:39], X=X.iloc[:39])
+    forecaster.update(y.iloc[39:].set_axis(last), X=X.iloc[39:40].set_axis(last))
+    assert forecaster.cutoff.freq is None
+
+    fh = ForecastingHorizon([1, 2], freq="D")
+    y_pred = forecaster.predict(fh=fh, X=X.iloc[40:])
+    y_refit = Chronos3Forecaster(**kwargs).fit(y, X=X.iloc[:40])
+    y_expected = y_refit.predict(fh=[1, 2], X=X.iloc[40:])
+
+    pd.testing.assert_frame_equal(y_pred, y_expected, check_freq=False)

@@ -383,7 +383,7 @@ class Chronos3Forecaster(BaseForecaster):
                     f"{unknown}."
                 )
             full_fh_index = ForecastingHorizon(
-                range(1, prediction_length + 1), is_relative=True
+                range(1, prediction_length + 1), is_relative=True, freq=fh.freq
             ).to_absolute_index(self.cutoff)
             if full_fh_index.isin(X.index).all():
                 future_X = X.loc[full_fh_index]
