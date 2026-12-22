@@ -174,7 +174,7 @@ class NormalHedgeEnsemble(HedgeExpertEnsemble):
         for i in range(time_length):
             loss_vector = np.array(
                 [
-                    self.loss_func([prediction], [y_true[i]])
+                    self.loss_func([y_true[i]], [prediction])
                     for prediction in y_pred[:, i]
                 ]
             )
