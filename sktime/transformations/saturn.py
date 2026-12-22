@@ -119,11 +119,14 @@ class SaturnTransformer(BaseTransformer):
         from sktime.libs.saturn import embed
 
         model = _load_model(self.model_name, self.device)
-        # follow the order instances first appear in, which groupby(sort=False)
-        # does not guarantee for ordered categorical levels on pandas 1.5
+        # factorize numbers instances in the order they first appear, which
+        # groupby(sort=False) does not guarantee for ordered categorical levels
+        # on pandas 1.5
         level = X.index.get_level_values(0)
-        instances = list(level.unique())
-        frames = [X[level == instance] for instance in instances]
+        codes, instances = pd.factorize(level, use_na_sentinel=False)
+        order = np.argsort(codes, kind="stable")
+        splits = np.cumsum(np.bincount(codes))[:-1]
+        frames = [X.iloc[rows] for rows in np.split(order, splits)]
         result = []
         for start in range(0, len(frames), self.batch_size):
             batch = frames[start : start + self.batch_size]
@@ -132,7 +135,7 @@ class SaturnTransformer(BaseTransformer):
             )
             z = embed(model, windows, pool=self.pool, batch_size=self.batch_size)
             result.append(z.reshape(len(batch), -1).numpy())
-        return pd.DataFrame(np.concatenate(result), index=instances)
+        return pd.DataFrame(np.concatenate(result), index=list(instances))
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):

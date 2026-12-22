@@ -106,6 +106,19 @@ def test_ordered_categorical_instances_keep_input_order():
     )
 
 
+def test_missing_instance_id_is_embedded():
+    """An instance whose id is NaN gets its own row, like any other instance."""
+    rng = np.random.default_rng(2)
+    values = [pd.DataFrame(rng.normal(size=(50, 2))) for _ in range(2)]
+    encoder = SaturnTransformer("saturn-1m", license_accepted=True)
+    out = encoder.fit_transform(pd.concat(values, keys=["a", np.nan]))
+    expected = encoder.fit_transform(pd.concat(values, keys=["a", "b"]))
+
+    assert out.index[0] == "a"
+    assert pd.isna(out.index[1])
+    np.testing.assert_allclose(out.to_numpy(), expected.to_numpy(), atol=1e-5)
+
+
 def test_classifier_pipeline_on_unequal_series():
     """Encode a ragged panel in batches before fitting a classifier."""
     from sklearn.linear_model import LogisticRegression
