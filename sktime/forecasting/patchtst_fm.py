@@ -5,6 +5,7 @@ __author__ = ["aryamanDutta"]
 __all__ = ["PatchTSTFMForecaster"]
 
 import json
+from warnings import warn
 
 import numpy as np
 import pandas as pd
@@ -48,6 +49,14 @@ class _CachedPatchTSTFM:
         from tsfm_public import PatchTSTFMConfig, PatchTSTFMForPrediction
 
         if model_path is None:
+            warn(
+                "Initializing PatchTST-FM from config creates random weights. "
+                "PatchTSTFMForecaster does not support training, so these weights "
+                "will stay random and are only suitable for tests or local "
+                "experimentation.",
+                UserWarning,
+                stacklevel=2,
+            )
             cfg = PatchTSTFMConfig(**dict(config or {}))
             # fixed seed, so that an unpickled forecaster rebuilds the same weights
             with torch.random.fork_rng(devices=[]):
