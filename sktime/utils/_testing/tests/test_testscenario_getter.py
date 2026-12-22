@@ -72,10 +72,11 @@ def test_get_scenarios_for_list():
 SIZED_SCITYPES = ["forecaster", "transformer", "classifier", "regressor"]
 
 
+@pytest.mark.parametrize("m", [24, 25])
 @pytest.mark.parametrize("scitype_string", SIZED_SCITYPES)
-def test_scenario_sizes(scitype_string):
+def test_scenario_sizes(scitype_string, m):
     """Test that sizes are respected in the generated data."""
-    n, m = 60, 24
+    n = 60
     scenarios = retrieve_scenarios(scitype_string, n_timepoints=n, n_instances=m)
     for scenario in scenarios:
         data = scenario.get_args("fit")

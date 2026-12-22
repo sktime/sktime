@@ -19,7 +19,7 @@ import pandas as pd
 from sktime.base import BaseObject
 from sktime.datatypes import mtype_to_scitype
 from sktime.registry import is_scitype
-from sktime.utils._testing.hierarchical import _make_hierarchical
+from sktime.utils._testing.hierarchical import _make_hierarchical_n_instances
 from sktime.utils._testing.panel import _make_panel_X
 from sktime.utils._testing.scenarios import TestScenario
 from sktime.utils._testing.series import _make_series
@@ -320,10 +320,9 @@ class ForecasterFitPredictHierarchicalSimple(ForecasterTestScenario):
 
     @property
     def args(self):
-        y_hierarchical = _make_hierarchical(
-            hierarchy_levels=(2, (self.n_instances + 1) // 2),
-            min_timepoints=self.n_timepoints,
-            max_timepoints=self.n_timepoints,
+        y_hierarchical = _make_hierarchical_n_instances(
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
             n_columns=1,
             random_state=RAND_SEED,
         )
