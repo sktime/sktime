@@ -44,7 +44,8 @@ class KumoForecaster(BaseForecaster):
     reloading weights, and block-autoregressive rollout for horizons beyond the
     checkpoint's native 72-step forecast length (note that upstream's SDK
     validates horizons up to 512 steps, whereas this adapter permits arbitrary
-    rollout lengths).
+    rollout lengths). Fine-tuning, probabilistic forecasts, and exogenous
+    variables are not supported.
 
     When an input series is shorter than the model's context length
     (``seq_len=512`` for published checkpoints) but has at least ``patch_len``
@@ -54,7 +55,7 @@ class KumoForecaster(BaseForecaster):
     raise a ``ValueError``.
 
     Pretrained weights on Hugging Face [3]_ are distributed under the
-    permissive Apache-2.0 license.
+    permissive Apache-2.0 license, and can be downloaded without authentication.
 
     Parameters
     ----------
