@@ -222,6 +222,31 @@ def test_strategy_drift_window_length(fh, window_length):
     not run_test_for_class(NaiveForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize(
+    "dtype, values, expected, variance",
+    [
+        ("uint8", [100, 93, 77, 70], [60, 40], [36, 162]),
+        ("int8", [-120, -40, 40, 120], [200, 360], [0, 0]),
+        ("uint64", [2**53 + i for i in (12, 9, 6, 3)], [2**53, 2**53 - 6], [0, 0]),
+        ("int64", [0, 2**60 + 1, 2**61 - 1, 3 * 2**60], [2**62, 6 * 2**60], [4, 18]),
+    ],
+)
+def test_strategy_drift_integer_overflow(dtype, values, expected, variance):
+    """Drift must preserve signed differences even above float64's exact range."""
+    y = pd.Series(values, dtype=dtype)
+    f = NaiveForecaster(strategy="drift").fit(y)
+    fh = [1, 3]
+    pred = f.predict(fh)
+    pred_var = f.predict_var(fh)
+
+    np.testing.assert_array_equal(pred, expected)
+    np.testing.assert_allclose(pred_var.iloc[:, 0], variance)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("n", [3, 5])
 @pytest.mark.parametrize("window_length", list({4, 5, *TEST_WINDOW_LENGTHS_INT}))
 @pytest.mark.parametrize("sp", list({3, 4, 8, *TEST_SPS}))

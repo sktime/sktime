@@ -292,17 +292,16 @@ class NaiveForecaster(_BaseWindowForecaster):
                         f"first and last elements in the last "
                         f"window must not be a missing value."
                     )
-                else:
-                    # formula for slope
-                    slope = (last_window[-1] - last_window[0]) / (
-                        self.window_length_ - 1
-                    )
-
-                    # get zero-based index by subtracting the minimum
-                    fh_idx = fh.to_indexer(self.cutoff)
-
-                    # linear extrapolation
-                    y_pred = last_window[-1] + (fh_idx + 1) * slope
+                first, last = last_window[0], last_window[-1]
+                steps = self.window_length_ - 1
+                if isinstance(last, np.integer):
+                    # Use Python integers until the final division to avoid both
+                    # fixed-width overflow and rounding large observations.
+                    first, last, steps = int(first), int(last), int(steps)
+                    h = fh.to_numpy(dtype=object)
+                    return ((last * steps + h * (last - first)) / steps).astype(float)
+                slope = (last - first) / steps
+                y_pred = last + (fh.to_indexer(self.cutoff) + 1) * slope
         else:
             raise ValueError(f"unknown strategy {strategy} provided to NaiveForecaster")
 
@@ -573,10 +572,21 @@ class NaiveForecaster(_BaseWindowForecaster):
         else:
             # Slope equation from:
             # https://otexts.com/fpp3/simple-methods.html#drift-method
-            slope = (y.iloc[-1] - y.iloc[-(self.window_length or 0)]) / (T - 1)
             # Fitted value = previous value + slope
             # https://github.com/robjhyndman/forecast/blob/master/R/naive.R#L34
-            y_res = y - (y.shift(sp) + slope)
+            start = -(self.window_length or 0)
+            steps = T - 1
+            if pd.api.types.is_integer_dtype(y.dtype):
+                # The residual numerator is bounded by 2*T*max(abs(y)).
+                # Use Python integers if it may exceed float64's exact range.
+                limit = 2**53 // (2 * T)
+                use_object = y.max() > limit or y.min() < -limit
+                y = y.astype(object if use_object else float)
+                change = y.iloc[-1] - y.iloc[start]
+                y_res = ((y.diff(sp) * steps - change) / steps).astype(float)
+            else:
+                slope = (y.iloc[-1] - y.iloc[start]) / steps
+                y_res = y - (y.shift(sp) + slope)
 
         # Residuals MSE and SE
         # + 1 degrees of freedom to estimate drift coefficient standard error
