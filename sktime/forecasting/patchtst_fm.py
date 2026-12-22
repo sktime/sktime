@@ -5,8 +5,6 @@ __author__ = ["aryamanDutta"]
 __all__ = ["PatchTSTFMForecaster"]
 
 import json
-import uuid
-import weakref
 
 import numpy as np
 import pandas as pd
@@ -16,7 +14,6 @@ from sktime.forecasting.base import BaseForecaster
 from sktime.utils.singleton import _multiton
 
 DEFAULT_MODEL_PATH = "ibm-granite/granite-timeseries-patchtst-fm-r2"
-_LIVE_RANDOM_MODELS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
 def _resolve_device(device: str | None) -> str:
@@ -45,20 +42,17 @@ class _CachedPatchTSTFM:
         local_files_only: bool,
         config: dict | None,
         device: str,
-        state_dict: dict | None = None,
-        state_id: str | None = None,
     ):
+        import torch
         from huggingface_hub.errors import GatedRepoError
         from tsfm_public import PatchTSTFMConfig, PatchTSTFMForPrediction
 
-        self.state_id = None
         if model_path is None:
             cfg = PatchTSTFMConfig(**dict(config or {}))
-            self.model = PatchTSTFMForPrediction(cfg)
-            if state_dict is not None:
-                self.model.load_state_dict(state_dict, strict=True)
-            self.state_id = state_id or uuid.uuid4().hex
-            _LIVE_RANDOM_MODELS[self.state_id] = self
+            # fixed seed, so that an unpickled forecaster rebuilds the same weights
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(0)
+                self.model = PatchTSTFMForPrediction(cfg)
         else:
             kwargs = {"local_files_only": local_files_only}
             if revision is not None:
@@ -117,8 +111,9 @@ class PatchTSTFMForecaster(BaseForecaster):
         ``"ibm-granite/granite-timeseries-patchtst-fm-r1"`` or
         ``"ibm-granite/granite-timeseries-patchtst-fm-r2"``).
         If ``None``, initializes a fresh model from ``PatchTSTFMConfig(**config)``
-        without downloading pretrained weights (intended for testing or
-        architectural experiments).
+        without downloading pretrained weights. The weights are random, drawn
+        with a fixed seed, so this is only suitable for testing or
+        architectural experiments.
     context_length : int or None, default=None
         Maximum number of trailing historical observations passed to the model.
         If ``None``, uses as many trailing steps as fit within the model's
@@ -223,8 +218,6 @@ class PatchTSTFMForecaster(BaseForecaster):
         self.config = config
         self._cached_model = None
         self._device = None
-        self._serialized_state_dict = None
-        self._serialized_state_id = None
         super().__init__()
 
     def _validate_params(self) -> None:
@@ -262,71 +255,16 @@ class PatchTSTFMForecaster(BaseForecaster):
         )
 
     def _ensure_model(self):
-        if self._cached_model is not None:
-            return self._cached_model
-        if self.model_path is None and self._serialized_state_dict is not None:
-            resolved_device = _resolve_device(self.device)
-            live = _LIVE_RANDOM_MODELS.get(self._serialized_state_id)
-            if live is not None and live.device == resolved_device:
-                self._device = resolved_device
-                self._cached_model = live
-                self._serialized_state_dict = None
-                return live
-            self._device = resolved_device
-            config_key = (
-                json.dumps(self.config, sort_keys=True)
-                if self.config is not None
-                else None
-            )
-            key_dict = {
-                "model_path": None,
-                "revision": self.revision,
-                "local_files_only": self.local_files_only,
-                "config": config_key,
-                "device": resolved_device,
-                "state_id": self._serialized_state_id,
-            }
-            self._cached_model = _CachedPatchTSTFM(
-                key=str(sorted(key_dict.items())),
-                model_path=None,
-                revision=self.revision,
-                local_files_only=self.local_files_only,
-                config=self.config,
-                device=resolved_device,
-                state_dict=self._serialized_state_dict,
-                state_id=self._serialized_state_id,
-            )
-            self._serialized_state_dict = None
-            return self._cached_model
-        self._cached_model = self._load_model()
+        """Return the model, reloading it if it was dropped by pickling."""
+        if self._cached_model is None:
+            self._cached_model = self._load_model()
         return self._cached_model
 
     def __getstate__(self):
-        """Return state for pickling or deep-copying.
-
-        For pretrained checkpoints (``model_path`` is set), excludes
-        ``_cached_model`` so weights reload lazily on demand without
-        duplicating checkpoint payloads. For ``model_path=None``, serializes the
-        CPU ``state_dict`` and state ID so restored instances produce matching
-        predictions across fresh Python processes.
-        """
+        """Return state for pickling, without the model, which reloads lazily."""
         state = self.__dict__.copy()
-        cached = state.get("_cached_model")
         state["_cached_model"] = None
-        if self.model_path is None:
-            if cached is not None:
-                state["_serialized_state_id"] = getattr(cached, "state_id", None)
-                state["_serialized_state_dict"] = {
-                    k: v.detach().cpu() for k, v in cached.model.state_dict().items()
-                }
-        else:
-            state["_serialized_state_id"] = None
-            state["_serialized_state_dict"] = None
         return state
-
-    def __setstate__(self, state):
-        """Restore serialized estimator state."""
-        self.__dict__.update(state)
 
     def _slice_context(
         self, y: pd.DataFrame, max_context: int | None = None
@@ -360,9 +298,6 @@ class PatchTSTFMForecaster(BaseForecaster):
             Reference to self.
         """
         self._validate_params()
-        # Clear any previously deserialized random weights before (re-)fitting.
-        self._serialized_state_dict = None
-        self._serialized_state_id = None
         # Always resolve via _load_model() in case set_params altered loading args;
         # _multiton makes unchanged reloads an O(1) dictionary lookup.
         cached = self._load_model()
