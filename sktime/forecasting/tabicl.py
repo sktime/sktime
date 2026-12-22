@@ -1,7 +1,7 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """TabICL-TS forecaster via reduction with ``tabicl.TabICLRegressor``."""
 
-__author__ = ["aryamanDutta"]
+__author__ = ["JingangQu", "dholzmueller", "aryamanDutta"]
 __all__ = ["TabICLForecaster"]
 
 from copy import deepcopy
@@ -164,7 +164,7 @@ class TabICLForecaster(_DelegatedForecaster):
     ``_DelegatedForecaster``. TabICL (Tabular In-Context Learning) is a
     pretrained tabular foundation model that performs regression via
     in-context learning across training rows at inference time, without
-    gradient-based fine-tuning.
+    gradient-based fine-tuning [1]_.
 
     Reduction converts time-series forecasting into tabular regression by
     constructing lagged sliding-window feature matrices (and optional
@@ -188,6 +188,13 @@ class TabICLForecaster(_DelegatedForecaster):
     ``strategy="multioutput"`` is not supported because ``TabICLRegressor``
     only supports single-target regression.
 
+    Point forecasts are the reduction of TabICL's mean prediction.
+    ``predict_quantiles``, ``predict_interval`` and ``predict_proba`` are not
+    available: ``make_reduction`` supports probabilistic reduction only for
+    ``strategy="direct"`` with an skpro regressor, while this adapter keeps
+    recursive reduction as the default and wraps the sklearn
+    ``TabICLRegressor``.
+
     **Checkpoints (TabICLv2 default)**
 
     The default ``checkpoint_version="tabicl-regressor-v2-20260212.ckpt"``
@@ -200,12 +207,10 @@ class TabICLForecaster(_DelegatedForecaster):
 
     **Checkpoint license and access**
 
-    The pretrained weights are licensed under the BSD 3-Clause License and
-    are publicly available in the ``jingang/TabICL`` Hugging Face repository.
-    No gated access or license acceptance parameter is required. Authoritative
-    license and model information are available in the `TabICL model card
-    <https://huggingface.co/jingang/TabICL>`_ and `TabICL LICENSE
-    <https://github.com/soda-inria/tabicl/blob/main/LICENSE>`_.
+    The pretrained weights are licensed under the BSD 3-Clause License [4]_
+    and are publicly available in the ``jingang/TabICL`` Hugging Face
+    repository [5]_. No gated access or license acceptance parameter is
+    required.
 
     **KV Caching (``kv_cache``)**
 
@@ -285,9 +290,7 @@ class TabICLForecaster(_DelegatedForecaster):
         in-context learning. Each section accepts inference-manager settings
         such as ``device``, ``use_amp``, ``use_fa3``, ``verbose``, batching,
         and offloading options. Unsupported top-level dictionary sections are
-        ignored by TabICL. See the
-        `TabICL inference API
-        <https://tabicl.readthedocs.io/en/latest/api.html>`_.
+        ignored by TabICL. See [3]_.
     strategy : {"recursive", "direct", "dirrec"}, default="recursive"
         Reduction strategy passed to :func:`make_reduction`.
     window_length : int, default=10
@@ -321,6 +324,9 @@ class TabICLForecaster(_DelegatedForecaster):
     .. [2] TabICL repository: https://github.com/soda-inria/tabicl
     .. [3] TabICL API documentation:
        https://tabicl.readthedocs.io/en/latest/api.html
+    .. [4] TabICL LICENSE:
+       https://github.com/soda-inria/tabicl/blob/main/LICENSE
+    .. [5] TabICL model card: https://huggingface.co/jingang/TabICL
 
     Examples
     --------
@@ -343,7 +349,7 @@ class TabICLForecaster(_DelegatedForecaster):
     _tags = {
         # packaging info
         # --------------
-        "authors": ["aryamanDutta"],
+        "authors": ["JingangQu", "dholzmueller", "aryamanDutta"],
         "maintainers": ["aryamanDutta"],
         "python_dependencies": "tabicl>=2.0.3",
         # estimator type
