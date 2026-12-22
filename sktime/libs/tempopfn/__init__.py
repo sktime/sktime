@@ -243,4 +243,3 @@ else:
 
     def tiny_tempopfn(*args, **kwargs):
         """Act as a placeholder for tiny_tempopfn."""
-

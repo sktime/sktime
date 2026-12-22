@@ -243,7 +243,7 @@ def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
     Unsupported frequency {freq_str}
 
     The following frequencies are supported:
-    
+
     """
 
     for offset_cls in features_by_offsets:
