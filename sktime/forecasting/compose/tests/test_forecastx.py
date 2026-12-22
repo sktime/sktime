@@ -452,3 +452,113 @@ def test_forecaster_X_exogeneous(cols_to_forecast):
     # check that the update method doesn't break on
     # forecaster_X_exogeneous = "complement"
     pipeline1.update(y_test, X=X_test, update_params=True)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastX),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("update_params", [False, True])
+@pytest.mark.parametrize("fh_X", [None, [1, 2, 3, 4, 5]])
+def test_forecastx_refit_after_updates(update_params, fh_X):
+    """Refits forecast X from all observations up to the latest cutoff."""
+    from sklearn.linear_model import LinearRegression
+
+    from sktime.forecasting.compose import YfromX
+
+    dates = pd.period_range("2020-01", periods=8, freq="M")
+    X = pd.DataFrame({"driver": [1, 3, 6, 2, 5, 40, 60, 80]}, index=dates)
+    y = (2 * X["driver"] + 1).rename("target")
+    model = ForecastX(
+        forecaster_y=YfromX(LinearRegression()),
+        forecaster_X=NaiveForecaster(strategy="mean"),
+        behaviour="refit",
+        fh_X=fh_X,
+    )
+    model.fit(y.iloc[:5], X=X.iloc[:5], fh=[1, 2])
+    # The overlapping observation counts once in the expanding mean.
+    for batch in [slice(5, 7), slice(6, 8)]:
+        model.update(y.iloc[batch], X=X.iloc[batch], update_params=update_params)
+        result = model.predict()
+        expected_idx = pd.period_range(dates[batch.stop - 1] + 1, periods=2, freq="M")
+        pd.testing.assert_index_equal(result.index, expected_idx)
+        np.testing.assert_allclose(result, y.iloc[: batch.stop].mean())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastX),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("behaviour", ["refit", "update"])
+def test_forecastx_fit_forecast_selected_columns(behaviour):
+    """Forecast only unknown columns during training, retaining known predictors."""
+    from sklearn.linear_model import LinearRegression, Ridge
+
+    from sktime.forecasting.compose import YfromX
+
+    known = pd.DataFrame({"calendar": np.arange(15, dtype=float) ** 2})
+    X = known.iloc[:12].copy()
+    X["driver"] = 3 * X["calendar"] + np.arange(12) % 3
+    y = (X["driver"] + X["calendar"]).rename("target")
+    model = ForecastX(
+        forecaster_y=YfromX(Ridge()),
+        forecaster_X=YfromX(LinearRegression()),
+        behaviour=behaviour,
+        fit_behaviour="use_forecast",
+        columns=["driver"],
+        forecaster_X_exogeneous="complement",
+    )
+    model.fit(y, X=X, fh=[1, 3])
+
+    driver = LinearRegression().fit(known.iloc[:12], X["driver"])
+    features = known.assign(driver=driver.predict(known))
+    target = Ridge().fit(features.iloc[:12], y)
+    pd.testing.assert_frame_equal(model.forecaster_y_._cur_X, features.iloc[:12])
+    actual = model.predict(X=known.iloc[12:])
+    np.testing.assert_allclose(actual, target.predict(features.iloc[[12, 14]]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastX),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_forecastx_fit_forecast_horizon_dependent():
+    """Training forecasts and future forecasts can require different fits."""
+    from sklearn.linear_model import Ridge
+
+    from sktime.forecasting.base import ForecastingHorizon
+    from sktime.forecasting.compose import DirectReductionForecaster, YfromX
+
+    X = pd.DataFrame({"driver": [1.0, 3, 6, 2, 5, 4, 8, 6]})
+    y = (2 * X["driver"] + 1).rename("target")
+    fh = [1, 3]
+    forecaster_X = DirectReductionForecaster(Ridge(), window_length=2)
+    model = ForecastX(YfromX(Ridge()), forecaster_X, fit_behaviour="use_forecast")
+    model.fit(y, X=X, fh=fh)
+
+    train_fh = ForecastingHorizon(X.index, is_relative=False)
+    X_train = forecaster_X.clone().fit(X, fh=train_fh).predict()
+    X_future = forecaster_X.clone().fit(X, fh=fh).predict()
+    expected = Ridge().fit(X_train, y).predict(X_future)
+    np.testing.assert_allclose(model.predict(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastX),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_forecastx_refit_empty_X_update():
+    """An empty predictor batch still advances the target forecaster."""
+    from sktime.utils.estimators import MockForecaster
+
+    class UnequalIndexForecaster(MockForecaster):
+        _tags = {"X-y-must-have-same-index": False}
+
+    y = pd.Series([1.0, 2.0, 3.0, 4.0])
+    X = pd.DataFrame({"driver": [2.0, 4.0, 6.0]})
+    model = ForecastX(UnequalIndexForecaster(), NaiveForecaster(), behaviour="refit")
+    model.fit(y.iloc[:3], X=X, fh=[1])
+    model.update(y.iloc[3:], X=X.iloc[:0], update_params=False)
+
+    pd.testing.assert_frame_equal(model._cur_X, X)
+    assert model.forecaster_y_.cutoff[0] == y.index[-1]
