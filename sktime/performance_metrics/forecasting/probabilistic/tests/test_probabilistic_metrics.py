@@ -367,7 +367,8 @@ def test_empirical_coverage_boundary_equality(y_true_vals, lower_vals, upper_val
 def test_evaluate_by_index_preserves_dates(metric, sample_data, score_average):
     y_true, y_pred = sample_data
     dates = pd.date_range("2026-01-01", periods=len(y_pred), name="date")
-    y_true.index = y_pred.index = dates
+    y_true.index = dates.rename("truth_date")
+    y_pred.index = dates
 
     result = metric(score_average=score_average).evaluate_by_index(y_true, y_pred)
 
