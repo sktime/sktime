@@ -2,7 +2,7 @@
 
 from sktime.utils.profiling._classifier import profile_classifier
 from sktime.utils.profiling._measure import measure
-from ._parity import check_parity, compare_outputs
+from sktime.utils.profiling._parity import check_parity, compare_outputs
 
 __all__ = [
     "check_parity",
