@@ -10,15 +10,15 @@ import numpy as np
 import pandas as pd
 import pytest
 from skbase.base import BaseObject
-from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
+from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.patchtst_fm import PatchTSTFMForecaster
 from sktime.tests.test_switch import run_test_for_class
 
 pytestmark = pytest.mark.skipif(
-    not _check_estimator_deps(PatchTSTFMForecaster, severity="none"),
-    reason="skip if required soft dependencies for PatchTSTFMForecaster are missing",
+    not run_test_for_class(PatchTSTFMForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
 )
 
 # Tiny offline configurations matching r1 (transformer) and r2 (overlapping conformer)
@@ -490,10 +490,6 @@ _GOLDEN_CASES = [
 ]
 
 
-@pytest.mark.skipif(
-    not run_test_for_class(PatchTSTFMForecaster),
-    reason="run test only if softdeps are present and test_switch is enabled",
-)
 @pytest.mark.parametrize(
     "model_path,revision,expected_pt,expected_qs,expected_pt_nan",
     _GOLDEN_CASES,
