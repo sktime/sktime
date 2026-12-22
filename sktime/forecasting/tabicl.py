@@ -4,6 +4,7 @@
 __author__ = ["aryamanDutta"]
 __all__ = ["TabICLForecaster"]
 
+from copy import deepcopy
 from pathlib import Path
 
 from sktime.forecasting.base._delegate import _DelegatedForecaster
@@ -30,8 +31,8 @@ def _tabicl_checkpoint_cache_key(model_path, allow_auto_download, checkpoint_ver
 
 
 @_multiton
-class _CachedTabICLCheckpoint:
-    """Cache immutable TabICL checkpoint loading state."""
+class _CachedTabICLWeights:
+    """Cache TabICL weights loaded through the upstream regressor."""
 
     def __init__(
         self,
@@ -44,81 +45,25 @@ class _CachedTabICLCheckpoint:
         self.model_path = model_path
         self.allow_auto_download = allow_auto_download
         self.checkpoint_version = checkpoint_version
-        self._checkpoint = None
-        self.model_path_ = None
-        self.normalized_model_path = (
-            Path(model_path).expanduser().resolve() if model_path is not None else None
-        )
+        self._payload = None
 
     def load(self):
-        if self._checkpoint is not None:
-            return self._checkpoint, self.model_path_
+        """Load checkpoint weights once per cache key using upstream TabICL."""
+        if self._payload is not None:
+            return self._payload
 
-        import torch
-        from huggingface_hub import hf_hub_download
-        from huggingface_hub.utils import LocalEntryNotFoundError
+        from tabicl import TabICLRegressor
 
-        repo_id = "jingang/TabICL"
-        filename = self.checkpoint_version
-
-        if self.model_path is None:
-            try:
-                model_path = Path(
-                    hf_hub_download(
-                        repo_id=repo_id,
-                        filename=filename,
-                        local_files_only=True,
-                    )
-                )
-            except LocalEntryNotFoundError:
-                if not self.allow_auto_download:
-                    raise ValueError(
-                        f"Checkpoint '{filename}' not cached and automatic download "
-                        "is disabled."
-                    )
-                model_path = Path(hf_hub_download(repo_id=repo_id, filename=filename))
-            checkpoint = torch.load(
-                model_path,
-                map_location="cpu",
-                weights_only=True,
-            )
-        else:
-            model_path = self.normalized_model_path
-            if model_path.exists():
-                checkpoint = torch.load(
-                    model_path,
-                    map_location="cpu",
-                    weights_only=True,
-                )
-            elif self.allow_auto_download:
-                model_path.parent.mkdir(parents=True, exist_ok=True)
-                cache_path = hf_hub_download(
-                    repo_id=repo_id,
-                    filename=filename,
-                    local_dir=model_path.parent,
-                )
-                downloaded_path = Path(cache_path)
-                if downloaded_path != model_path:
-                    downloaded_path.rename(model_path)
-                checkpoint = torch.load(
-                    model_path,
-                    map_location="cpu",
-                    weights_only=True,
-                )
-            else:
-                raise ValueError(
-                    f"Checkpoint not found at '{model_path}' and automatic download "
-                    "is disabled."
-                )
-
-        if "config" not in checkpoint or "state_dict" not in checkpoint:
-            raise AssertionError(
-                "The checkpoint must contain 'config' and 'state_dict'."
-            )
-
-        self.model_path_ = model_path
-        self._checkpoint = checkpoint
-        return self._checkpoint, self.model_path_
+        loader = TabICLRegressor(
+            model_path=self.model_path,
+            allow_auto_download=self.allow_auto_download,
+            checkpoint_version=self.checkpoint_version,
+            device="cpu",
+        )
+        loader._load_model()
+        loader.model_.eval()
+        self._payload = (loader.model_, loader.model_path_, loader.model_config_)
+        return self._payload
 
 
 class _CachedTabICLRegressorMixin:
@@ -167,30 +112,22 @@ class _CachedTabICLRegressorMixin:
         )
 
     def _load_model(self):
-        """Load model architecture and weights from cached checkpoint state."""
-        try:
-            from tabicl import TabICL
-        except ImportError:
-            from tabicl._model.tabicl import TabICL
-
+        """Load a private copy of the cached upstream TabICL weights."""
         key = _tabicl_checkpoint_cache_key(
             self.model_path,
             self.allow_auto_download,
             self.checkpoint_version,
         )
-        cached = _CachedTabICLCheckpoint(
+        cached = _CachedTabICLWeights(
             key,
             model_path=self.model_path,
             allow_auto_download=self.allow_auto_download,
             checkpoint_version=self.checkpoint_version,
         )
-        checkpoint, model_path = cached.load()
-
+        model, model_path, config = cached.load()
+        self.model_ = deepcopy(model)
         self.model_path_ = model_path
-        config = checkpoint["config"]
-        self.model_config_ = config
-        self.model_ = TabICL(**config)
-        self.model_.load_state_dict(checkpoint["state_dict"])
+        self.model_config_ = deepcopy(config)
         self.model_.eval()
 
 
