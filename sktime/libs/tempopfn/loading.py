@@ -6,7 +6,9 @@ from pathlib import Path
 from skbase.utils.dependencies import _safe_import
 
 torch = _safe_import("torch")
-hf_hub_download = _safe_import("huggingface_hub.hf_hub_download")
+hf_hub_download = _safe_import(
+    "huggingface_hub.hf_hub_download", pkg_name="huggingface-hub"
+)
 
 from .model import TimeSeriesModel
 
