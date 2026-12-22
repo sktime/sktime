@@ -256,41 +256,46 @@ class MyTimeSeriesClassifier(BaseClassifier):
         # IMPORTANT: avoid side effects to X
 
     # todo: consider implementing this, optional
-    # if you do not implement it, then the default _predict_proba will be called.
-    # the default simply calls predict and sets probas to 0 or 1.
-    def _predict_proba(self, X):
-        """Predicts labels probabilities for sequences in X.
-
-        private _predict_proba containing the core logic, called from predict_proba
-
-        State required:
-            Requires state to be "fitted".
-
-        Accesses in self:
-            Fitted model attributes ending in "_"
-
-        Parameters
-        ----------
-        X : guaranteed to be of a type in self.get_tag("X_inner_mtype")
-            if self.get_tag("X_inner_mtype") = "numpy3D":
-            3D np.ndarray of shape = [n_instances, n_dimensions, series_length]
-            if self.get_tag("X_inner_mtype") = "pd-multiindex:":
-            pd.DataFrame with columns = variables,
-            index = pd.MultiIndex with first level = instance indices,
-            second level = time indices
-            for list of other mtypes, see datatypes.SCITYPE_REGISTER
-            for specifications, see examples/AA_datatypes_and_datasets.ipynb
-
-        Returns
-        -------
-        y : 2D array of shape [n_instances, n_classes] - predicted class probabilities
-            1st dimension indices correspond to instance indices in X
-            2nd dimension indices correspond to possible labels (integers)
-            (i, j)-th entry is predictive probability that i-th instance is of class j
-        """
-
-        # implement here
-        # IMPORTANT: avoid side effects to X
+    # if you do not implement it, leave this method commented out.
+    # A stub that returns None overrides BaseClassifier._predict_proba.
+    # The default calls _predict and sets the predicted class probability to 1.
+    # After implementing _predict_proba, set capability:predict_proba to True.
+    #
+    # def _predict_proba(self, X):
+    #     """Predicts labels probabilities for sequences in X.
+    #
+    #     private _predict_proba containing the core logic, called from predict_proba
+    #
+    #     State required:
+    #         Requires state to be "fitted".
+    #
+    #     Accesses in self:
+    #         Fitted model attributes ending in "_"
+    #
+    #     Parameters
+    #     ----------
+    #     X : guaranteed to be of a type in self.get_tag("X_inner_mtype")
+    #         if self.get_tag("X_inner_mtype") = "numpy3D":
+    #         3D np.ndarray of shape = [n_instances, n_dimensions, series_length]
+    #         if self.get_tag("X_inner_mtype") = "pd-multiindex:":
+    #         pd.DataFrame with columns = variables,
+    #         index = pd.MultiIndex with first level = instance indices,
+    #         second level = time indices
+    #         for list of other mtypes, see datatypes.SCITYPE_REGISTER
+    #         for specifications, see examples/AA_datatypes_and_datasets.ipynb
+    #
+    #     Returns
+    #     -------
+    #     y : 2D array of shape [n_instances, n_classes]
+    #         predicted class probabilities
+    #         1st dimension indices correspond to instance indices in X
+    #         2nd dimension indices correspond to possible labels (integers)
+    #         (i, j)-th entry is predictive probability that i-th instance
+    #         is of class j
+    #     """
+    #
+    #     # implement here
+    #     # IMPORTANT: avoid side effects to X
 
     # todo: consider implementing this, optional
     # implement only if different from default:
