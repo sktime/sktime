@@ -145,6 +145,7 @@ class TempoPFNForecaster(BaseForecaster):
         """
         self._get_model()
         self._cur_y = y
+        self._freq = getattr(self.cutoff, "freq", None)
         return self
 
     def _update(self, y, X=None, update_params=True):
@@ -152,6 +153,9 @@ class TempoPFNForecaster(BaseForecaster):
         from sktime.datatypes import update_data
 
         self._cur_y = update_data(self._cur_y, y)
+        # short update chunks can have no frequency, so keep the one known from fit
+        if self._freq is None:
+            self._freq = getattr(self.cutoff, "freq", None)
         return self
 
     def _run_forecast(self, fh):
@@ -171,7 +175,7 @@ class TempoPFNForecaster(BaseForecaster):
             if isinstance(idx, pd.PeriodIndex):
                 first = first.to_timestamp()
             start = first.to_datetime64()
-            freq = _to_tempopfn_freq(self.cutoff.freq, self)
+            freq = _to_tempopfn_freq(self._freq, self)
         else:
             # integer index has no calendar, so use a synthetic daily one
             start, freq = BASE_START_DATE, Frequency.D

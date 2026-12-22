@@ -128,6 +128,25 @@ def test_tempopfn_minute_frequencies(freq, expected, warns):
     not run_test_for_class(TempoPFNForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_tempopfn_update_without_freq():
+    """A one-row update without frequency forecasts like one with frequency."""
+    index = pd.date_range("2020-01-01", periods=41, freq="D")
+    y = pd.Series(np.sin(np.arange(41.0)), index=index)
+    y_new = pd.Series(y.iloc[-1:].to_numpy(), index=pd.DatetimeIndex([index[-1]]))
+    assert y_new.index.freq is None
+
+    forecaster = TempoPFNForecaster(model_path=None).fit(y.iloc[:-1], fh=[1, 2])
+    y_pred = forecaster.update(y_new).predict()
+    expected = TempoPFNForecaster(model_path=None).fit(y, fh=[1, 2]).predict()
+
+    np.testing.assert_allclose(y_pred.to_numpy(), expected.to_numpy())
+    assert (y_pred.index == expected.index).all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_tempopfn_probabilistic_consistency():
     """Median, quantiles, clamped intervals and distribution agree."""
     from skpro.distributions import HistogramQPD
