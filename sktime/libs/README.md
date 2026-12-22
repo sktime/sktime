@@ -55,7 +55,8 @@ This folder contains libraries directly distributed with, and maintained by, `sk
 * `tempopfn` - partial fork of TempoPFN, from [automl/TempoPFN](https://github.com/automl/TempoPFN)
   (commit `5969ec6ddbded5a8d2976d42504c1ae436a2f1b3`). Unofficial fork of inference
   code specific to the forecaster. An official package on pypi is not available.
-  Licensed under Apache 2.0.
+  Licensed under Apache 2.0, except `_fla.py`, which is adapted from
+  [fla-org/flash-linear-attention](https://github.com/fla-org/flash-linear-attention) under the MIT license.
 
 * `time_llm` - partial fork of the `time_llm` package, from [KimMeen/time-LLM](https://github.com/KimMeen/Time-LLM). Unofficial fork of partial code
   specific to the forecaster. An official package on pypi is not available.
