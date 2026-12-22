@@ -2095,23 +2095,21 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         if y is not None:
             self._set_cutoff_from_y(y)
 
-        # if remember_data config is set, update stored _y
-        if y is not None and self.get_config()["remember_data"]:
-            # if _y does not exist yet, initialize it with y
-            if not hasattr(self, "_y") or self._y is None or not self.is_fitted:
+        if not self.get_config()["remember_data"]:
+            return
+
+        if y is not None:
+            if not self.is_fitted or getattr(self, "_y", None) is None:
                 self._y = y
             else:
                 self._y = update_data(self._y, y)
 
-            # set cutoff to the end of the observation horizon
-            self._set_cutoff_from_y(y)
-
-        if X is not None and self.get_config()["remember_data"]:
-            # if _X does not exist yet, initialize it with X
-            if not hasattr(self, "_X") or self._X is None or not self.is_fitted:
-                self._X = X
-            else:
-                self._X = update_data(self._X, X)
+        # A new fit replaces the previous X, including when X is None.
+        # During updates, omitted X leaves known future predictors intact.
+        if not self.is_fitted or getattr(self, "_X", None) is None:
+            self._X = X
+        elif X is not None:
+            self._X = update_data(self._X, X)
 
     @property
     def cutoff(self):
