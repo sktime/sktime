@@ -3,7 +3,12 @@
 import numpy as np
 import pandas as pd
 
-from ._measure import _format_error, _get_calls, _prepare, _run_scenario
+from sktime.utils.profiling._measure import (
+    _format_error,
+    _get_calls,
+    _prepare,
+    _run_scenario,
+)
 
 
 def _is_nested(df):
