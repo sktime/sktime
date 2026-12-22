@@ -520,11 +520,8 @@ class TabICLForecaster(_DelegatedForecaster):
             inference_config=self.inference_config,
         )
 
-        if getattr(TabICLRegressor, "__module__", "").startswith("tabicl"):
-            cached_regressor_class = _get_cached_tabicl_regressor_class(TabICLRegressor)
-            regressor = cached_regressor_class(**regressor_params)
-        else:
-            regressor = TabICLRegressor(**regressor_params)
+        cached_regressor_class = _get_cached_tabicl_regressor_class(TabICLRegressor)
+        regressor = cached_regressor_class(**regressor_params)
 
         return make_reduction(
             estimator=regressor,
