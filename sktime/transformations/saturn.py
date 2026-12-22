@@ -70,6 +70,7 @@ class SaturnTransformer(BaseTransformer):
 
     _tags = {
         "authors": ["piyushraj44"],
+        "category": ["deep_learning", "foundation_model"],
         "python_dependencies": [
             "torch>=2.1",
             "safetensors>=0.4",
