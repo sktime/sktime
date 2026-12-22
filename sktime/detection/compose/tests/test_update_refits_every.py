@@ -1,5 +1,6 @@
 """Tests for UpdateRefitsEveryDetector."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -355,6 +356,35 @@ def test_timedelta_refit_interval_with_integer_index_raises():
     detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
     with pytest.raises(ValueError, match="DatetimeIndex"):
         detector.fit(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_np_timedelta64_refit_interval_is_time_span():
+    """A np.timedelta64 refit_interval is a time span, not a row count."""
+    dates = pd.date_range("2020-01-01", periods=16, freq="30min")
+    X = pd.DataFrame({"a": range(16)}, index=dates, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(
+        _RecordingDetector(), refit_interval=np.timedelta64(3, "h")
+    )
+    detector.fit(X.iloc[:10])
+    inner = detector.detector_
+
+    # 4 rows, but only 2 hours since the last refit, so detector_ is updated
+    detector.update(X.iloc[10:14])
+    assert detector.detector_ is inner
+
+    # 3 hours since the last refit, so it refits on all 16 rows
+    detector.update(X.iloc[14:16])
+    assert detector.detector_ is not inner
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X, check_freq=False)
+
+    # same as pd.Timedelta, it needs a DatetimeIndex
+    with pytest.raises(ValueError, match="DatetimeIndex"):
+        detector.fit(X.reset_index(drop=True))
 
 
 @pytest.mark.skipif(

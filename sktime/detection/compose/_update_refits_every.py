@@ -29,19 +29,24 @@ class UpdateRefitsEveryDetector(BaseDetector):
     detector : sktime detector, i.e., estimator inheriting from BaseDetector
         the detector to be refit on update
 
-    refit_interval : int or pd.Timedelta, optional (default=0)
+    refit_interval : int, pd.Timedelta or np.timedelta64, optional (default=0)
         how much new data must come in after the last refit,
         before ``update`` refits ``detector`` again.
         default = 0, i.e., refits on every ``update``
 
         * if ``int``, the number of rows (time points) stored since the last refit,
           for any index of ``X``
-        * if ``pd.Timedelta``, the time since the last refit, i.e., the last stored
-          index value minus the last index value at the last refit.
+        * if ``pd.Timedelta`` or ``np.timedelta64``, the time since the last refit,
+          i.e., the last stored index value minus the last index value at the
+          last refit. A ``np.timedelta64`` is converted to ``pd.Timedelta``.
           Only possible if the index of ``X`` seen in ``fit`` is a ``DatetimeIndex``.
 
         Between refits, ``update`` calls ``update`` of the fitted ``detector_``
         with the new rows only. What that does depends on ``detector``.
+        A detector without its own ``_update`` uses the default ``update`` of
+        ``BaseDetector``. While ``remember_data`` is on, this refits on the data
+        the detector stored itself, and pools ``y`` with ``combine_first``,
+        so ``y`` events can be lost (see sktime issue #11607).
 
     Attributes
     ----------
@@ -112,7 +117,8 @@ class UpdateRefitsEveryDetector(BaseDetector):
 
     def _fit(self, X, y=None):
         """Reset the store to ``X`` and ``y``, then fit a clone of ``detector``."""
-        _check_refit_interval(self.refit_interval, X.index)
+        # int or pd.Timedelta, np.timedelta64 is converted to pd.Timedelta
+        self._refit_interval = _check_refit_interval(self.refit_interval, X.index)
 
         self._X_pool = X
         self._y_pool = y
@@ -131,7 +137,7 @@ class UpdateRefitsEveryDetector(BaseDetector):
         # renumbered, e.g., after an integer index that restarts
         renumbered = not self._X_pool.index[:n_stored].equals(index_stored)
 
-        if renumbered or self._time_since_last_refit() >= self.refit_interval:
+        if renumbered or self._time_since_last_refit() >= self._refit_interval:
             self._refit()
         else:
             # pass only the new rows, with the labels of the stored data,
@@ -149,7 +155,7 @@ class UpdateRefitsEveryDetector(BaseDetector):
     def _time_since_last_refit(self):
         """Return rows, or time for a ``pd.Timedelta`` interval, since last refit."""
         n_last = self.n_rows_last_refit_
-        if isinstance(self.refit_interval, pd.Timedelta):
+        if isinstance(self._refit_interval, pd.Timedelta):
             index = self._X_pool.index
             return index[-1] - index[n_last - 1]
         return len(self._X_pool) - n_last
@@ -198,7 +204,15 @@ class UpdateRefitsEveryDetector(BaseDetector):
 
 
 def _check_refit_interval(refit_interval, index):
-    """Raise a ``ValueError`` if ``refit_interval`` does not fit ``index``."""
+    """Check ``refit_interval`` against ``index``, return it as int or pd.Timedelta.
+
+    A ``np.timedelta64`` is converted to ``pd.Timedelta``.
+    Raises a ``ValueError`` if ``refit_interval`` does not fit ``index``.
+    """
+    # np.timedelta64 is a numpy integer type, so convert it before the int check
+    if isinstance(refit_interval, np.timedelta64):
+        refit_interval = pd.Timedelta(refit_interval)
+
     if isinstance(refit_interval, bool):
         is_int = False
     else:
@@ -207,8 +221,8 @@ def _check_refit_interval(refit_interval, index):
 
     if not is_int and not is_timedelta:
         raise ValueError(
-            "UpdateRefitsEveryDetector: refit_interval must be an int or a "
-            f"pd.Timedelta, but found {refit_interval!r} "
+            "UpdateRefitsEveryDetector: refit_interval must be an int, a "
+            f"pd.Timedelta or a np.timedelta64, but found {refit_interval!r} "
             f"of type {type(refit_interval).__name__}."
         )
     if refit_interval < (pd.Timedelta(0) if is_timedelta else 0):
@@ -218,11 +232,12 @@ def _check_refit_interval(refit_interval, index):
         )
     if is_timedelta and not isinstance(index, pd.DatetimeIndex):
         raise ValueError(
-            "UpdateRefitsEveryDetector: a pd.Timedelta refit_interval needs X "
-            "with a DatetimeIndex, but the index of X is a "
+            "UpdateRefitsEveryDetector: a pd.Timedelta or np.timedelta64 "
+            "refit_interval needs X with a DatetimeIndex, but the index of X is a "
             f"{type(index).__name__}. Use an int refit_interval, "
             "the number of rows since the last refit, instead."
         )
+    return refit_interval
 
 
 def _append_X(X_old, X_new):
