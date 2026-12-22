@@ -297,8 +297,11 @@ def test_ltsf_transformer_pretrain_metadata_survives_refit():
         d_layers=1,
     )
     forecaster.pretrain(y_panel, fh=[1, 2, 3])
+    network_before = forecaster.network
     forecaster.fit(y, fh=[1, 2, 3])
+    assert forecaster.network is network_before
     forecaster.fit(y, fh=[1, 2, 3])
+    assert forecaster.network is network_before
     assert forecaster._pred_len == 3
-    assert forecaster._temporal_encoding is not None
+    assert forecaster._temporal_encoding is True
     assert len(forecaster.predict(fh=[1, 2, 3])) == 3
