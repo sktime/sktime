@@ -3,14 +3,9 @@
 
 import pytest
 
-from sktime.tests.test_switch import run_test_for_class
 from sktime.utils.strtobool import strtobool
 
 
-@pytest.mark.skipif(
-    not run_test_for_class(strtobool),
-    reason="run test incrementally (if requested)",
-)
 @pytest.mark.parametrize(
     "val",
     ["y", "yes", "t", "true", "on", "1", "Y", "YES", "True", "On"],
@@ -22,10 +17,6 @@ def test_strtobool_true_values(val):
     assert type(result) is int
 
 
-@pytest.mark.skipif(
-    not run_test_for_class(strtobool),
-    reason="run test incrementally (if requested)",
-)
 @pytest.mark.parametrize(
     "val",
     ["n", "no", "f", "false", "off", "0", "N", "NO", "False", "Off"],
@@ -37,10 +28,6 @@ def test_strtobool_false_values(val):
     assert type(result) is int
 
 
-@pytest.mark.skipif(
-    not run_test_for_class(strtobool),
-    reason="run test incrementally (if requested)",
-)
 @pytest.mark.parametrize(
     "val",
     ["", "maybe", "2", "-1", "yes ", " true", "true!"],
