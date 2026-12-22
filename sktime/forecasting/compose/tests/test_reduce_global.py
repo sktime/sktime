@@ -710,8 +710,14 @@ def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
     assert forecaster._cur_X is None
     pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
 
-    # Zero-column exogenous DataFrame carries no features and is normalized to None.
+    # Zero-column exogenous input carries no features and is normalized to None.
     forecaster.update(y_new, X=pd.DataFrame(index=y_new.index))
+    assert forecaster._cur_X is None
+    assert not forecaster.predict(fh=[1, 2]).isna().any().any()
+    forecaster.update(
+        pd.DataFrame({"y": [12.0]}, index=[12]),
+        X=np.empty((1, 0)),
+    )
     assert forecaster._cur_X is None
     assert not forecaster.predict(fh=[1, 2]).isna().any().any()
 

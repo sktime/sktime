@@ -312,8 +312,10 @@ class _Reducer(_BaseWindowForecaster):
 
     @staticmethod
     def _drop_empty_exog(X):
-        """Treat a zero-column exogenous DataFrame as no exogenous input."""
-        if isinstance(X, pd.DataFrame) and X.shape[1] == 0:
+        """Treat a zero-column exogenous input as no exogenous input."""
+        if (isinstance(X, pd.DataFrame) and X.shape[1] == 0) or (
+            isinstance(X, np.ndarray) and X.ndim in (2, 3) and X.shape[1] == 0
+        ):
             return None
         return X
 
