@@ -315,3 +315,33 @@ def test_kumo_short_series_padding_and_min_length_guard():
     forecaster.fit(y_too_short)
     with pytest.raises(ValueError, match="patch_len"):
         forecaster.predict(fh=[1])
+
+
+def test_kumo_padding_values_do_not_affect_short_series_forecast():
+    """Forecasts of short series are independent of the values used as padding."""
+    import torch
+
+    from sktime.libs.kumo_forecast import Standardizer
+
+    n_obs, seq_len = 5, 8
+    n_pad = seq_len - n_obs
+    y = pd.Series(np.random.default_rng(3).normal(size=n_obs))
+    forecaster = KumoForecaster(model_path=None, device="cpu", config=_tiny_config())
+    y_pred = forecaster.fit(y).predict(fh=[1, 2, 3, 4])
+
+    # same window as built internally, but padded with large non-zero values
+    standardizer = Standardizer.default()
+    window = np.full(seq_len, 1000.0, dtype=np.float32)
+    window[n_pad:] = standardizer.transform(y.to_numpy())
+    x_enc = torch.from_numpy(window).reshape(1, 1, seq_len)
+    mask = torch.ones((1, seq_len), dtype=torch.long)
+    mask[:, :n_pad] = 0
+
+    with torch.no_grad():
+        masked = forecaster._model.forecast(x_enc=x_enc, input_mask=mask)
+        unmasked = forecaster._model.forecast(x_enc=x_enc)
+
+    masked = standardizer.inverse(masked.numpy().ravel())
+    unmasked = standardizer.inverse(unmasked.numpy().ravel())
+    np.testing.assert_allclose(y_pred.to_numpy(), masked, rtol=1e-5, atol=1e-5)
+    assert not np.allclose(masked, unmasked)
