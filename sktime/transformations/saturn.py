@@ -1,19 +1,36 @@
 """Saturn embeddings for multivariate time series."""
 
-from functools import lru_cache
 from numbers import Integral
 
 import numpy as np
 import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
+from sktime.utils.singleton import _multiton
 
 
-@lru_cache(maxsize=3)
+@_multiton
+class _CachedSaturn:
+    """Saturn encoder, loaded once per model and device and shared by estimators."""
+
+    def __init__(self, key, model_name, device):
+        self.key = key
+        self.model_name = model_name
+        self.device = device
+        self._model = None
+
+    def load(self):
+        """Return the encoder, loading it on the first call."""
+        if self._model is None:
+            from sktime.libs.saturn import load_pretrained
+
+            self._model = load_pretrained(self.model_name, device=self.device)
+        return self._model
+
+
 def _load_model(model_name, device):
-    from sktime.libs.saturn import load_pretrained
-
-    return load_pretrained(model_name, device=device)
+    key = str(sorted({"model_name": str(model_name), "device": str(device)}.items()))
+    return _CachedSaturn(key, model_name, device).load()
 
 
 def _window(frame, mode):
