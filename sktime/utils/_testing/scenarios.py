@@ -39,6 +39,7 @@ class TestScenario:
     n_instances : int, optional, default = class attribute ``n_instances``
         number of series in fit, only for child classes with panel or hierarchical data
         if data for predict has a different number, it is scaled proportionally
+        must be larger than the number of classes if data has class labels
 
     Methods
     -------

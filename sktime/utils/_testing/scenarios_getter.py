@@ -38,7 +38,7 @@ scenarios["transformer-pairwise-panel"] = scenarios_transformers_pairwise_panel
 scenarios["detector"] = scenarios_detectors
 
 
-def retrieve_scenarios(obj, filter_tags=None, n_timepoints=None, n_instances=None):
+def retrieve_scenarios(obj, filter_tags=None):
     """Retrieve test scenarios for obj, or by estimator scitype string.
 
     Exactly one of the arguments obj, estimator_type must be provided.
@@ -57,11 +57,6 @@ def retrieve_scenarios(obj, filter_tags=None, n_timepoints=None, n_instances=Non
         * key is tag name to sub-set on
         * value str or list of string are tag values
         * condition is "key must be equal to value, or in set(value)"
-
-    n_timepoints : int, optional, default = default size of each scenario
-        number of time points per series, ignored by scenarios that do not support it
-    n_instances : int, optional, default = default size of each scenario
-        number of series in fit, ignored by scenarios that do not support it
 
     Returns
     -------
@@ -94,11 +89,7 @@ def retrieve_scenarios(obj, filter_tags=None, n_timepoints=None, n_instances=Non
             scenarios_for_type += scenarios.get(est_type)
 
     # instantiate all scenarios by calling constructor
-    sizes = {"n_timepoints": n_timepoints, "n_instances": n_instances}
-    scenarios_for_type = [
-        x(**{k: v for k, v in sizes.items() if getattr(x, k) is not None})
-        for x in scenarios_for_type
-    ]
+    scenarios_for_type = [x() for x in scenarios_for_type]
 
     # if obj was an object, filter to applicable scenarios
     if not isinstance(obj, str) and not isinstance(obj, list):

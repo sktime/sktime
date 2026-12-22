@@ -17,7 +17,7 @@ from sktime.base import BaseObject
 from sktime.datatypes import mtype_to_scitype
 from sktime.utils._testing.estimator_checks import _make_primitives, _make_tabular_X
 from sktime.utils._testing.forecasting import _make_series
-from sktime.utils._testing.hierarchical import _make_hierarchical
+from sktime.utils._testing.hierarchical import _make_hierarchical_n_instances
 from sktime.utils._testing.panel import _make_classification_y, _make_panel_X
 from sktime.utils._testing.scenarios import TestScenario
 
@@ -480,18 +480,16 @@ class TransformerFitTransformHierarchicalUnivariate(TransformerTestScenario):
     def args(self):
         return {
             "fit": {
-                "X": _make_hierarchical(
-                    hierarchy_levels=(2, (self.n_instances + 1) // 2),
-                    min_timepoints=self.n_timepoints,
-                    max_timepoints=self.n_timepoints,
+                "X": _make_hierarchical_n_instances(
+                    n_instances=self.n_instances,
+                    n_timepoints=self.n_timepoints,
                     random_state=RAND_SEED,
                 )
             },
             "transform": {
-                "X": _make_hierarchical(
-                    hierarchy_levels=(2, (self.n_instances + 1) // 2),
-                    min_timepoints=self.n_timepoints,
-                    max_timepoints=self.n_timepoints,
+                "X": _make_hierarchical_n_instances(
+                    n_instances=self.n_instances,
+                    n_timepoints=self.n_timepoints,
                     random_state=RAND_SEED + 1,
                 )
             },
@@ -516,20 +514,18 @@ class TransformerFitTransformHierarchicalMultivariate(TransformerTestScenario):
     @property
     def args(self):
         X_trafo = {
-            "X": _make_hierarchical(
-                hierarchy_levels=(2, (self.n_instances + 1) // 2),
-                min_timepoints=self.n_timepoints,
-                max_timepoints=self.n_timepoints,
+            "X": _make_hierarchical_n_instances(
+                n_instances=self.n_instances,
+                n_timepoints=self.n_timepoints,
                 random_state=RAND_SEED + 1,
                 n_columns=2,
             )
         }
         return {
             "fit": {
-                "X": _make_hierarchical(
-                    hierarchy_levels=(2, (self.n_instances + 1) // 2),
-                    min_timepoints=self.n_timepoints,
-                    max_timepoints=self.n_timepoints,
+                "X": _make_hierarchical_n_instances(
+                    n_instances=self.n_instances,
+                    n_timepoints=self.n_timepoints,
                     random_state=RAND_SEED,
                     n_columns=2,
                 )
