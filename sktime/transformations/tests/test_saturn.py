@@ -68,6 +68,19 @@ def test_license_required_before_load():
         SaturnTransformer(model_name="nonexistent").fit_transform(np.ones((1, 1, 8)))
 
 
+@pytest.mark.parametrize(
+    "params",
+    [{"pool": "max"}, {"length_handling": "first"}, {"batch_size": 0}],
+)
+def test_invalid_parameters_raise_on_construction(params):
+    """Invalid parameters are rejected by the constructor and by set_params."""
+    name = next(iter(params))
+    with pytest.raises(ValueError, match=name):
+        SaturnTransformer(**params)
+    with pytest.raises(ValueError, match=name):
+        SaturnTransformer().set_params(**params)
+
+
 def test_instance_ids_preserved():
     """Rows keep instance labels in input order, so FeatureUnion stays aligned."""
     from sktime.transformations.summarize import SummaryTransformer

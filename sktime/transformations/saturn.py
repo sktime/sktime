@@ -123,9 +123,8 @@ class SaturnTransformer(BaseTransformer):
         self.license_accepted = license_accepted
         super().__init__()
 
-    def _transform(self, X, y=None):
-        if self.license_accepted is not True:
-            raise ValueError("Saturn requires license_accepted=True (CC BY-NC-SA 4.0).")
+    def __post_init__(self):
+        """Validate parameters."""
         if self.pool not in ("attn", "mean", "middle"):
             raise ValueError("pool must be 'attn', 'mean', or 'middle'.")
         if self.length_handling not in ("last", "block_average", "stretch"):
@@ -134,6 +133,10 @@ class SaturnTransformer(BaseTransformer):
             )
         if not isinstance(self.batch_size, Integral) or self.batch_size < 1:
             raise ValueError("batch_size must be a positive integer.")
+
+    def _transform(self, X, y=None):
+        if self.license_accepted is not True:
+            raise ValueError("Saturn requires license_accepted=True (CC BY-NC-SA 4.0).")
 
         from sktime.libs.saturn import embed
 
