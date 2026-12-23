@@ -32,6 +32,17 @@ def test_bad_input_args(bad_frames):
     not run_test_for_class(PAA),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("frame_size", [-1, -2, -10])
+def test_negative_frame_size(frame_size):
+    """Reject negative frame sizes before they reach array reshaping."""
+    with pytest.raises(ValueError, match="frame_size must be at least 0"):
+        PAA(frame_size=frame_size)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PAA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize(
     "frames,frame_size,expected",
     [
