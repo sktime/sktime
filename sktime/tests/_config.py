@@ -5,7 +5,6 @@ to registry or to individual tags, where applicable.
 """
 
 __all__ = [
-    "EXCLUDED_TESTS",
     "MATRIXDESIGN",
     "ONLY_CHANGED_MODULES",
     "ONLY_VM_ESTIMATORS",
@@ -30,18 +29,6 @@ ONLY_CHANGED_MODULES = False
 ONLY_VM_ESTIMATORS = False
 
 
-# DO NOT ADD ESTIMATORS HERE ANYMORE
-# ADD TEST SKIPS TO TAG tag tests:skip_by_name INSTEAD
-EXCLUDED_TESTS = {}
-
-# DO NOT ADD ESTIMATORS HERE ANYMORE
-# ADD TEST SKIPS TO TAG tag tests:skip_by_name INSTEAD
-# exclude tests but keyed by test name
-EXCLUDED_TESTS_BY_TEST = {
-    "test_get_test_params_coverage": [],
-    "test_doctest_examples": [],
-}
-
 # estimators that have 2 test params only when their soft dependency is installed
 EXCLUDE_SOFT_DEPS = [
     "EnbPIForecaster",
@@ -49,12 +36,6 @@ EXCLUDE_SOFT_DEPS = [
     "HFTransformersForecaster",
     "TSBootstrapAdapter",
 ]
-
-# add EXCLUDED_TESTS_BY_TEST to EXCLUDED_TESTS
-# the latter is the single source of truth
-for k, v in EXCLUDED_TESTS_BY_TEST.items():
-    for est in v:
-        EXCLUDED_TESTS.setdefault(est, []).extend([k])
 
 # We use estimator tags in addition to class hierarchies to further distinguish
 # estimators into different categories. This is useful for defining and running

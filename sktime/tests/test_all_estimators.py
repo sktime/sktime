@@ -33,7 +33,6 @@ from sktime.forecasting.base import BaseForecaster
 from sktime.registry import all_estimators, get_base_class_lookup, scitype
 from sktime.regression.deep_learning.base import BaseDeepRegressor
 from sktime.tests._config import (
-    EXCLUDED_TESTS,
     MATRIXDESIGN,
     NON_STATE_CHANGING_METHODS,
     NON_STATE_CHANGING_METHODS_ARRAYLIKE,
@@ -112,8 +111,6 @@ class PackageConfig:
         name of the package to search for objects, relative to python env root
     exclude_objects : list of str
         names of object classes to exclude from all tests
-    excluded_tests : dict of list of str
-        keys are object class names, values are names of tests to exclude
     valid_tags : tuple of str
         tags that are valid for objects in the package
     filter_tags : dict
@@ -122,9 +119,6 @@ class PackageConfig:
 
     # name of the package to search for objects in
     package_name = "sktime"
-
-    # dict of object class name -> list of test names to exclude
-    excluded_tests = EXCLUDED_TESTS
 
     # tags that are valid for objects in the package
     valid_tags = VALID_ESTIMATOR_TAGS
@@ -153,8 +147,8 @@ class BaseFixtureGenerator(PackageConfig, _BaseFixtureGenerator):
         is_excluded: object method (test_name: str, est: class) -> bool
             whether test with name test_name should be excluded for estimator est
                 should be used only for encoding general rules, not individual skips
-                individual skips should go on the excluded_tests dict, see
-                PackageConfig, which defaults to EXCLUDED_TESTS in _config
+                individual skips should be set via the tests:skip_all or
+                tests:skip_by_name tags on the estimator
             requires _generate_object_class and _generate_object_instance as is
         _excluded_scenario: static method (test_name: str, scenario) -> bool
             whether scenario should be skipped in test with test_name test_name
@@ -220,13 +214,9 @@ class BaseFixtureGenerator(PackageConfig, _BaseFixtureGenerator):
     def is_excluded(self, test_name, est):
         """Shorthand to check whether test test_name is excluded for estimator est."""
         # there are two conditions for exclusion:
-        # 0. the estimator has the tag tests:skip_all set
-        # 1. the estimator is excluded in the legacy excluded_tests list
+        # 1. the estimator has the tag tests:skip_all set
         # 2. the excluded test appears in the "tests:skip_by_name" tag
-        cond0 = est.get_class_tag("tests:skip_all", False)
-        if cond0:
-            return True
-        cond1 = test_name in self.excluded_tests.get(est.__name__, [])
+        cond1 = est.get_class_tag("tests:skip_all", False)
         if cond1:
             return True
         excl_tag = est.get_class_tag("tests:skip_by_name", [])
