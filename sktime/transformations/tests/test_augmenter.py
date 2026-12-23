@@ -190,3 +190,17 @@ def test_white_noise_augmenter_multivariate():
     # noise was actually added to both columns
     assert not np.allclose(Xt["a"], X["a"])
     assert not np.allclose(Xt["b"], X["b"])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(aug.WhiteNoiseAugmenter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_white_noise_augmenter_scale_by_column():
+    """Test that a statistic passed as scale is computed for every column."""
+    X = pd.DataFrame({"a": [0.0, 1.0, 2.0], "b": [0.0, 1000.0, 2000.0]})
+
+    noise = aug.WhiteNoiseAugmenter(scale=np.std).fit_transform(X) - X
+    unit_noise = aug.WhiteNoiseAugmenter(scale=1.0).fit_transform(X) - X
+
+    np.testing.assert_allclose(noise, unit_noise * X.to_numpy().std(axis=0))

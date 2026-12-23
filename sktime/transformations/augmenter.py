@@ -97,7 +97,8 @@ class WhiteNoiseAugmenter(_AugmenterTags, BaseTransformer):
         from scipy.stats import norm
 
         if self.scale in self._allowed_statistics:
-            scale = self.scale(X)
+            # by column, np.std of a DataFrame is a single number from pandas 3 on
+            scale = self.scale(X.to_numpy(), axis=0)
         elif isinstance(self.scale, (int, float)):
             scale = self.scale
         else:
