@@ -30,6 +30,26 @@ class DistFromAligner(BasePairwiseTransformerPanel):
     >>> X = X[0:3]
     >>> dist = DistFromAligner(AlignerLuckyDtw())
     >>> dist_mat = dist.transform(X)
+
+    For unequal lengths, pass a list of data frames, one per series.
+    Each row is a time point. Here the first series has two time points
+    and the second has three.
+
+    >>> import pandas as pd
+    >>> short = pd.DataFrame({"x": [1, 2]})
+    >>> long = pd.DataFrame({"x": [1, 2, 3]})
+    >>> dist.transform([short, long])
+    array([[0., 1.],
+           [1., 0.]])
+
+    For multivariate series, keep the same columns in the same order.
+    The off-diagonal entries give the distances between the two series.
+
+    >>> short = pd.DataFrame({"x": [1, 2], "y": [3, 4]})
+    >>> long = pd.DataFrame({"x": [1, 2, 2], "y": [3, 4, 6]})
+    >>> dist.transform([short, long])
+    array([[0., 4.],
+           [4., 0.]])
     """
 
     _tags = {
