@@ -34,3 +34,20 @@ def test_live_metrics_refuse_interval_ground_truth(metric_class):
 
     with pytest.raises(ValueError, match="scores point events only"):
         metric_class()(y_true, y_pred, X)
+
+
+@SKIP_IF_UNCHANGED
+@pytest.mark.parametrize("origin", [0, 2**64 - 4])
+@pytest.mark.parametrize(
+    "metric_class, expected",
+    [(EventTPR, 1.0), (MeanDetectionOffset, -1.0), (FalseAlarmRate, 1 / 3)],
+)
+def test_unsigned_index_signed_alarm_offsets(origin, metric_class, expected):
+    """An early alarm has negative offset, even on an unsigned time axis."""
+    index = pd.Index([origin + i for i in range(4)], dtype="uint64")
+    X = pd.DataFrame({"x": range(4)}, index=index)
+    y_true = pd.DataFrame({"ilocs": [3]})
+    y_pred = pd.DataFrame({"ilocs": [0, 2]})
+
+    metric = metric_class(min_offset=-1, max_offset=1)
+    assert metric(y_true, y_pred, X) == pytest.approx(expected)
