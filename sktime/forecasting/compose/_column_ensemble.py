@@ -257,11 +257,30 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
             Point predictions
         """
         y_pred = self._by_column("predict", fh=fh, X=X)
-        # _by_column concatenates in the order of self.forecasters_, which need not
-        # match the column order of y in fit; restore it, as metrics align by position
-        if set(y_pred.columns) == set(self.y_columns):
-            y_pred = y_pred.loc[:, self.y_columns]
-        return y_pred
+        return self._restore_y_column_order(y_pred)
+
+    def _restore_y_column_order(self, df):
+        """Reorder columns of df to the order of variables in y seen in fit.
+
+        ``_by_column`` concatenates in the order of ``self.forecasters_``, which need
+        not be the column order of y. All predict methods must use the same order, as
+        metrics and the default ``predict_proba`` align their outputs by position.
+
+        Parameters
+        ----------
+        df : pd.DataFrame
+            columns, or first column level if MultiIndex, are variable names
+
+        Returns
+        -------
+        pd.DataFrame
+            df with columns reordered; order within each variable is unchanged
+        """
+        names = df.columns.get_level_values(0)
+        if set(names) != set(self.y_columns):
+            return df
+        rank = {name: i for i, name in enumerate(self.y_columns)}
+        return df.iloc[:, sorted(range(len(names)), key=lambda i: rank[names[i]])]
 
     def _predict_quantiles(self, fh=None, X=None, alpha=None):
         """Compute/return prediction quantiles for a forecast.
@@ -306,7 +325,7 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
             out.columns = out.columns.droplevel(level=0)
         else:
             out.columns = out.columns.droplevel(level=1)
-        return out
+        return self._restore_y_column_order(out)
 
     def _predict_interval(self, fh=None, X=None, coverage=None):
         """Compute/return prediction quantiles for a forecast.
@@ -355,7 +374,7 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
             out.columns = out.columns.droplevel(level=0)
         else:
             out.columns = out.columns.droplevel(level=1)
-        return out
+        return self._restore_y_column_order(out)
 
     def _predict_var(self, fh, X=None, cov=False):
         """Forecast variance at future horizon.
@@ -387,7 +406,10 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
                 Entries are (co-)variance forecasts, for var in col index, and
                     covariance between time index in row and col.
         """
-        return self._by_column("predict_var", fh=fh, X=X, cov=cov, col_multiindex=True)
+        pred_var = self._by_column(
+            "predict_var", fh=fh, X=X, cov=cov, col_multiindex=True
+        )
+        return self._restore_y_column_order(pred_var)
 
     def _check_forecasters(self, y):
         """Check self.forecasters parameter and coerce to (name, est, index).

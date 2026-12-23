@@ -137,3 +137,35 @@ def test_column_ensemble_predict_keeps_y_column_order():
     assert list(y_pred.columns) == ["sales", "cost"]
     np.testing.assert_array_equal(y_pred["sales"], [1019.0, 1019.0])
     np.testing.assert_array_equal(y_pred["cost"], [19.0, 19.0])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_proba_keeps_y_column_order():
+    """Probabilistic outputs follow y in fit, and stay aligned with predict."""
+    y = pd.DataFrame({"sales": [0.0, 1.0, 2.0], "cost": [0.0, 10.0, 20.0]})
+
+    def _fit(columns):
+        fcs = [(col, NaiveForecaster(), col) for col in columns]
+        return ColumnEnsembleForecaster(fcs).fit(y, fh=[1, 2])
+
+    same_order = _fit(["sales", "cost"])
+    reversed_order = _fit(["cost", "sales"])
+
+    for method, kwargs in [
+        ("predict_var", {}),
+        ("predict_var", {"cov": True}),
+        ("predict_interval", {"coverage": [0.5, 0.9]}),
+        ("predict_quantiles", {"alpha": [0.1, 0.5]}),
+    ]:
+        expected = getattr(same_order, method)(**kwargs)
+        actual = getattr(reversed_order, method)(**kwargs)
+        pd.testing.assert_frame_equal(actual, expected)
+
+    # default predict_proba combines predict and predict_var by position
+    pred_dist = reversed_order.predict_proba(fh=[1])
+    assert list(pred_dist.mean().columns) == ["sales", "cost"]
+    np.testing.assert_allclose(pred_dist.mean().to_numpy(), [[2.0, 20.0]])
+    np.testing.assert_allclose(pred_dist.var().to_numpy(), [[1.0, 100.0]])
