@@ -80,6 +80,7 @@ def test_set_params_updates_dynamic_tags():
     ]
 
 
+@_TABICL_VM
 @pytest.mark.parametrize("strategy", ["multioutput", "invalid"])
 def test_invalid_strategy_raises(strategy):
     """Unsupported strategy values raise ValueError before delegate construction."""
@@ -89,6 +90,7 @@ def test_invalid_strategy_raises(strategy):
         forecaster.fit(y, fh=[1, 2])
 
 
+@_TABICL_VM
 @pytest.mark.parametrize("pooling", ["panel", "invalid", None])
 def test_invalid_pooling_raises(pooling):
     """Unsupported pooling values raise ValueError before delegate construction."""
@@ -100,6 +102,7 @@ def test_invalid_pooling_raises(pooling):
         forecaster.fit(y, fh=[1, 2])
 
 
+@_TABICL_VM
 def test_dirrec_with_global_pooling_raises():
     """strategy='dirrec' with pooling='global' raises before delegate construction."""
     y_hier = _make_hierarchical(
@@ -117,6 +120,7 @@ def test_dirrec_with_global_pooling_raises():
         forecaster.fit(y_hier, fh=[1, 2])
 
 
+@_TABICL_VM
 def test_direct_global_pooling_hierarchical_rejected():
     """Direct + global pooling is rejected before delegate construction."""
     y_hier = _make_hierarchical(
@@ -134,6 +138,7 @@ def test_direct_global_pooling_hierarchical_rejected():
         forecaster.fit(y_hier, fh=[1, 2, 3])
 
 
+@_TABICL_VM
 def test_direct_strategy_requires_fh_in_fit():
     """Direct reduction requires fh during fit."""
     y = _make_series(25)
