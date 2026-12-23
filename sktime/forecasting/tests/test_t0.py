@@ -292,7 +292,6 @@ def test_t0_forecaster_predict_proba_with_exogenous_and_update():
 
     forecaster = T0Forecaster(model_path=None, license_accepted=True, context_length=12)
     forecaster.fit(y.iloc[:15], X=X.iloc[:15])
-    assert forecaster.context_X_.shape == (12, 2)
 
     dist = forecaster.predict_proba(fh=[1, 2], X=X.iloc[15:17])
     q_direct = forecaster.predict_quantiles(
@@ -306,7 +305,6 @@ def test_t0_forecaster_predict_proba_with_exogenous_and_update():
     )
 
     forecaster.update(y.iloc[15:20], X=X.iloc[15:20])
-    assert forecaster.context_X_.shape == (12, 2)
     dist_upd = forecaster.predict_proba(fh=[1, 2, 3], X=X.iloc[20:23])
     var_upd = forecaster.predict_var(fh=[1, 2, 3], X=X.iloc[20:23])
     np.testing.assert_allclose(
