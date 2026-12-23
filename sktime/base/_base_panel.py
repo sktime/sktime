@@ -441,7 +441,7 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
         -------
         y_preds : list of np.ndarray or pd.DataFrame
             predictions for the test folds, one element per split
-            for ``predict_proba`` and 1D ``y``, columns are all classes in ``y``
+            for ``predict_proba``, columns are all classes in ``y``
         """
         y_preds = []
         for tr_idx, tt_idx in splits:
@@ -451,18 +451,48 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
             fitted_est = self.clone().fit(X_train, y_train)
             y_pred = getattr(fitted_est, method)(X_test)
 
-            if method == "predict_proba" and np.ndim(y) == 1:
-                classes = np.unique(y)
-                in_train = np.isin(classes, fitted_est.classes_)
-                if not in_train.all():
-                    # probability is zero for classes not in the training fold
-                    y_proba = np.zeros((len(y_pred), len(classes)))
-                    y_proba[:, in_train] = y_pred
-                    y_pred = y_proba
+            if method == "predict_proba":
+                y_pred = self._add_missing_classes(y_pred, y_train, y)
 
             y_preds.append(y_pred)
 
         return y_preds
+
+    def _add_missing_classes(self, y_proba, y_train, y):
+        """Add probability zero for the classes which are not in the training fold.
+
+        Parameters
+        ----------
+        y_proba : np.ndarray, or pd.DataFrame if y is multioutput
+            output of ``predict_proba``, columns are the classes in y_train
+        y_train : 1D np.ndarray, or multioutput y of type supported by ``_subset``
+            class labels of the training fold
+        y : same type as y_train
+            class labels of all instances
+
+        Returns
+        -------
+        y_proba : same type as y_proba
+            columns are the classes in y
+        """
+        if np.ndim(y) == 2:
+            # upper column level of y_proba is the column of y, lower level the class
+            y_train, y = np.asarray(y_train), np.asarray(y)
+            y_cols = y_proba.columns.unique(0)
+            y_probas = [
+                self._add_missing_classes(
+                    y_proba[col].to_numpy(), y_train[:, i], y[:, i]
+                )
+                for i, col in enumerate(y_cols)
+            ]
+            return self._concat_y_cols(y_probas, y_cols, "predict_proba")
+
+        in_train = np.isin(np.unique(y), y_train)
+        if in_train.all():
+            return y_proba
+        y_proba_all = np.zeros((len(y_proba), len(in_train)))
+        y_proba_all[:, in_train] = y_proba
+        return y_proba_all
 
     def _subset(self, obj, ix):
         """Subset input data by ix, for use in fit_predict_boilerplate.

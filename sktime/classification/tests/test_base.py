@@ -39,6 +39,22 @@ class _DummyClassifier(BaseClassifier):
         return self
 
 
+class _MultioutputClassifier(BaseClassifier):
+    """Classifier that gets all columns of a multioutput y in one call of _fit."""
+
+    _tags = {"capability:multioutput": True, "y_inner_mtype": "numpy2D"}
+
+    def _fit(self, X, y):
+        self.clf_ = KNeighborsTimeSeriesClassifier().fit(X, y)
+        return self
+
+    def _predict(self, X):
+        return np.asarray(self.clf_.predict(X))
+
+    def _predict_proba(self, X):
+        return self.clf_.predict_proba(X)
+
+
 class _DummyComposite(_DummyClassifier):
     """Dummy classifier for testing base class fit/predict/predict_proba."""
 
@@ -487,27 +503,32 @@ def test_fit_predict_cv_label_types(method, labels, y_container, cv):
     not run_test_module_changed(["sktime.classification", "sktime.base"]),
     reason="test only if anything in classification or base module has changed",
 )
+@pytest.mark.parametrize("native", [True, False])
 @pytest.mark.parametrize("as_numpy", [True, False])
 @pytest.mark.parametrize("method", ["predict", "predict_proba"])
-def test_fit_predict_cv_multioutput(method, as_numpy):
-    """Test that fit_predict with cv is applied by column for multioutput y."""
+def test_fit_predict_cv_multioutput(method, as_numpy, native):
+    """Test fit_predict with cv for multioutput y, by column or passed to _fit."""
     X = _make_panel(n_instances=12, random_state=42, return_mtype="numpy3D")
     y = pd.DataFrame({"a": np.repeat([0, 1, 2], 4), "b": np.tile([0, 1], 6)})
     y.index = y.index + 42
     clf = KNeighborsTimeSeriesClassifier()
+    clf_multi = _MultioutputClassifier() if native else clf
     cv = KFold(3)
 
     y_passed = y.to_numpy() if as_numpy else y
-    y_pred = getattr(clf, f"fit_{method}")(X, y_passed, cv=cv, change_state=False)
+    y_pred = getattr(clf_multi, f"fit_{method}")(X, y_passed, cv, change_state=False)
     y_expected = [
         _fit_predict_by_fold(clf, X, y[col].to_numpy(), cv, method) for col in y
     ]
 
-    assert isinstance(y_pred, pd.DataFrame)
     np.testing.assert_array_equal(y_pred, np.column_stack(y_expected))
+    # same type and columns as without cv
+    y_pred_no_cv = getattr(clf_multi.fit(X, y_passed), method)(X)
+    assert type(y_pred) is type(y_pred_no_cv)
+    if isinstance(y_pred, pd.DataFrame):
+        assert y_pred.columns.equals(y_pred_no_cv.columns)
     if not as_numpy:
         assert y_pred.index.equals(y.index)
-        assert list(y_pred.columns.get_level_values(0).unique()) == ["a", "b"]
 
 
 @pytest.mark.skipif(
