@@ -117,9 +117,10 @@ class DOBIN(BaseTransformer):
         """
         from scipy.linalg import null_space
 
-        self._X = X
+        if not all(X.apply(is_numeric_dtype, axis=0)):
+            raise TypeError("DOBIN requires all input columns to be numeric")
 
-        assert all(X.apply(is_numeric_dtype, axis=0))
+        self._X = X
 
         n_obs, n_dim = X.shape
 
