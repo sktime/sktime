@@ -139,28 +139,34 @@ class TestAllRegressors(RegressorFixtureGenerator, QuickTester):
     def test_pretrain_is_noop(self, object_instance, pass_y):
         """Test pretrain is callable, and stores nothing without the capability.
 
-        Estimators with the capability are tested in the workflow test, as they
-        may require y in pretrain, e.g., if not capable of self-supervision.
+        Estimators with the capability may not support pretrain without y,
+        e.g., if not capable of self-supervision, they then raise a
+        NotImplementedError and remain in the "new" state.
         """
-        if object_instance.get_tag(
-            "capability:pretrain", tag_value_default=False, raise_error=False
-        ):
-            return None
-
         X, y = make_regression_problem()
         estimator = object_instance
         attrs_before = dict(vars(estimator))
+        can_pretrain = estimator.get_tag(
+            "capability:pretrain", tag_value_default=False, raise_error=False
+        )
 
-        result = estimator.pretrain(X, y=y if pass_y else None)
+        try:
+            result = estimator.pretrain(X, y=y if pass_y else None)
+        except NotImplementedError:
+            if pass_y or not can_pretrain:
+                raise
+            assert estimator.state == "new"
+            return None
 
         assert result is estimator
         assert estimator.state == "pretrained"
         assert not estimator.is_fitted
-        assert estimator.get_pretrained_params() == {}
-        # nothing is stored, only the state changes
-        assert vars(estimator).keys() == attrs_before.keys()
-        unchanged = {k: v for k, v in attrs_before.items() if k != "_state"}
-        assert all(vars(estimator)[k] is v for k, v in unchanged.items())
+        if not can_pretrain:
+            assert estimator.get_pretrained_params() == {}
+            # nothing is stored, only the state changes
+            assert vars(estimator).keys() == attrs_before.keys()
+            unchanged = {k: v for k, v in attrs_before.items() if k != "_state"}
+            assert all(vars(estimator)[k] is v for k, v in unchanged.items())
 
     def test_pretrain_fit_predict_workflow(self, object_instance):
         """Test pretrain, fit, refit, and pretrain after fit.
