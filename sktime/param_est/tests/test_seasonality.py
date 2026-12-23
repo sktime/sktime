@@ -160,18 +160,28 @@ def test_seasonality_canova_hansen_scale_invariant():
     """Test that the statistic does not depend on the units of the series."""
     X = _make_seasonal_unit_root_series()
     stat = SeasonalityCanovaHansen(sp=12).fit(pd.Series(X)).test_statistic_
-    for scale in [1e-9, 1e9]:
+    for scale in [1e-200, 1e-9, 1e9, 1e200]:
         sp_est = SeasonalityCanovaHansen(sp=12).fit(pd.Series(X * scale))
         assert sp_est.test_statistic_ == pytest.approx(stat)
         assert sp_est.D_ == 1
 
 
+def test_seasonality_canova_hansen_location_invariant():
+    """Test that a large offset does not hide a changing pattern."""
+    X = np.round(_make_seasonal_unit_root_series())
+    stat = SeasonalityCanovaHansen(sp=12).fit(pd.Series(X)).test_statistic_
+    sp_est = SeasonalityCanovaHansen(sp=12).fit(pd.Series(X + 1e15))
+    assert sp_est.test_statistic_ == pytest.approx(stat)
+    assert sp_est.D_ == 1
+
+
 def test_seasonality_canova_hansen_exact_seasonality():
     """Test that a noise-free seasonal pattern counts as stable."""
-    X = pd.Series(np.tile([3.0, 1.0, 4.0, 1.5], 30))
-    sp_est = SeasonalityCanovaHansen(sp=4).fit(X)
-    assert sp_est.test_statistic_ == 0
-    assert sp_est.D_ == 0
+    for offset in [0, 1e9]:
+        X = pd.Series(np.tile([3.0, 1.0, 4.0, 1.5], 30) + offset)
+        sp_est = SeasonalityCanovaHansen(sp=4).fit(X)
+        assert sp_est.test_statistic_ == 0
+        assert sp_est.D_ == 0
 
 
 def test_seasonality_canova_hansen_short_series_warns():

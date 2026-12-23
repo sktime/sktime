@@ -471,7 +471,7 @@ class SeasonalityCanovaHansen(BaseParamFitter):
     >>> from sktime.datasets import load_airline
     >>> from sktime.param_est.seasonality import SeasonalityCanovaHansen
     >>>
-    >>> X = load_airline()  # doctest: +SKIP
+    >>> X = load_airline().diff()[1:]  # doctest: +SKIP
     >>> sp_est = SeasonalityCanovaHansen(sp=12)  # doctest: +SKIP
     >>> sp_est.fit(X)  # doctest: +SKIP
     SeasonalityCanovaHansen(...)
@@ -559,15 +559,21 @@ class SeasonalityCanovaHansen(BaseParamFitter):
         Returns NaN if ``omega`` is singular.
         """
         n_obs = x.shape[0]
+        # the statistic does not depend on the location and scale of the series
+        x = x - x.mean()
+        x_max = np.abs(x).max()
+        if x_max == 0:
+            return 0.0
+        x = x / x_max
+
         seasonal_terms = cls._seasonal_design_matrix(n_obs, sp)
         design = np.column_stack([np.ones(n_obs, dtype=float), seasonal_terms])
         coeffs, *_ = np.linalg.lstsq(design, x, rcond=None)
         residuals = x - design @ coeffs
 
         # residuals at rounding level: the seasonal pattern is exactly constant
-        if np.abs(residuals).max() <= n_obs * np.finfo(float).eps * np.abs(x).max():
+        if np.abs(residuals).max() <= n_obs * np.finfo(float).eps:
             return 0.0
-        # the statistic does not depend on the scale of the residuals
         residuals = residuals / residuals.std()
 
         scores = seasonal_terms * residuals[:, None]
