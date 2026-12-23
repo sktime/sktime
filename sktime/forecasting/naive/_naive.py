@@ -293,10 +293,14 @@ class NaiveForecaster(_BaseWindowForecaster):
                         f"window must not be a missing value."
                     )
                 else:
+                    # in-sample, the window is cut off at the start of the series
+                    # count time steps, not values, as the index can have gaps
+                    start = ForecastingHorizon(self._cur_y.index[:1], is_relative=False)
+                    n_steps = -start.to_relative(self.cutoff)[0]
+                    n_steps = min(n_steps, self.window_length_ - 1)
+
                     # formula for slope
-                    slope = (last_window[-1] - last_window[0]) / (
-                        self.window_length_ - 1
-                    )
+                    slope = (last_window[-1] - last_window[0]) / max(n_steps, 1)
 
                     # get zero-based index by subtracting the minimum
                     fh_idx = fh.to_indexer(self.cutoff)

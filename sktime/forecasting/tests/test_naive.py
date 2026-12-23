@@ -488,3 +488,27 @@ def test_insample_with_numpy_input():
     forecaster.fit(y)
     y_pred = forecaster.predict(np.arange(0, 10))
     assert len(y_pred) == 10
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("window_length", [None, 4])
+def test_strategy_drift_insample(window_length):
+    """Test in-sample drift predictions use the slope of the available window."""
+    values = np.random.default_rng(42).normal(size=10)
+    f = NaiveForecaster(strategy="drift", window_length=window_length)
+    f.fit(pd.Series(values))
+
+    # from the third time point on, at least two past values are available
+    timepoints = np.arange(2, 10)
+    y_pred = f.predict(ForecastingHorizon(timepoints, is_relative=False))
+
+    expected = []
+    for t in timepoints:
+        window = values[max(0, t - (window_length or t)) : t]
+        slope = (window[-1] - window[0]) / (len(window) - 1)
+        expected.append(window[-1] + slope)
+
+    np.testing.assert_allclose(y_pred, expected)
