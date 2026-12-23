@@ -24,6 +24,7 @@ def _squared_difference(actual, predicted):
         return difference.astype("float64") ** 2
     return (actual - predicted) ** 2
 
+
 class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
     r"""Theil's U2 statistic comparing forecast to naive (random walk) forecast.
 
