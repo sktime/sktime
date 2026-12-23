@@ -6,9 +6,6 @@ from pathlib import Path
 from skbase.utils.dependencies import _safe_import
 
 torch = _safe_import("torch")
-hf_hub_download = _safe_import(
-    "huggingface_hub.hf_hub_download", pkg_name="huggingface-hub"
-)
 
 from .model import TimeSeriesModel
 
@@ -56,6 +53,8 @@ def load_tempopfn(model_path="AutoML-org/TempoPFN", device="cpu", revision=None)
     if path.is_dir():
         config_path, checkpoint_path = path / CONFIG_FILE, path / CHECKPOINT_FILE
     else:
+        from huggingface_hub import hf_hub_download
+
         config_path = hf_hub_download(model_path, CONFIG_FILE, revision=revision)
         checkpoint_path = hf_hub_download(model_path, CHECKPOINT_FILE, revision=revision)
 
