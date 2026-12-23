@@ -3,6 +3,8 @@
 
 __author__ = ["krishna-t"]
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
@@ -96,3 +98,36 @@ def test_mstl_component_pipeline():
     assert y_pred.shape == (3,)
     # assert there are no nans
     assert not y_pred.isna().any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([MSTL]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "periods",
+    [3, [3], [3, 12], (12, 3), np.array([3]), np.array([3, 12]), [3, 24]],
+)
+def test_inverse_transform_restores_seasonality(periods):
+    """Test that inverse_transform restores seasonality for any form of periods.
+
+    A single period raised ``TypeError`` when given as an int, and ``KeyError``
+    when given as a one element sequence. The same happened if only one period was
+    left after ``statsmodels`` dropped those not shorter than half the series,
+    such as 24 here.
+    """
+    t = np.arange(48)
+    index = pd.date_range("2020-01-01", periods=48, freq="D")
+    seasonal = 3 * np.sin(2 * np.pi * t / 3) + 2 * np.sin(2 * np.pi * t / 12)
+    X = pd.DataFrame({"a": 0.1 * t + seasonal}, index=index)
+
+    transformer = MSTL(periods=periods, return_components=False)
+    Xt = transformer.fit_transform(X)
+    Xi = transformer.inverse_transform(Xt)
+
+    X_values = X.to_numpy().ravel()
+
+    # transform must remove seasonality, otherwise the inverse is trivial
+    assert np.abs(np.asarray(Xt).ravel() - X_values).max() > 2
+    # the inverse uses naive seasonal forecasts, so it is only approximate
+    np.testing.assert_allclose(np.asarray(Xi).ravel(), X_values, atol=0.1)
