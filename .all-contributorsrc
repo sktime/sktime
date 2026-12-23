@@ -4575,7 +4575,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/72984320?v=4",
       "profile": "https://github.com/aryamanDutta",
       "contributions": [
-        "code"
+        "code",
+        "bug",
+        "maintenance"
       ]
     }
   ]

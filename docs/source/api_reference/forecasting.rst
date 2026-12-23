@@ -785,6 +785,14 @@ Domain agnostic foundation models
 
     PatchTSTForecaster
 
+.. currentmodule:: sktime.forecasting.patchtst_fm
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    PatchTSTFMForecaster
+
 .. currentmodule:: sktime.forecasting.sundial
 
 .. autosummary::
@@ -840,6 +848,14 @@ Domain agnostic foundation models
     :template: class.rst
 
     TEMPOForecaster
+
+.. currentmodule:: sktime.forecasting.tempopfn
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    TempoPFNForecaster
 
 .. currentmodule:: sktime.forecasting.time_llm
 
