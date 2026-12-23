@@ -59,8 +59,9 @@ class _CachedPatchTSTFM:
             )
             cfg = PatchTSTFMConfig(**dict(config or {}))
             # fixed seed, so that an unpickled forecaster rebuilds the same weights
+            # only the cpu generator, torch.manual_seed would also reseed accelerators
             with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(0)
+                torch.default_generator.manual_seed(0)
                 self.model = PatchTSTFMForPrediction(cfg)
         else:
             kwargs = {"local_files_only": local_files_only}
