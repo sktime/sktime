@@ -16,7 +16,7 @@ CASES = {
     "regressor": {"criterion": "l1loss", "criterion_extra": {}},
 }
 
-run_test = pytest.mark.skipif(
+pytestmark = pytest.mark.skipif(
     not _check_soft_dependencies("torch", severity="none")
     or not run_test_module_changed(
         [
@@ -59,7 +59,6 @@ def _data(kind):
     return make_regression_problem(n_instances=10, n_timepoints=12)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_base_classes_share_the_adapter(kind):
     """Test that both base classes take the training machinery from the adapter."""
@@ -71,7 +70,6 @@ def test_base_classes_share_the_adapter(kind):
         assert getattr(type(est), method) is getattr(_PytorchDeepAdapter, method)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_optimizer_str_looked_up_in_torch_optim(kind):
     """Test that any optimizer in torch.optim can be selected by its name."""
@@ -92,7 +90,6 @@ def test_optimizer_str_looked_up_in_torch_optim(kind):
             _make(kind, optimizer=optimizer).fit(X, y)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_optimizer_class(kind):
     """Test that an optimizer passed as a class is instantiated on the network."""
@@ -111,7 +108,6 @@ def test_optimizer_class(kind):
     assert all(a is b for a, b in zip(bound, est.network.parameters()))
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_optimizer_instance_is_bound_to_network(kind):
     """Test that an optimizer passed as an instance updates the network.
@@ -144,7 +140,6 @@ def test_optimizer_instance_is_bound_to_network(kind):
         np.testing.assert_array_equal(y_instance, y_str)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_optimizer_instance_hyperparameters(kind):
     """Test that hyperparameters of an optimizer instance are carried over."""
@@ -171,7 +166,6 @@ def test_optimizer_instance_hyperparameters(kind):
     assert est._optimizer.param_groups[0]["momentum"] == 0.5
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_optimizer_kwargs(kind):
     """Test that optimizer_kwargs are passed to the optimizer."""
@@ -187,7 +181,6 @@ def test_optimizer_kwargs(kind):
     assert est._optimizer.param_groups[0]["weight_decay"] == 0.0001
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_optimizer_invalid_raises(kind):
     """Test that an invalid optimizer raises an informative error."""
@@ -200,7 +193,6 @@ def test_optimizer_invalid_raises(kind):
             _make(kind, optimizer=optimizer).fit(X, y)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_criterion_str_looked_up_in_torch_nn(kind):
     """Test that any loss function in torch.nn can be selected by its name."""
@@ -221,7 +213,6 @@ def test_criterion_str_looked_up_in_torch_nn(kind):
             _make(kind, criterion=criterion).fit(X, y)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_activation_str_looked_up_in_torch_nn(kind):
     """Test that any activation in torch.nn can be selected by its name."""
@@ -237,7 +228,6 @@ def test_activation_str_looked_up_in_torch_nn(kind):
         _make(kind, activation="not_an_activation", criterion=case["criterion"])
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_callbacks_str_looked_up_in_lr_scheduler(kind):
     """Test that any scheduler in torch.optim.lr_scheduler can be selected by name."""
@@ -303,7 +293,6 @@ def _same_weights(weights, network):
     return all(torch.equal(weights[k], state[k]) for k in weights)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_pretrain_trains_pretrained_network(kind):
     """Test pretrain trains a network, and does not keep the optimizer."""
@@ -320,7 +309,6 @@ def test_pretrain_trains_pretrained_network(kind):
         np.testing.assert_array_equal(est.pretrain_classes_, ["a", "b", "c"])
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_fit_after_pretrain_does_not_train(kind):
     """Test fit after pretrain uses the pretrained network, without changing it.
@@ -344,7 +332,6 @@ def test_fit_after_pretrain_does_not_train(kind):
     assert _same_weights(weights, est.network)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_fit_without_pretrain_trains_new_network(kind):
     """Test fit without pretrain trains a new network, as before pretraining."""
@@ -357,7 +344,6 @@ def test_fit_without_pretrain_trains_new_network(kind):
     assert all(a is b for a, b in zip(bound, est.network.parameters()))
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_pretrain_update_continues_training(kind):
     """Test further pretrain calls continue training the same network."""
@@ -374,7 +360,6 @@ def test_pretrain_update_continues_training(kind):
     assert est._optimizer is None
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_pretrain_after_fit_discards_fitted_network(kind):
     """Test pretrain after fit removes the fitted reference, and fine-tunes."""
@@ -390,7 +375,6 @@ def test_pretrain_after_fit_discards_fitted_network(kind):
     assert est.n_pretrain_instances_ == 24
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_pretrain_without_y_raises(kind):
     """Test pretrain without y raises, without changing the state."""
@@ -407,7 +391,6 @@ def test_pretrain_without_y_raises(kind):
     assert est.state == "fitted"
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_incompatible_X_after_pretrain_raises(kind):
     """Test fit and pretrain raise on X the pretrained network cannot handle."""
@@ -421,7 +404,6 @@ def test_incompatible_X_after_pretrain_raises(kind):
         est.pretrain(X_multi, y)
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_clone_copies_pretrained_network(kind):
     """Test clones keep the pretrained network, without shared weights."""
@@ -439,7 +421,6 @@ def test_clone_copies_pretrained_network(kind):
     assert _same_weights(weights, est.pretrained_network_)
 
 
-@run_test
 def test_classifier_fit_on_subset_of_pretrained_classes():
     """Test fit on a subset of pretrained classes predicts only those classes.
 
@@ -461,7 +442,6 @@ def test_classifier_fit_on_subset_of_pretrained_classes():
     assert set(est.predict(X)) <= {"a", "c"}
 
 
-@run_test
 def test_classifier_unseen_classes_after_pretrain_raise():
     """Test labels not seen in the first pretrain raise in fit and pretrain."""
     X, y = _pretrain_data("classifier")
@@ -477,7 +457,6 @@ def test_classifier_unseen_classes_after_pretrain_raise():
     assert est.state == "fitted"
 
 
-@run_test
 @pytest.mark.parametrize("kind", KINDS)
 def test_failed_first_pretrain_leaves_no_pretrained_state(kind, monkeypatch):
     """Test a failed first pretrain can be retried, also with other labels."""
@@ -515,7 +494,6 @@ def _fixed_output_network(outputs):
     return _FixedOutput()
 
 
-@run_test
 @pytest.mark.parametrize(
     "params, outputs, expected",
     [
@@ -543,7 +521,6 @@ def test_classifier_proba_after_pretrain_is_valid(params, outputs, expected):
     np.testing.assert_array_almost_equal(proba, np.tile(expected, (len(X), 1)))
 
 
-@run_test
 def test_classifier_single_unseen_class_after_pretrain_raises():
     """Test fit with a single label not seen in pretrain raises, as for several."""
     X, y = _pretrain_data("classifier")
