@@ -4551,6 +4551,15 @@
       ]
     },
     {
+      "login": "ShivenduShivu",
+      "name": "Shivendu",
+      "avatar_url": "https://avatars.githubusercontent.com/u/85500483?v=4",
+      "profile": "https://github.com/ShivenduShivu",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
       "login": "Sinan53x",
       "name": "Sinan Turna",
       "avatar_url": "https://avatars.githubusercontent.com/u/189102964?v=4",
@@ -4558,15 +4567,6 @@
       "contributions": [
         "doc",
         "maintenance"
-      ]
-    },
-    {
-      "login": "ShivenduShivu",
-      "name": "Shivendu",
-      "avatar_url": "https://avatars.githubusercontent.com/u/85500483?v=4",
-      "profile": "https://github.com/ShivenduShivu",
-      "contributions": [
-        "code"
       ]
     }
   ]
