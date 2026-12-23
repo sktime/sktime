@@ -6,6 +6,7 @@ __authors__ = ["luca-miniati"]
 
 from collections.abc import Sequence
 
+import numpy as np
 import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
@@ -302,9 +303,10 @@ class MSTL(BaseTransformer):
         seasonal = self.seasonal_
 
         # ``periods`` is a user parameter and may be a single int, so coerce
-        # before iterating
+        # before iterating. np.ndim also leaves numpy arrays as they are, which
+        # are not instances of Sequence
         periods = self.periods
-        if not isinstance(periods, Sequence):
+        if np.ndim(periods) == 0:
             periods = [periods]
 
         fcsts = []

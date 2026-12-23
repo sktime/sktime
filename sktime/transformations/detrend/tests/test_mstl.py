@@ -3,6 +3,8 @@
 
 __author__ = ["krishna-t"]
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
@@ -102,28 +104,27 @@ def test_mstl_component_pipeline():
     not run_test_for_class([MSTL]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-@pytest.mark.parametrize("periods", [3, [3], [3, 12], (3, 12)])
-def test_inverse_transform_round_trip(periods):
-    """Test that inverse_transform recovers the series for any form of periods.
+@pytest.mark.parametrize(
+    "periods", [3, [3], [3, 12], (3, 12), np.array([3]), np.array([3, 12])]
+)
+def test_inverse_transform_restores_seasonality(periods):
+    """Test that inverse_transform restores seasonality for any form of periods.
 
-    ``_inverse_transform`` iterated ``self.periods`` directly, which is the raw
-    user parameter and may be a single int, and looked up a
-    ``seasonal_<period>`` column, which statsmodels only produces when there is
-    more than one period. A single period therefore raised ``TypeError`` when
-    given as an int and ``KeyError`` when given as a one element sequence.
+    A single period raised ``TypeError`` when given as an int, and ``KeyError``
+    when given as a one element sequence.
     """
-    import numpy as np
-    import pandas as pd
-
-    index = pd.date_range("2020-01-01", periods=40, freq="D")
-    X = pd.DataFrame({"a": np.linspace(1.0, 20.0, 40)}, index=index)
+    t = np.arange(48)
+    index = pd.date_range("2020-01-01", periods=48, freq="D")
+    seasonal = 3 * np.sin(2 * np.pi * t / 3) + 2 * np.sin(2 * np.pi * t / 12)
+    X = pd.DataFrame({"a": 0.1 * t + seasonal}, index=index)
 
     transformer = MSTL(periods=periods, return_components=False)
     Xt = transformer.fit_transform(X)
     Xi = transformer.inverse_transform(Xt)
 
-    np.testing.assert_allclose(
-        np.asarray(Xi, dtype=float).ravel(),
-        np.asarray(X, dtype=float).ravel(),
-        atol=1e-8,
-    )
+    X_values = X.to_numpy().ravel()
+
+    # transform must remove seasonality, otherwise the inverse is trivial
+    assert np.abs(np.asarray(Xt).ravel() - X_values).max() > 2
+    # the inverse uses naive seasonal forecasts, so it is only approximate
+    np.testing.assert_allclose(np.asarray(Xi).ravel(), X_values, atol=0.1)
