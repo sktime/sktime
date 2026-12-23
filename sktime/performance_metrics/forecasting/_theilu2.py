@@ -19,7 +19,7 @@ def _squared_difference(actual, predicted):
     Integers are subtracted as int64 first, so that small differences between
     very large values are not lost by rounding to float64.
     """
-    if actual.dtype.kind in "iu" and predicted.dtype.kind in "iu":
+    if np.result_type(actual, predicted).kind in "iu":
         difference = actual.astype("int64") - predicted.astype("int64")
         return difference.astype("float64") ** 2
     return (actual - predicted) ** 2
