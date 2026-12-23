@@ -565,44 +565,48 @@ class AutoResearchForecaster(BaseForecaster):
         description_method="basic",
         estimator_info="names",
     ):
-        assert estimator_info in {"names", "signatures", "docstrings"}, (
-            f"estimator_info must be one of 'names', 'signatures', or 'docstrings', "
-            f"got {estimator_info!r}"
-        )
+            self.model = model
+            self.n_iterations = n_iterations
+            self.n_blueprints = n_blueprints
+            self.n_fix_attempts = n_fix_attempts
+            self.api_params = api_params
+            self.system_prompt = system_prompt
+            self.refinement_prompt = refinement_prompt
+            self.cv = cv
+            self.llm_func = llm_func
+            self.description_method = description_method
+            self.estimator_info = estimator_info
+
+            super().__init__()
+
+    def __post_init__(self):
+        if self.estimator_info not in ("names", "signatures", "docstrings"):
+            raise ValueError(
+                f"estimator_info must be one of 'names', 'signatures', or 'docstrings', "
+                f"got {self.estimator_info!r}"
+            )
         # Validate description method
-        assert description_method in {"basic", "described_plot", "image"}, (
-            f"description_method must be one of 'basic', 'described_plot', or 'image', "
-            f"got {description_method!r}"
-        )
+        if self.description_method not in ("basic", "described_plot", "image"):
+            raise ValueError(
+                f"description_method must be one of 'basic', 'described_plot', or 'image', "
+                f"got {self.description_method!r}"
+            )
         # Warn if litellm does not recognise the model as vision-capable.
-        # The check can produce false-negatives for newer/custom models, so we
+        # The check can produce false-negatives for newer/custom models, so we 
         # treat it as a warning rather than a hard error.
-        if description_method in {"described_plot", "image"}:
+         
+        if self.description_method in {"described_plot", "image"}:
             import litellm
 
-            if not litellm.supports_vision(model=model):
+            if not litellm.supports_vision(model=self.model):
                 warnings.warn(
-                    f"Model '{model}' was not recognised as vision-capable by litellm. "
+                    f"Model '{self.model}' was not recognised as vision-capable by litellm. "
                     f"If the model does support vision (e.g. Gemma 4, LLaVA), "
                     f"you can ignore this warning. Otherwise switch to a vision model "
                     f"or use description_method='basic'.",
                     UserWarning,
                     stacklevel=2,
                 )
-
-        self.model = model
-        self.n_iterations = n_iterations
-        self.n_blueprints = n_blueprints
-        self.n_fix_attempts = n_fix_attempts
-        self.api_params = api_params
-        self.system_prompt = system_prompt
-        self.refinement_prompt = refinement_prompt
-        self.cv = cv
-        self.llm_func = llm_func
-        self.description_method = description_method
-        self.estimator_info = estimator_info
-
-        super().__init__()
 
     def _generate_blueprints(self, messages):
         """Ask the LLM to generate blueprints and parse the response."""
