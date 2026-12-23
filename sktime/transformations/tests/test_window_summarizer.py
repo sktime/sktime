@@ -394,3 +394,31 @@ def test_windowsummarizer_distinguishes_column_labels(target_cols, lagged, passt
     expected = pd.DataFrame({"1_lag_1": X[lagged].shift(), passthrough: X[passthrough]})
 
     pd.testing.assert_frame_equal(result, expected)
+
+
+@pytest.mark.parametrize("use_string_target", [False, True])
+def test_windowsummarizer_distinguishes_tuple_labels_on_panel(use_string_target):
+    """Test that tuple labels are selected as individual columns in panel data."""
+    tuple_label = (1, 2)
+    string_label = str(tuple_label)
+    index = pd.MultiIndex.from_product(
+        [["first", "second"], [0, 1]], names=["instance", "time"]
+    )
+    X = pd.DataFrame(
+        {tuple_label: [1.0, 2.0, 3.0, 4.0], string_label: [10.0, 20.0, 30.0, 40.0]},
+        index=index,
+    )
+    target_cols = [string_label] if use_string_target else None
+    lagged, passthrough = (
+        (string_label, tuple_label)
+        if use_string_target
+        else (tuple_label, string_label)
+    )
+    expected_lags = X[lagged].groupby(level="instance").shift()
+    expected = pd.DataFrame(
+        {f"{string_label}_lag_1": expected_lags, passthrough: X[passthrough]}
+    )
+
+    result = WindowSummarizer(target_cols=target_cols, n_jobs=1).fit_transform(X)
+
+    pd.testing.assert_frame_equal(result, expected)

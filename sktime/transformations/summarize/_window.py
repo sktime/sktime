@@ -353,7 +353,7 @@ class WindowSummarizer(BaseTransformer):
         for cols in target_cols:
             if isinstance(X.index, pd.MultiIndex):
                 hier_levels = list(range(X.index.nlevels - 1))
-                X_grouped = X.groupby(level=hier_levels)[cols]
+                X_grouped = X.groupby(level=hier_levels)[[cols]]
                 df = Parallel(n_jobs=self.n_jobs)(
                     delayed(_window_feature)(X_grouped, **kwargs, bfill=bfill)
                     for index, kwargs in func_dict.iterrows()
