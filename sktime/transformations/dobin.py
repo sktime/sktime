@@ -119,7 +119,8 @@ class DOBIN(BaseTransformer):
 
         self._X = X
 
-        assert all(X.apply(is_numeric_dtype, axis=0))
+        if not all(X.apply(is_numeric_dtype, axis=0)):
+            raise TypeError("All columns of X must be numeric")
 
         n_obs, n_dim = X.shape
 
