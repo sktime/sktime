@@ -59,10 +59,10 @@ class ThresholdDetector(BaseDetector):
 
         super().__init__()
 
-        if lower == "-upper" and upper is not None:
-            self._lower = -upper
+        if isinstance(lower, str) and lower == "-upper":
+            self._lower = -upper if upper is not None else None
         else:
-            self._lower = None
+            self._lower = lower
 
         if mode == "segments":
             self.set_tags(**{"task": "segmentation"})
