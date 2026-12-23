@@ -705,8 +705,11 @@ class T0Forecaster(BaseForecaster):
                 "in fit as well."
             )
 
-        past = self._X_fit.values[-context_len:]  # (context_len, n_covariates)
-        future = X.values[:horizon]  # (horizon, n_covariates)
+        # X may extend beyond y, so cut it at the end of the context
+        past = self._X_fit.loc[: self.cutoff[0]]
+        past = past.values[-context_len:]  # (context_len, n_covariates)
+        # match columns by name, the order may differ from fit
+        future = X[self._X_fit.columns].values[:horizon]  # (horizon, n_covariates)
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
         # to (n_covariates, ctx+horizon), then broadcast across the series batch

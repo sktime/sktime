@@ -329,6 +329,43 @@ def test_t0_forecaster_predict_proba_with_exogenous_and_update():
     ),
     reason="skip test if tfc-t0 dependencies are not installed",
 )
+def test_t0_forecaster_covariate_alignment():
+    """Covariates are matched by column name and to the time index of y."""
+    index = pd.date_range("2020-01-01", periods=25, freq="D")
+    y = pd.Series(np.arange(25, dtype=float), index=index, name="val")
+    X = pd.DataFrame(
+        {"b": np.arange(25, dtype=float), "a": np.arange(25, dtype=float) * -10},
+        index=index,
+    )
+
+    def _covariates(X_fit, X_update, X_pred):
+        forecaster = T0Forecaster(model_path=None, license_accepted=True)
+        forecaster.fit(y.iloc[:15], X=X_fit)
+        forecaster.update(y.iloc[15:20], X=X_update)
+        return forecaster._build_future_covariates(X_pred, 1, 20, 3)[0].numpy()
+
+    expected = X.iloc[:23].to_numpy().T
+    X_fit, X_update, X_pred = X.iloc[:15], X.iloc[15:20], X.iloc[20:23]
+
+    # column order differing from fit, in update and predict
+    swapped = _covariates(X_fit, X_update[["a", "b"]], X_pred[["a", "b"]])
+    np.testing.assert_array_equal(swapped, expected)
+
+    # X in fit and update reaching beyond the end of y
+    longer = _covariates(X, X.iloc[15:], X_pred)
+    np.testing.assert_array_equal(longer, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(T0Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies(
+        "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
+    ),
+    reason="skip test if tfc-t0 dependencies are not installed",
+)
 def test_t0_forecaster_failed_update_keeps_context():
     """An update with missing covariate columns raises and leaves state unchanged."""
     index = pd.date_range("2020-01-01", periods=20, freq="D")
