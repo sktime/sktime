@@ -352,3 +352,34 @@ def test_empirical_coverage_boundary_equality(y_true_vals, lower_vals, upper_val
         f"Expected coverage 1.0 but got {coverage}. "
         "True values on interval boundaries should be counted as covered."
     )
+
+
+@pytest.mark.parametrize(
+    "metric, expected",
+    [
+        (PinballLoss, [[0.1, 0.1], [0.4, 1.8]]),
+        (EmpiricalCoverage, [[1, 1], [0, 1]]),
+        (ConstraintViolation, [[0, 0], [2, 0]]),
+    ],
+)
+@pytest.mark.parametrize("score_average", [True, False])
+def test_evaluate_by_index_preserves_dates(metric, expected, score_average):
+    dates = pd.date_range("2026-01-01", periods=2, name="date")
+    y_true = pd.Series([10.0, 13.0], index=dates.rename("truth_date"))
+    if metric is PinballLoss:
+        forecasts = {("sales", 0.1): 9.0, ("sales", 0.9): 11.0}
+    else:
+        forecasts = {
+            ("sales", 0.5, "lower"): 9.0,
+            ("sales", 0.5, "upper"): 11.0,
+            ("sales", 0.9, "lower"): 8.0,
+            ("sales", 0.9, "upper"): 14.0,
+        }
+    y_pred = pd.DataFrame(forecasts, index=dates)
+
+    result = metric(score_average=score_average).evaluate_by_index(y_true, y_pred)
+
+    pd.testing.assert_index_equal(result.index, dates)
+    if score_average:
+        expected = np.mean(expected, axis=1)
+    np.testing.assert_allclose(result.to_numpy(), expected)
