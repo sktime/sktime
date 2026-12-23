@@ -26,12 +26,12 @@ def test_arar_forecaster_simple():
     forecaster.fit(y)
 
     # Make predictions
-    fh = [1, 2, 3, 4, 5]
+    fh = 5
     y_pred = forecaster.predict(fh=fh)
 
     # Check predictions
     assert isinstance(y_pred, pd.Series)
-    assert len(y_pred) == len(fh)
+    assert len(y_pred) == fh
     assert all(np.isfinite(y_pred))
 
 
@@ -49,12 +49,12 @@ def test_arar_forecaster_with_params():
     forecaster.fit(y)
 
     # Make predictions
-    fh = [1, 2, 3]
+    fh = 3
     y_pred = forecaster.predict(fh=fh)
 
     # Check predictions
     assert isinstance(y_pred, pd.Series)
-    assert len(y_pred) == len(fh)
+    assert len(y_pred) == fh
 
 
 @pytest.mark.skipif(
@@ -71,13 +71,13 @@ def test_arar_forecaster_prediction_intervals():
     forecaster.fit(y)
 
     # Make predictions with intervals
-    fh = [1, 2, 3]
+    fh = 3
     coverage = [0.80, 0.90]
     pred_int = forecaster.predict_interval(fh=fh, coverage=coverage)
 
     # Check prediction intervals
     assert isinstance(pred_int, pd.DataFrame)
-    assert pred_int.shape[0] == len(fh)
+    assert pred_int.shape[0] == fh
     assert pred_int.shape[1] == len(coverage) * 2  # lower and upper for each coverage
 
     # Check that lower bounds are less than upper bounds
@@ -99,13 +99,13 @@ def test_arar_forecaster_quantiles():
     forecaster.fit(y)
 
     # Make quantile predictions
-    fh = [1, 2, 3]
+    fh = 3
     alpha = [0.05, 0.5, 0.95]
     quantiles = forecaster.predict_quantiles(fh=fh, alpha=alpha)
 
     # Check quantiles
     assert isinstance(quantiles, pd.DataFrame)
-    assert quantiles.shape[0] == len(fh)
+    assert quantiles.shape[0] == fh
 
     # Check that quantiles are ordered (0.05 <= 0.5 <= 0.95)
     var_name = y.name if y.name is not None else 0
@@ -127,12 +127,12 @@ def test_arar_forecaster_short_series():
     forecaster.fit(y)
 
     # Make predictions
-    fh = [1, 2, 3]
+    fh = 3
     y_pred = forecaster.predict(fh=fh)
 
     # Check predictions
     assert isinstance(y_pred, pd.Series)
-    assert len(y_pred) == len(fh)
+    assert len(y_pred) == fh
     assert all(np.isfinite(y_pred))
 
 

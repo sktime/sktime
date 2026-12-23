@@ -562,7 +562,9 @@ class TimerS1Model(TimerS1PreTrainedModel):
         if use_cache:
             use_legacy_cache = not isinstance(past_key_values, Cache)
             if use_legacy_cache:
-                past_key_values = DynamicCache.from_legacy_cache(past_key_values)
+                # from_legacy_cache was removed in transformers 5,
+                # the constructor accepts the legacy format in >=4.56 and 5
+                past_key_values = DynamicCache(past_key_values)
             past_key_values_length = _get_usable_past_kv_length(
                 past_key_values, seq_length
             )
@@ -767,7 +769,7 @@ class TimerS1MTPLayer(nn.Module):
         if use_cache:
             next_cache = (
                 next_decoder_cache.to_legacy_cache()
-                if use_legacy_cache
+                if use_legacy_cache and hasattr(next_decoder_cache, "to_legacy_cache")
                 else next_decoder_cache
             )
 
@@ -1047,6 +1049,14 @@ class TimerS1ForPrediction(TimerS1PreTrainedModel, TSGenerationMixin):
                 attention_mask = attention_mask[:, -max_cache_length:]
 
         position_ids = kwargs.get("position_ids", None)
+        if (
+            position_ids is not None
+            and position_ids.shape[-1]
+            != input_ids.shape[-1] // self.config.input_token_len
+        ):
+            # transformers>=5 supplies time-step position ids during generation,
+            # while TimerS1 applies positional embeddings to input patches.
+            position_ids = None
         if attention_mask is not None and position_ids is None:
             position_ids = attention_mask.long().cumsum(-1) - 1
             position_ids.masked_fill_(attention_mask == 0, 1)
