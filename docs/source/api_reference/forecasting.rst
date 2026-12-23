@@ -665,6 +665,14 @@ Domain agnostic foundation models
 
     Chronos2Forecaster
 
+.. currentmodule:: sktime.forecasting.chronos3
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    Chronos3Forecaster
+
 .. currentmodule:: sktime.forecasting.cisco_tsm
 
 .. autosummary::
@@ -712,6 +720,14 @@ Domain agnostic foundation models
     :template: class.rst
 
     HFTransformersForecaster
+
+.. currentmodule:: sktime.forecasting.kumo
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    KumoForecaster
 
 .. currentmodule:: sktime.forecasting.lagllama
 
@@ -816,6 +832,14 @@ Domain agnostic foundation models
     :template: class.rst
 
     TEMPOForecaster
+
+.. currentmodule:: sktime.forecasting.tempopfn
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    TempoPFNForecaster
 
 .. currentmodule:: sktime.forecasting.time_llm
 
