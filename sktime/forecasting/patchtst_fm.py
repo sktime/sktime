@@ -71,7 +71,11 @@ class _CachedPatchTSTFM:
                 self.model = PatchTSTFMForPrediction.from_pretrained(
                     model_path, **kwargs
                 )
-            except GatedRepoError as exc:
+            except OSError as exc:
+                # transformers wraps GatedRepoError in a plain OSError
+                errors = (exc, exc.__cause__)
+                if not any(isinstance(e, GatedRepoError) for e in errors):
+                    raise
                 raise ValueError(
                     f"Access to checkpoint {model_path!r} is gated on Hugging Face. "
                     "Accept the model terms on Hugging Face and authenticate with "
