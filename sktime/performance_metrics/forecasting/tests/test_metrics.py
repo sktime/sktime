@@ -877,3 +877,22 @@ def test_theilu2_integer_overflow(method):
     )
 
     assert np.allclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_theilu2_large_integers():
+    """TheilU2 should keep small differences between very large integers."""
+    from sktime.performance_metrics.forecasting import TheilU2
+
+    # float64 cannot represent 2**53 + 1 exactly
+    base = 2**53
+    y_train = np.array([base - 1], dtype="int64")
+    y_true = np.array([base + 1, base + 1], dtype="int64")
+    y_pred = np.array([base, base], dtype="int64")
+
+    # squared forecast errors are 1, 1 and squared naive errors are 4, 0
+    result = TheilU2()(y_true, y_pred, y_train=y_train)
+    assert np.isclose(result, np.sqrt(0.5))
