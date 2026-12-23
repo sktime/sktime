@@ -853,3 +853,85 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values", [0.25, 0.75]])
+def test_rmsle_evaluate_by_index_single_observation(multioutput):
+    """Single-point RMSLE evaluate_by_index equals RMSLE and is finite."""
+    from sktime.performance_metrics.forecasting import MeanSquaredLogError
+
+    index = pd.period_range("2024-01", periods=1, freq="M", name="time")
+    y_true = pd.DataFrame({"a": [2.0], "b": [1.0]}, index=index)
+    y_pred = pd.DataFrame({"a": [3.0], "b": [4.0]}, index=index)
+    metric = MeanSquaredLogError(square_root=True, multioutput=multioutput)
+
+    result = metric.evaluate_by_index(y_true, y_pred)
+    expected_cols = np.abs(np.log1p(y_true) - np.log1p(y_pred))
+
+    pd.testing.assert_index_equal(result.index, index)
+    assert np.all(np.isfinite(result.to_numpy()))
+    if multioutput == "raw_values":
+        pd.testing.assert_frame_equal(result, expected_cols)
+    elif multioutput == "uniform_average":
+        expected = expected_cols.mean(axis=1)
+        np.testing.assert_allclose(result.to_numpy(), expected.to_numpy())
+        np.testing.assert_allclose(
+            result.to_numpy()[0], metric.evaluate(y_true, y_pred)
+        )
+    else:
+        expected = expected_cols.dot(multioutput)
+        np.testing.assert_allclose(result.to_numpy(), expected.to_numpy())
+        np.testing.assert_allclose(
+            result.to_numpy()[0], metric.evaluate(y_true, y_pred)
+        )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_rmsle_evaluate_by_index_single_observation_series():
+    """Single-point Series RMSLE is finite with and without sample_weight."""
+    from sktime.performance_metrics.forecasting import MeanSquaredLogError
+
+    y_true = pd.Series([2.0])
+    y_pred = pd.Series([3.0])
+    metric = MeanSquaredLogError(square_root=True)
+
+    by_index = metric.evaluate_by_index(y_true, y_pred)
+    assert np.all(np.isfinite(by_index.to_numpy()))
+    np.testing.assert_allclose(by_index.to_numpy(), [metric.evaluate(y_true, y_pred)])
+
+    w = np.array([2.5])
+    by_index_w = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
+    assert np.all(np.isfinite(by_index_w.to_numpy()))
+    # _get_weighted_df is applied after pseudo-value computation (see #12382).
+    np.testing.assert_allclose(
+        by_index_w.to_numpy(),
+        [w[0] * metric.evaluate(y_true, y_pred)],
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_rmsle_evaluate_by_index_extreme_magnitude_finite():
+    """Jackknife subtraction must remain finite under extreme magnitude spread."""
+    from sktime.performance_metrics.forecasting import MeanSquaredLogError
+
+    y_true = pd.Series([1e8, 0.0, 0.0, 0.0])
+    y_pred = pd.Series([0.0, 0.0, 0.0, 0.0])
+    metric = MeanSquaredLogError(square_root=True)
+
+    result = metric.evaluate_by_index(y_true, y_pred)
+    assert np.all(np.isfinite(result.to_numpy()))
+    # Leaving out index 0 leaves all zeros, so leave-one-out RMSLE is 0.0
+    # and pseudo_0 = n * rmsle - 0.
+    np.testing.assert_allclose(
+        result.iloc[0], len(y_true) * metric.evaluate(y_true, y_pred)
+    )
