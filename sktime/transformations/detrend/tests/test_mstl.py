@@ -105,13 +105,16 @@ def test_mstl_component_pipeline():
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize(
-    "periods", [3, [3], [3, 12], (3, 12), np.array([3]), np.array([3, 12])]
+    "periods",
+    [3, [3], [3, 12], (12, 3), np.array([3]), np.array([3, 12]), [3, 24]],
 )
 def test_inverse_transform_restores_seasonality(periods):
     """Test that inverse_transform restores seasonality for any form of periods.
 
     A single period raised ``TypeError`` when given as an int, and ``KeyError``
-    when given as a one element sequence.
+    when given as a one element sequence. The same happened if only one period was
+    left after ``statsmodels`` dropped those not shorter than half the series,
+    such as 24 here.
     """
     t = np.arange(48)
     index = pd.date_range("2020-01-01", periods=48, freq="D")

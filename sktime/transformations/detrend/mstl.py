@@ -6,7 +6,6 @@ __authors__ = ["luca-miniati"]
 
 from collections.abc import Sequence
 
-import numpy as np
 import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
@@ -233,14 +232,18 @@ class MSTL(BaseTransformer):
 
         self._X = X
 
-        self.mstl_ = _MSTL(
+        mstl = _MSTL(
             X,
             periods=self.periods,
             windows=self.windows,
             lmbda=self.lmbda,
             iterate=self.iterate,
             stl_kwargs=self.stl_kwargs,
-        ).fit()
+        )
+        # the periods of the seasonal components, in the order of the components
+        # statsmodels sorts the periods, and drops those too long for the series
+        self._fitted_periods = mstl.periods
+        self.mstl_ = mstl.fit()
 
         self.seasonal_ = _coerce_to_df(self.mstl_.seasonal)
         self.resid_ = pd.Series(self.mstl_.resid, index=X.index)
@@ -300,25 +303,15 @@ class MSTL(BaseTransformer):
         from sktime.forecasting.base import ForecastingHorizon
         from sktime.forecasting.naive import NaiveForecaster
 
-        seasonal = self.seasonal_
-
-        # ``periods`` is a user parameter and may be a single int, so coerce
-        # before iterating. np.ndim also leaves numpy arrays as they are, which
-        # are not instances of Sequence
-        periods = self.periods
-        if np.ndim(periods) == 0:
-            periods = [periods]
+        # columns are not looked up by name, since statsmodels returns "seasonal"
+        # instead of "seasonal_<period>" if there is only one component
+        components = [component for _, component in self.seasonal_.items()]
 
         fcsts = []
-        for period in periods:
+        for period, component in zip(self._fitted_periods, components):
             nf = NaiveForecaster(strategy="last", sp=period)
             fh = ForecastingHorizon(X.index, is_relative=False)
-            sp_ix = f"seasonal_{period}"
-            if sp_ix not in seasonal.columns:
-                # for a single period, statsmodels returns one unsuffixed
-                # "seasonal" column rather than "seasonal_<period>"
-                sp_ix = seasonal.columns[0]
-            nf_pred = nf.fit(seasonal[sp_ix], fh=fh).predict()
+            nf_pred = nf.fit(component, fh=fh).predict()
             fcsts.append(nf_pred)
         fcsts = pd.DataFrame(fcsts).T
         return X + fcsts.sum(axis=1)
