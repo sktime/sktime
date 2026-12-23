@@ -248,18 +248,22 @@ def test_reconcilerforecaster_update_transforms_y(method):
 )
 @pytest.mark.parametrize("method", ["mint_cov", "mint_shrink", "wls_var"])
 def test_reconcilerforecaster_update_overlap(method):
-    """Test that update accepts time points which were already seen."""
+    """Test that update replaces the residuals of time points already seen."""
     y = _bottom_hier_datagen(no_bottom_nodes=3, no_levels=1, random_seed=123)
     time = y.index.get_level_values(-1)
     times = time.unique()
-    y_train = y[time < times[-4]]
-
-    expected = ReconcilerForecaster(NaiveForecaster(), method=method)
-    expected.fit(y_train)
-    expected.update(y[time >= times[-4]])
 
     forecaster = ReconcilerForecaster(NaiveForecaster(), method=method)
-    forecaster.fit(y_train)
-    forecaster.update(y[time >= times[-6]])
+    forecaster.fit(y[time < times[-4]])
 
-    assert_frame_equal(forecaster.predict(fh=[1]), expected.predict(fh=[1]))
+    # the first two time points of y_new were seen in fit, with other values
+    y_new = Aggregator().fit_transform(2 * y[time >= times[-6]])
+    fh = ForecastingHorizon(times[-6:], is_relative=False)
+    new_residuals = y_new - forecaster.forecaster_.predict(fh=fh)
+    old_residuals = forecaster.residuals_
+    is_kept = old_residuals.index.get_level_values(-1) < times[-6]
+
+    forecaster.update(y_new)
+
+    expected = pd.concat([old_residuals[is_kept], new_residuals]).sort_index()
+    assert_frame_equal(forecaster.residuals_, expected)
