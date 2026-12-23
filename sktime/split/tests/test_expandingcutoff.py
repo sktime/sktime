@@ -326,3 +326,68 @@ def test_expandingcutoff_fh_int(fh_int, fh_list):
     for (train_a, test_a), (train_b, test_b) in zip(splits_int, splits_list):
         np.testing.assert_array_equal(train_a, train_b)
         np.testing.assert_array_equal(test_a, test_b)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingCutoffSplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("index_type", ["int", "datetime", "period"])
+@pytest.mark.parametrize("negative_cutoff", [True, False])
+def test_expandingcutoff_first_window_exceeds_y(index_type, negative_cutoff):
+    """Test error if first test window does not fit in y, see #12424."""
+    y = _make_series(n_timepoints=10, index_type=index_type, random_state=42)
+
+    # test window of length 2 starting at the second to last index fits exactly
+    cutoff = -2 if negative_cutoff else y.index[-2]
+    cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1, 2], step_length=1)
+    splits = list(cv.split(y))
+    assert len(splits) == 1
+    np.testing.assert_array_equal(splits[0][1], [8, 9])
+
+    # one step later, it does not
+    cutoff = -1 if negative_cutoff else y.index[-1]
+    cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1, 2], step_length=1)
+    with pytest.raises(ValueError, match="`fh` is incompatible"):
+        list(cv.split(y))
+    with pytest.raises(ValueError, match="`fh` is incompatible"):
+        cv.get_n_splits(y)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingCutoffSplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_expandingcutoff_cutoff_not_usable():
+    """Test informative errors if cutoff is missing or first in y, see #12424."""
+    y_int = pd.Series(np.arange(10.0))
+    y_dt = _make_series(n_timepoints=10, index_type="datetime", random_state=42)
+
+    for y, cutoff in [(y_int, 50), (y_dt, y_dt.index[-1] + pd.Timedelta(days=99))]:
+        cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1], step_length=1)
+        with pytest.raises(ValueError, match="not found in index"):
+            cv.get_cutoffs(y)
+
+    for y, cutoff in [(y_int, 0), (y_dt, y_dt.index[0]), (y_dt, 0)]:
+        cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1], step_length=1)
+        with pytest.raises(ValueError, match="training window would be empty"):
+            cv.get_cutoffs(y)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingCutoffSplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_expandingcutoff_in_sample_fh():
+    """Test that training windows stay within y for negative fh, see #12424."""
+    y = _make_series(n_timepoints=10, index_type="datetime", random_state=42)
+
+    cv = ExpandingCutoffSplitter(cutoff=5, fh=[-3], step_length=1)
+    splits = list(cv.split(y))
+    assert len(splits) == 6
+    np.testing.assert_array_equal(splits[-1][0], np.arange(10))
+    np.testing.assert_array_equal(splits[-1][1], [6])
+
+    cv = ExpandingCutoffSplitter(cutoff=12, fh=[-5], step_length=1)
+    with pytest.raises(ValueError, match="`fh` is incompatible"):
+        list(cv.split(y))
