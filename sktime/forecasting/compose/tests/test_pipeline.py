@@ -8,6 +8,7 @@ __all__ = []
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from sklearn.svm import SVR
 
@@ -15,6 +16,7 @@ from sktime.datasets import load_airline, load_longley
 from sktime.datatypes import get_examples
 from sktime.datatypes._utilities import get_window
 from sktime.forecasting.compose import (
+    DirectReductionForecaster,
     ForecastingPipeline,
     TransformedTargetForecaster,
     YfromX,
@@ -39,6 +41,7 @@ from sktime.transformations.hierarchical.aggregate import Aggregator
 from sktime.transformations.impute import Imputer
 from sktime.transformations.lag import Lag
 from sktime.transformations.outlier_detection import HampelFilter
+from sktime.transformations.subset import IndexSubset
 from sktime.utils._testing.estimator_checks import _assert_array_almost_equal
 from sktime.utils._testing.series import _make_series
 from sktime.utils.estimators import MockForecaster
@@ -243,6 +246,32 @@ def test_pipeline_with_dimension_changing_transformer():
 
     # fit
     gscv.fit(train_model, X=X_train)
+
+
+def test_pipeline_reduction_predict_with_exogenous_history():
+    """Predict with extra historical exogenous rows after differencing the target."""
+    index = pd.period_range("2000-01", periods=10, freq="M")
+    X = pd.DataFrame(
+        {"x": [0.0, 4.0, 1.0, 8.0, 3.0, 7.0, 2.0, 5.0, 6.0, 9.0]}, index=index
+    )
+    target = (2 * X["x"] + 1).cumsum().rename("y")
+    pipeline = TransformedTargetForecaster(
+        [
+            Differencer(lags=1, na_handling="drop_na"),
+            ForecastingPipeline(
+                [
+                    IndexSubset(index_treatment="remove"),
+                    DirectReductionForecaster(
+                        LinearRegression(), window_length=2, X_treatment="concurrent"
+                    ),
+                ]
+            ),
+        ]
+    ).fit(target.iloc[:8], X.iloc[:8], fh=[1, 2])
+
+    expected = target.iloc[8:]
+    pd.testing.assert_series_equal(pipeline.predict(X=X.iloc[8:]), expected)
+    pd.testing.assert_series_equal(pipeline.predict(X=X), expected)
 
 
 @pytest.mark.skipif(
