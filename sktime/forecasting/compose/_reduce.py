@@ -2757,21 +2757,6 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
 
         return y_pred
 
-    @staticmethod
-    def _asfreq_freq(y):
-        """Return the frequency alias to pass to ``asfreq`` for ``y``, or None.
-
-        ``ForecastingHorizon.freq`` reports the ``DatetimeIndex`` offset alias,
-        e.g. ``"ME"`` for monthly. ``PeriodIndex.asfreq`` only accepts period
-        aliases, e.g. ``"M"``, and raises on ``"ME"``. Where the index carries a
-        frequency of its own, use that, so the alias always matches the index.
-        """
-        index = y.index
-        if index.nlevels > 1:
-            index = index.get_level_values(-1)
-
-        return getattr(index, "freqstr", None)
-
     def _predict_out_of_sample(self, X_pool, fh):
         """Recursive reducer: predict out of sample (ahead of cutoff)."""
         # very similar to _predict_concurrent of DirectReductionForecaster - refactor?
@@ -2796,8 +2781,14 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         y_plus_preds = self._cur_y
         y_pred_list = []
 
+        # fh.freq is an offset alias, e.g., "ME", but asfreq on a PeriodIndex
+        # only accepts period aliases, e.g., "M"
+        freq = getattr(self.fh, "freq", None)
+        y_time_index = y_plus_preds.index.get_level_values(-1)
+        if isinstance(y_time_index, pd.PeriodIndex):
+            freq = y_time_index.freqstr
+
         for _ in y_lags_no_gaps:
-            freq = self._asfreq_freq(y_plus_preds)
             if freq is not None:
                 y_plus_preds = apply_method_per_series(
                     y_plus_preds,
