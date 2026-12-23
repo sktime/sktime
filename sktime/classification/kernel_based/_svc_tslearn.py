@@ -5,7 +5,7 @@ from sktime.classification.base import BaseClassifier
 
 
 class TimeSeriesSVCTslearn(_TslearnAdapter, BaseClassifier):
-    """Time Series Suppoer Vector Classifier, from tslearn.
+    """Time Series Support Vector Classifier, from tslearn.
 
     Direct interface to ``tslearn.svm.svm.TimeSeriesSVC``.
 
@@ -119,6 +119,17 @@ class TimeSeriesSVCTslearn(_TslearnAdapter, BaseClassifier):
 
     svm_estimator_ : sklearn.svm.SVC
         The underlying sklearn estimator
+
+    Examples
+    --------
+    >>> from sktime.classification.kernel_based import TimeSeriesSVCTslearn
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, y_train = load_unit_test(split="train", return_X_y=True)
+    >>> X_test, y_test = load_unit_test(split="test", return_X_y=True)
+    >>> clf = TimeSeriesSVCTslearn()
+    >>> clf.fit(X_train, y_train)
+    TimeSeriesSVCTslearn(...)
+    >>> y_pred = clf.predict(X_test)
     """
 
     _tags = {
