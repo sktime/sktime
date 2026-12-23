@@ -41,6 +41,7 @@ def test_initialized_model():
             "num_train_epochs": 1,
             "output_dir": "test_output",
             "per_device_train_batch_size": 4,
+            "use_cpu": True,
         },
     )
 

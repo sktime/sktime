@@ -603,6 +603,7 @@ class HFTransformersForecaster(BaseForecaster):
             "num_train_epochs": 1,
             "output_dir": "test_output",
             "per_device_train_batch_size": 32,
+            "use_cpu": True,
         }
 
         base_config = {
