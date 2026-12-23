@@ -165,6 +165,10 @@ def test_t0_forecaster_update_context_length_truncation():
     ),
     reason="skip test if tfc-t0 dependencies are not installed",
 )
+@pytest.mark.skipif(
+    not _check_soft_dependencies("skpro>=2.14", severity="none"),
+    reason="skip test if skpro>=2.14 is not installed",
+)
 @pytest.mark.parametrize("multivariate", [False, True])
 def test_t0_forecaster_predict_proba_consistent_with_predict_quantiles(multivariate):
     """predict_proba HistogramQPD quantiles match predict_quantiles and predict."""
@@ -221,6 +225,10 @@ def test_t0_forecaster_predict_proba_consistent_with_predict_quantiles(multivari
         "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
     ),
     reason="skip test if tfc-t0 dependencies are not installed",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies("skpro>=2.14", severity="none"),
+    reason="skip test if skpro>=2.14 is not installed",
 )
 def test_t0_forecaster_predict_proba_long_horizon_consistent():
     """Long-horizon rollouts (horizon > max_horizon) stay consistent across outputs."""
@@ -280,6 +288,10 @@ def test_t0_forecaster_predict_proba_long_horizon_consistent():
         "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
     ),
     reason="skip test if tfc-t0 dependencies are not installed",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies("skpro>=2.14", severity="none"),
+    reason="skip test if skpro>=2.14 is not installed",
 )
 def test_t0_forecaster_predict_proba_with_exogenous_and_update():
     """Exogenous predict_proba and update work under default remember_data=False."""
@@ -355,6 +367,35 @@ def test_t0_forecaster_covariate_alignment():
     longer = _covariates(X, X.iloc[15:], X_pred)
     np.testing.assert_array_equal(longer, expected)
 
+    # Extra timestamps in X inside the context/horizon windows are ignored by date
+    extra_idx = index.union(pd.date_range("2020-01-01 12:00", periods=24, freq="D"))
+    X_extra = X.reindex(extra_idx).fillna(-999.0)
+    with_extra = _covariates(X_extra, X_extra.loc["2020-01-16":], X_extra)
+    np.testing.assert_array_equal(with_extra, expected)
+
+    # Missing context timestamp raises ValueError instead of shifting covariates
+    forecaster = T0Forecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y.iloc[:15], X=X.iloc[:15].drop(index[5]))
+    with pytest.raises(ValueError, match="missing timestamps"):
+        forecaster._build_future_covariates(X_pred, 1, 15, 3)
+
+    # Missing horizon timestamp raises ValueError instead of shifting covariates
+    forecaster_ok = T0Forecaster(model_path=None, license_accepted=True)
+    forecaster_ok.fit(y.iloc[:15], X=X.iloc[:15])
+    with pytest.raises(ValueError, match="missing timestamps"):
+        forecaster_ok._build_future_covariates(X.iloc[15:20].drop(index[16]), 1, 15, 3)
+
+    # context_length bounds stored _X_fit while preserving rows after cutoff
+    forecaster_bounded = T0Forecaster(
+        model_path=None, license_accepted=True, context_length=10
+    )
+    forecaster_bounded.fit(y.iloc[:15], X=X)
+    assert forecaster_bounded._X_fit.index[0] == index[5]
+    assert forecaster_bounded._X_fit.index[-1] == index[-1]
+    forecaster_bounded.update(y.iloc[15:20], X=X.iloc[15:])
+    assert forecaster_bounded._X_fit.index[0] == index[10]
+    assert forecaster_bounded._X_fit.index[-1] == index[-1]
+
 
 @pytest.mark.skipif(
     not run_test_for_class(T0Forecaster),
@@ -374,9 +415,11 @@ def test_t0_forecaster_failed_update_keeps_context():
 
     forecaster = T0Forecaster(model_path=None, license_accepted=True)
     forecaster.fit(y.iloc[:15], X=X.iloc[:15])
+    orig_cutoff = forecaster.cutoff
 
     with pytest.raises(KeyError):
         forecaster.update(y.iloc[15:], X=X.iloc[15:][["a"]])
 
+    assert forecaster.cutoff == orig_cutoff
     assert forecaster.context_.shape == (1, 15)
     assert forecaster._X_fit.shape == (15, 2)

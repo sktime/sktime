@@ -343,11 +343,18 @@ class T0Forecaster(BaseForecaster):
 
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
+        self._context_index = context.index
         self._y_index_names = y.index.names
 
         # store past covariates for _build_future_covariates; the base class
         # only maintains self._X when the "remember_data" config is True
         self._X_fit = X
+        if (
+            X is not None
+            and self.context_length is not None
+            and type(X.index) is type(context.index)
+        ):
+            self._X_fit = X.loc[context.index[0] :]
         return self
 
     def _predict(self, fh, X):
@@ -630,6 +637,28 @@ class T0Forecaster(BaseForecaster):
         pred_out = fh.to_absolute(self.cutoff)._values
         return q_values, levels, index, pred_out
 
+    def _check_update_covariates(self, X):
+        """Validate that update covariates match the fitted covariate schema."""
+        fit_has_covariates = getattr(self, "_X_fit", None) is not None
+        if fit_has_covariates != (X is not None):
+            raise ValueError(
+                "Inconsistent exogenous data: fit and update must either "
+                "both provide X or both omit it. T0 conditions forecasts "
+                "on covariates spanning the full context window, so "
+                "covariate presence must match between fit and update."
+            )
+
+        if X is not None:
+            # select fitted columns so a missing column raises KeyError
+            return X[self._X_fit.columns]
+        return None
+
+    def _update_y_X(self, y=None, X=None):
+        """Validate update covariates before the base class advances cutoff."""
+        if self.is_fitted and not self._is_vectorized and y is not None:
+            self._check_update_covariates(X)
+        super()._update_y_X(y=y, X=X)
+
     def _update(self, y, X=None, update_params=True):
         """Update forecaster with new observations, extending the context series.
 
@@ -655,31 +684,27 @@ class T0Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
-        fit_has_covariates = getattr(self, "_X_fit", None) is not None
-        if fit_has_covariates != (X is not None):
-            raise ValueError(
-                "Inconsistent exogenous data: fit and update must either "
-                "both provide X or both omit it. T0 conditions forecasts "
-                "on covariates spanning the full context window, so "
-                "covariate presence must match between fit and update."
-            )
-
-        # select fitted columns first, so a mismatch raises before any state changes
-        if X is not None:
-            X = X[self._X_fit.columns]
+        X = self._check_update_covariates(X)
 
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
+        self._context_index = self._context_index.append(y.index)
 
         if (
             self.context_length is not None
             and self.context_.shape[1] > self.context_length
         ):
             self.context_ = self.context_[:, -self.context_length :]
+            self._context_index = self._context_index[-self.context_length :]
 
         # keep the stored past covariates aligned with the extended context
         if X is not None:
             self._X_fit = update_data(self._X_fit, X)
+            if self.context_length is not None and type(self._X_fit.index) is type(
+                self._context_index
+            ):
+                # drop rows older than the context window while keeping future rows
+                self._X_fit = self._X_fit.loc[self._context_index[0] :]
 
         return self
 
@@ -705,11 +730,34 @@ class T0Forecaster(BaseForecaster):
                 "in fit as well."
             )
 
-        # X may extend beyond y, so cut it at the end of the context
-        past = self._X_fit.loc[: self.cutoff[0]]
-        past = past.values[-context_len:]  # (context_len, n_covariates)
+        context_index = self._context_index[-context_len:]
+        if context_index.isin(self._X_fit.index).all():
+            past = self._X_fit.loc[context_index].values
+        elif type(context_index) is type(self._X_fit.index):
+            missing = context_index.difference(self._X_fit.index)
+            raise ValueError(
+                "Covariate data X is missing timestamps required for the "
+                f"context window: {list(missing)}."
+            )
+        else:
+            past = self._X_fit.values[-context_len:]
+
         # match columns by name, the order may differ from fit
-        future = X[self._X_fit.columns].values[:horizon]  # (horizon, n_covariates)
+        future_X = X[self._X_fit.columns]
+        horizon_index = (
+            ForecastingHorizon(range(1, horizon + 1)).to_absolute(self.cutoff)._values
+        )
+        if horizon_index.isin(future_X.index).all():
+            future = future_X.loc[horizon_index].values
+        elif type(horizon_index) is type(future_X.index):
+            missing = horizon_index.difference(future_X.index)
+            raise ValueError(
+                "Covariate data X is missing timestamps required for the "
+                f"forecast horizon: {list(missing)}."
+            )
+        else:
+            future = future_X.values[:horizon]
+
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
         # to (n_covariates, ctx+horizon), then broadcast across the series batch
