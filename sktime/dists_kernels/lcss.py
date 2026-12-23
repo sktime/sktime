@@ -42,6 +42,29 @@ class LcssTslearn(_TslearnPwTrafoAdapter, BasePairwiseTransformerPanel):
             Similar Multidimensional Trajectories", In Proceedings of the
             18th International Conference on Data Engineering (ICDE '02).
             IEEE Computer Society, USA, 673.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from sktime.dists_kernels.lcss import LcssTslearn
+    >>> X = np.array([
+    ...     [[0.0, 1.0, 2.0, 3.0]],
+    ...     [[0.0, 1.0, 2.5, 5.0]],
+    ...     [[10.0, 11.0, 12.0, 13.0]],
+    ... ])
+    >>> trafo = LcssTslearn(eps=1.0)  # doctest: +SKIP
+    >>> trafo.transform(X)  # doctest: +SKIP
+    array([[1.  , 0.75, 0.  ],
+           [0.75, 1.  , 0.  ],
+           [0.  , 0.  , 1.  ]])
+    >>> X2 = np.array([
+    ...     [[0.0, 1.0, 2.0, 3.0]],
+    ...     [[0.0, 1.5, 5.0, 10.0]],
+    ... ])
+    >>> trafo.transform(X, X2)  # doctest: +SKIP
+    array([[1.  , 0.5 ],
+           [0.75, 0.75],
+           [0.  , 0.25]])
     """
 
     _tags = {
