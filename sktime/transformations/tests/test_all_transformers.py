@@ -262,7 +262,7 @@ class TestAllTransformers(TransformerFixtureGenerator, QuickTester):
         used within do not support categorical.
         """
         X = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]})
-        y = pd.DataFrame({"var_1": [i for i in range(17)]})
+        y = pd.DataFrame({"var_1": [*range(17)]})
 
         index = _categorical_test_index(object_instance)
         if index is not None:
