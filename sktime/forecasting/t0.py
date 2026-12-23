@@ -664,6 +664,10 @@ class T0Forecaster(BaseForecaster):
                 "covariate presence must match between fit and update."
             )
 
+        # select fitted columns first, so a mismatch raises before any state changes
+        if X is not None:
+            X = X[self._X_fit.columns]
+
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
 
@@ -675,7 +679,7 @@ class T0Forecaster(BaseForecaster):
 
         # keep the stored past covariates aligned with the extended context
         if X is not None:
-            self._X_fit = update_data(getattr(self, "_X_fit", None), X)
+            self._X_fit = update_data(self._X_fit, X)
 
         return self
 

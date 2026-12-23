@@ -317,3 +317,29 @@ def test_t0_forecaster_predict_proba_with_exogenous_and_update():
     )
     with pytest.raises(ValueError, match="X was not provided in fit"):
         forecaster_no_x.predict_proba(fh=[1, 2], X=X.iloc[15:17])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(T0Forecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.skipif(
+    not _check_soft_dependencies(
+        "tfc-t0", "torch", "einops", "rotary-embedding-torch", severity="none"
+    ),
+    reason="skip test if tfc-t0 dependencies are not installed",
+)
+def test_t0_forecaster_failed_update_keeps_context():
+    """An update with missing covariate columns raises and leaves state unchanged."""
+    index = pd.date_range("2020-01-01", periods=20, freq="D")
+    y = pd.Series(np.arange(20, dtype=float), index=index, name="val")
+    X = pd.DataFrame({"a": np.arange(20.0), "b": np.ones(20)}, index=index)
+
+    forecaster = T0Forecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y.iloc[:15], X=X.iloc[:15])
+
+    with pytest.raises(KeyError):
+        forecaster.update(y.iloc[15:], X=X.iloc[15:][["a"]])
+
+    assert forecaster.context_.shape == (1, 15)
+    assert forecaster._X_fit.shape == (15, 2)
