@@ -994,6 +994,14 @@ Intermittent time series forecasters
 
     Croston
 
+.. currentmodule:: sktime.forecasting.esld
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ESLD
+
 .. currentmodule:: sktime.forecasting.statsforecast
 
 .. autosummary::
