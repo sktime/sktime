@@ -2,7 +2,7 @@
 
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
-__author__ = ["SimonBlanke"]
+__author__ = ["SimonBlanke", "shubham5080"]
 
 import numpy as np
 import pytest
@@ -213,3 +213,95 @@ def test_state_aware_tuner_sequence_preserves_pretraining():
 
     assert candidate.is_fitted
     np.testing.assert_almost_equal(candidate.global_mean_, pretrain_mean)
+
+
+def test_non_underscore_tag_attr_survives_reset_and_clone():
+    """Attrs in pretrain:fitted_params without trailing ``_`` are protected (#11502).
+
+    PyTorch adapters keep weights on ``self.network`` (no trailing underscore).
+    That attribute must survive ``_reset_at("pretrained")`` and clone, otherwise
+    a second ``fit`` after ``pretrain`` silently rebuilds the network.
+    """
+    forecaster = _make_pretrained_dummy()
+    sentinel = {"weights": [1.0, 2.0]}
+    forecaster.network = sentinel
+    forecaster.set_tags(
+        **{
+            "pretrain:fitted_params": [
+                "network",
+                "global_mean_",
+                "n_pretrain_instances_",
+            ]
+        }
+    )
+    # simulate what _pretrain_and_track does for tag-listed attrs
+    if "network" not in forecaster._pretrained_attrs:
+        forecaster._pretrained_attrs.append("network")
+
+    forecaster.fit(_make_series(n_timepoints=20), fh=[1, 2, 3])
+    assert forecaster.network is sentinel
+
+    # second fit triggers _reset_at("pretrained") on the fitted estimator
+    forecaster.fit(_make_series(n_timepoints=20), fh=[1, 2, 3])
+    assert forecaster.network is sentinel
+
+    cloned = forecaster.clone()
+    assert cloned.network == sentinel
+    assert "network" in cloned._pretrained_attrs
+
+
+def test_rbf_pretrain_pred_len_survives_refit_and_clone_pretrain():
+    """Pretrained RBF keeps pred_len across refit; cloned pretrain can update."""
+    pytest.importorskip("torch")
+    from sktime.forecasting.rbf import RBFForecaster
+
+    y_panel = _make_panel()
+    y = _make_series(n_timepoints=24)
+    forecaster = RBFForecaster(
+        mode="direct", pred_len=3, epochs=1, window_length=4, batch_size=4
+    )
+    forecaster.pretrain(y_panel, fh=[1, 2, 3])
+    assert forecaster._pretrain_pred_len == 3
+
+    forecaster.fit(y, fh=[1, 2])
+    # second fit used to fail: network kept 3 outputs, targets rebuilt as 2
+    forecaster.fit(y, fh=[1, 2])
+    assert forecaster._pretrain_pred_len == 3
+    assert forecaster.network.pred_len == 3
+    pred = forecaster.predict(fh=[1, 2, 3])
+    assert len(pred) == 3
+
+    cloned = forecaster.clone()
+    assert cloned._pretrain_pred_len == 3
+    cloned.pretrain(y_panel, fh=[1, 2, 3])
+    assert cloned.state == "pretrained"
+
+
+def test_ltsf_transformer_pretrain_metadata_survives_refit():
+    """LTSF Transformer keeps _pred_len metadata with the pretrained network."""
+    pytest.importorskip("torch")
+    from sktime.forecasting.ltsf import LTSFTransformerForecaster
+
+    y_panel = _make_panel()
+    y = _make_series(n_timepoints=24)
+    forecaster = LTSFTransformerForecaster(
+        seq_len=6,
+        context_len=3,
+        pred_len=3,
+        num_epochs=1,
+        batch_size=4,
+        d_model=8,
+        n_heads=2,
+        d_ff=16,
+        e_layers=1,
+        d_layers=1,
+    )
+    forecaster.pretrain(y_panel, fh=[1, 2, 3])
+    network_before = forecaster.network
+    forecaster.fit(y, fh=[1, 2, 3])
+    assert forecaster.network is network_before
+    forecaster.fit(y, fh=[1, 2, 3])
+    assert forecaster.network is network_before
+    assert forecaster._pred_len == 3
+    assert forecaster._temporal_encoding is True
+    assert len(forecaster.predict(fh=[1, 2, 3])) == 3

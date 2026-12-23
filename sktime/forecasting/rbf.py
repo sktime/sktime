@@ -406,6 +406,12 @@ class RBFForecaster(BaseDeepNetworkPyTorch):
         all_series = _get_series_from_panel(y)
         dataloader = self._build_panel_dataloader(y, all_series, pred_len)
 
+        # Clone copies ``network`` but not criterion/optimizer.
+        if getattr(self, "network", None) is None:
+            self.network = self._build_network(pred_len)
+        self._criterion = self._instantiate_criterion()
+        self._optimizer = self._instantiate_optimizer()
+
         self.network.train()
         for epoch in range(self.epochs):
             self._run_epoch(epoch, dataloader)
