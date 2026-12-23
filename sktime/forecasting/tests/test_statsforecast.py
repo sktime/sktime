@@ -11,7 +11,11 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
+from sktime.forecasting.statsforecast import (
+    StatsForecastAutoCES,
+    StatsForecastCrostonOptimized,
+    StatsForecastMSTL,
+)
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -125,3 +129,41 @@ def test_constant_series_prediction_with_ces() -> None:
 
     # StatsForecast switches from CES to Naive if the series is constant
     assert np.all(dummy_future_predictions == 2)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastCrostonOptimized),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_croston_optimized_forecast():
+    """Match StatsForecast at the requested steps of an intermittent series."""
+    from statsforecast.models import CrostonOptimized
+
+    y = pd.Series([0, 3, 0, 0, 6, 1, 0, 4, 0, 0, 0, 2], dtype=float)
+    model = StatsForecastCrostonOptimized()
+    assert not model.get_tag("capability:pred_int")
+
+    actual = model.fit(y).predict(fh=[1, 3, 6])
+    mean = CrostonOptimized().fit(y.to_numpy()).predict(h=6)["mean"]
+    expected = pd.Series(mean[[0, 2, 5]], index=[12, 14, 17])
+    pd.testing.assert_series_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastCrostonOptimized),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_croston_optimized_intervals():
+    """Match StatsForecast's conformal prediction bounds."""
+    from statsforecast.models import CrostonOptimized
+    from statsforecast.utils import ConformalIntervals
+
+    y = pd.Series([0, 2, 0, 0, 5, 0, 3, 0] * 4, dtype=float, name="demand")
+    intervals = ConformalIntervals(h=2, n_windows=3)
+    model = StatsForecastCrostonOptimized(prediction_intervals=intervals)
+    actual = model.fit(y).predict_interval(fh=[1, 2], coverage=0.9)
+
+    reference = CrostonOptimized(prediction_intervals=intervals)
+    expected = reference.fit(y.to_numpy()).predict(h=2, level=[90])
+    np.testing.assert_allclose(actual["demand", 0.9, "lower"], expected["lo-90"])
+    np.testing.assert_allclose(actual["demand", 0.9, "upper"], expected["hi-90"])
