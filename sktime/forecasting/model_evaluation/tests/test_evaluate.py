@@ -22,9 +22,7 @@ from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import KFold
 
 from sktime.datasets import load_airline, load_longley
-
-# from sktime.exceptions import FitFailedWarning
-# commented out until bugs are resolved, see test_evaluate_error_score
+from sktime.exceptions import FitFailedWarning
 from sktime.forecasting.arima import ARIMA, AutoARIMA
 from sktime.forecasting.base._base import BaseForecaster
 from sktime.forecasting.compose._reduce import DirectReductionForecaster
@@ -37,6 +35,7 @@ from sktime.forecasting.model_evaluation._functions import (
 )
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.tests._config import TEST_FHS, TEST_STEP_LENGTHS_INT
+from sktime.performance_metrics.base import BaseMetric
 from sktime.performance_metrics.forecasting import (
     MeanAbsoluteError,
     MeanAbsolutePercentageError,
@@ -518,6 +517,91 @@ def test_evaluate_error_score(
     if error_score == "raise":
         with pytest.raises(Exception):  # noqa: B017
             evaluate(**args)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(evaluate),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("interval_first", [True, False])
+@pytest.mark.parametrize("coverage", [None, 0.8])
+@pytest.mark.parametrize("error_score", [np.nan, -1.5])
+def test_evaluate_data_after_metric_failure(interval_first, coverage, error_score):
+    """Keep each prediction with the method that produced it after a failure."""
+
+    class IntegerMetric(BaseMetric):
+        """Return an integer before a subsequent scorer fails."""
+
+        name = "integer_score"
+
+        def evaluate(self, y_true, y_pred, **kwargs):
+            """Return a fixed integer score."""
+            return 1
+
+    scores = [IntervalWidth(multioutput=0.975, coverage=coverage), CRPS()]
+    if not interval_first:
+        scores.reverse()
+    scoring = [IntegerMetric(), *scores]
+
+    with pytest.warns(FitFailedWarning):
+        result = evaluate(
+            forecaster=NaiveForecaster(),
+            cv=ExpandingWindowSplitter(initial_window=4, fh=1),
+            y=load_airline().iloc[:5],
+            scoring=scoring,
+            return_data=True,
+            error_score=error_score,
+        )
+
+    fold = result.iloc[0]
+    assert isinstance(fold["y_pred"], pd.Series)
+    assert isinstance(fold["y_pred_interval"], pd.DataFrame)
+    np.testing.assert_equal(
+        fold[[f"test_{metric.name}" for metric in scoring]].to_numpy(dtype=float),
+        np.full(len(scoring), error_score),
+    )
+    if interval_first:
+        assert result["y_pred_proba"].isna().all()
+        assert result["y_pred_proba"].dtype == object
+        assert pd.isna(fold["pred_proba_time"])
+    else:
+        assert isinstance(fold["y_pred_proba"].mean(), pd.DataFrame)
+        assert pd.notna(fold["pred_proba_time"])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(evaluate)
+    or not _check_soft_dependencies("dask", "pyarrow", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("backend", ["dask", "dask_lazy"])
+def test_evaluate_dask_data_after_metric_failure(backend):
+    """Keep Dask column names consistent when repeated metrics use arguments."""
+    import dask
+
+    scoring = [
+        IntervalWidth(coverage=0.2),
+        IntervalWidth(multioutput=0.975, coverage=0.8),
+    ]
+
+    with (
+        dask.config.set({"dataframe.convert-string": False}),
+        pytest.warns(FitFailedWarning),
+    ):
+        result = evaluate(
+            forecaster=NaiveForecaster(),
+            cv=ExpandingWindowSplitter(initial_window=4, fh=1),
+            y=load_airline().iloc[:5],
+            scoring=scoring,
+            return_data=True,
+            backend=backend,
+        )
+        if backend == "dask_lazy":
+            result = result.compute()
+
+    for coverage in [0.2, 0.8]:
+        assert result[f"test_IntervalWidth_{coverage}"].isna().all()
+        assert isinstance(result[f"y_pred_interval_{coverage}"].iloc[0], pd.DataFrame)
 
 
 @pytest.mark.skipif(
