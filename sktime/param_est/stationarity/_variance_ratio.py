@@ -12,10 +12,10 @@ class StationarityVarianceRatio(BaseParamFitter):
 
     Direct interface to ``VarianceRatio`` test from the ``arch`` package.
 
-    Uses ``arch.unitroot.VarianceRatio`` as a test for unit roots,
+    Uses ``arch.unitroot.VarianceRatio`` as a test for random walks,
     and derives a boolean statement whether a series is stationary.
 
-    Also returns test results for the unit root test as fitted parameters.
+    Also returns test results for the variance ratio test as fitted parameters.
 
     Parameters
     ----------
@@ -41,8 +41,15 @@ class StationarityVarianceRatio(BaseParamFitter):
     ----------
     stationary_ : bool
         whether the series in ``fit`` is stationary according to the test
-        more precisely, whether the null of the variance ratio test is accepted at
-        ``p_threshold``
+        more precisely, whether the null of the variance ratio test (random walk)
+        is rejected with a variance ratio below one, i.e., a one-sided test at
+        nominal level ``p_threshold / 2``, since ``pvalue_`` is two-sided.
+        The variance ratio test is a test of the random walk hypothesis, not a
+        unit root test. Unit root series with negatively autocorrelated
+        increments can be reported as stationary, as can series that are
+        stationary around a linear trend; smooth or strongly persistent
+        stationary series can be reported as non-stationary, in particular at
+        small ``lags`` or for short series.
     test_statistic_ : float
         The VR test statistic, of running ``VarianceRatio`` on ``y`` in ``fit``
     pvalue_ : float : float
@@ -60,7 +67,7 @@ class StationarityVarianceRatio(BaseParamFitter):
     >>> sty_est.fit(X)  # doctest: +SKIP
     StationarityVarianceRatio(...)
     >>> sty_est.get_fitted_params()["stationary"]  # doctest: +SKIP
-    True
+    False
     """
 
     _tags = {
@@ -126,7 +133,7 @@ class StationarityVarianceRatio(BaseParamFitter):
         )
         self.test_statistic_ = result.stat
         self.pvalue_ = result.pvalue
-        self.stationary_ = result.pvalue > p_threshold
+        self.stationary_ = result.pvalue <= p_threshold and result.stat < 0
         self.used_lag_ = result._lags
 
         return self
