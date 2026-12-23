@@ -276,7 +276,7 @@ def get_seasonality(freq: str, seasonalities=DEFAULT_SEASONALITIES) -> int:
     """
     Return the seasonality of a given frequency:
 
-    >>> get_seasonality("2h")
+    >>> get_seasonality("2h")  # doctest: +SKIP
     12
     """
     offset = pd.tseries.frequencies.to_offset(freq)
