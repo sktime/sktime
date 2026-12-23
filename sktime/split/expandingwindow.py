@@ -52,8 +52,8 @@ class ExpandingWindowSplitter(BaseWindowSplitter):
     >>> from sktime.split import ExpandingWindowSplitter
     >>> ts = np.arange(10)
     >>> splitter = ExpandingWindowSplitter(fh=[2, 4], initial_window=5, step_length=2)
-    >>> list(splitter.split(ts)) # doctest: +SKIP
-    '[(array([0, 1, 2, 3, 4]), array([6, 8]))]'
+    >>> [(train.tolist(), test.tolist()) for train, test in splitter.split(ts)]
+    [([0, 1, 2, 3, 4], [6, 8])]
     """
 
     def __init__(self, fh=1, initial_window=10, step_length=1):
