@@ -153,6 +153,35 @@ def test_tempopfn_update_without_freq():
     not run_test_for_class(TempoPFNForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize(
+    "freq, expected, warns",
+    [
+        ("W-SUN", "W", False),
+        ("W-MON", "W", True),
+        ("QE-MAR", "Q", False),
+        ("QE-FEB", "Q", True),
+        ("QS-OCT", "Q", False),
+        ("QS-FEB", "Q", True),
+        ("YE-DEC", "A", False),
+        ("YE-JUN", "A", True),
+        ("YS-JAN", "A", False),
+        ("YS-APR", "A", True),
+    ],
+)
+def test_tempopfn_anchored_frequencies(freq, expected, warns):
+    """Anchors that TempoPFN's calendar would shift give a warning."""
+    offset = pd.tseries.frequencies.to_offset(freq)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        mapped = _to_tempopfn_freq(offset, None)
+    assert mapped.value == expected
+    assert any("anchor" in str(w.message) for w in record) == warns
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_tempopfn_probabilistic_consistency():
     """Median, quantiles, clamped intervals and distribution agree."""
     pytest.importorskip("skpro")

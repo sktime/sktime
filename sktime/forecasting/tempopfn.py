@@ -44,8 +44,10 @@ class TempoPFNForecaster(BaseForecaster):
     start-anchored aliases (``MS``, ``QS``, ``YS``) map directly, as do ``60min``
     (to ``h``) and ``1440min`` (to ``D``). Other minute multiples, business
     and multi-step frequencies (e.g. ``B``, ``C``, ``BMS``, ``BME``, ``2h``)
-    are approximated by the nearest calendar unit with a warning. Integer and
-    ``RangeIndex`` series use a synthetic daily calendar starting on
+    are approximated by the nearest calendar unit with a warning. Anchored
+    frequencies are mapped to weeks ending on Sunday and to calendar quarters and
+    years, with a warning if the anchor differs, e.g. ``W-MON`` or ``QE-FEB``.
+    Integer and ``RangeIndex`` series use a synthetic daily calendar starting on
     ``1700-01-01``. Regular datetime indices without a frequency raise a
     ``ValueError``.
 
@@ -301,6 +303,20 @@ class TempoPFNForecaster(BaseForecaster):
         ]
 
 
+# anchors that give the same calendar as TempoPFN's W-SUN, QE-DEC and YE-DEC
+_QUARTER_END = ("MAR", "JUN", "SEP", "DEC")
+_MATCHING_ANCHORS = {
+    "W": ("SUN",),
+    "Q": _QUARTER_END,
+    "QE": _QUARTER_END,
+    "QS": ("JAN", "APR", "JUL", "OCT"),
+    "A": ("DEC",),
+    "Y": ("DEC",),
+    "YE": ("DEC",),
+    "YS": ("JAN",),
+}
+
+
 def _to_tempopfn_freq(offset, obj):
     """Map a pandas frequency offset to the closest TempoPFN ``Frequency``."""
     from sktime.libs.tempopfn.frequency import Frequency, parse_frequency
@@ -312,7 +328,7 @@ def _to_tempopfn_freq(offset, obj):
             "but the index of y has none."
         )
     freqstr = offset.freqstr
-    base = offset.name.split("-")[0]
+    base, _, anchor = offset.rule_code.partition("-")
     if base == "min":
         # upstream maps every minute multiple it does not know, e.g. 60min, to 1min
         minutes = {
@@ -337,6 +353,12 @@ def _to_tempopfn_freq(offset, obj):
         warn(
             f"TempoPFN has no '{freqstr}' frequency, calendar features use "
             f"'{base}' steps instead.",
+            obj=obj,
+        )
+    if anchor and anchor not in _MATCHING_ANCHORS.get(base, (anchor,)):
+        warn(
+            f"TempoPFN has no '{freqstr}' frequency, calendar features ignore the "
+            f"anchor '{anchor}' and use the default '{base}' calendar.",
             obj=obj,
         )
     try:
