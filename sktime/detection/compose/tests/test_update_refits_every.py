@@ -1,11 +1,37 @@
 """Tests for UpdateRefitsEveryDetector."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
+from sktime.detection.base import BaseDetector
 from sktime.detection.compose import UpdateRefitsEveryDetector
 from sktime.detection.dummy import DummyRegularAnomalies
 from sktime.tests.test_switch import run_test_for_class
+
+
+class _RecordingDetector(BaseDetector):
+    """Detector that records the data it gets in fit and update."""
+
+    _tags = {
+        "fit_is_empty": False,
+        "capability:update": True,
+        "task": "anomaly_detection",
+        "learning_type": "unsupervised",
+    }
+
+    def _fit(self, X, y=None):
+        self.fit_X_ = X
+        self.fit_y_ = y
+        self.updates_ = []
+        return self
+
+    def _update(self, X, y=None):
+        self.updates_.append((X, y))
+        return self
+
+    def _predict(self, X):
+        return pd.Series([], dtype="int64")
 
 
 @pytest.mark.skipif(
@@ -144,3 +170,274 @@ def test_update_with_repeated_dates_raises():
 
     with pytest.raises(ValueError, match="repeat or go back"):
         detector.update(X.iloc[3:])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_refit_interval_zero_refits_every_update():
+    """With the default refit_interval=0, every update refits."""
+    X = pd.DataFrame({"a": range(16)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector())
+    detector.fit(X.iloc[:10])
+
+    for n_rows in [13, 16]:
+        inner_before = detector.detector_
+        detector.update(X.iloc[n_rows - 3 : n_rows])
+
+        assert detector.detector_ is not inner_before
+        pd.testing.assert_frame_equal(detector.detector_.fit_X_, X.iloc[:n_rows])
+        assert detector.detector_.updates_ == []
+        assert detector.n_rows_last_refit_ == n_rows
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_int_refit_interval_updates_then_refits():
+    """An int refit_interval refits only after that many new rows."""
+    X = pd.DataFrame({"a": range(19)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=5)
+    detector.fit(X.iloc[:10])
+    inner = detector.detector_
+
+    # 3 rows since the last refit, 3 < 5, so detector_ is updated
+    detector.update(X.iloc[10:13])
+    assert detector.detector_ is inner
+    assert len(inner.updates_) == 1
+    pd.testing.assert_frame_equal(inner.fit_X_, X.iloc[:10])
+
+    # 6 rows since the last refit, 6 >= 5, so it refits on all 16 rows
+    detector.update(X.iloc[13:16])
+    assert detector.detector_ is not inner
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X.iloc[:16])
+    assert detector.n_rows_last_refit_ == 16
+
+    # 3 rows since the last refit again, so detector_ is updated
+    inner = detector.detector_
+    detector.update(X.iloc[16:19])
+    assert detector.detector_ is inner
+    assert len(inner.updates_) == 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_refit_at_exact_interval():
+    """It refits when exactly refit_interval rows came in since the last refit."""
+    X = pd.DataFrame({"a": range(14)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=4)
+    detector.fit(X.iloc[:10])
+    inner = detector.detector_
+
+    detector.update(X.iloc[10:12])
+    assert detector.detector_ is inner
+
+    detector.update(X.iloc[12:14])
+    assert detector.detector_ is not inner
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_update_between_refits_gets_new_rows_with_stored_index():
+    """Between refits, a chunk that restarts at 0 gets the stored index labels."""
+    X0 = pd.DataFrame({"a": range(10)}, dtype=float)
+    X1 = pd.DataFrame({"a": range(10, 13)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=5)
+    detector.fit(X0)
+    detector.update(X1)
+
+    X_passed, _ = detector.detector_.updates_[0]
+    X_expected = pd.DataFrame({"a": range(10, 13)}, index=range(10, 13), dtype=float)
+    pd.testing.assert_frame_equal(X_passed, X_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_update_between_refits_passes_y_and_refit_gets_all_events():
+    """Between refits y is passed as given, the next refit gets all events."""
+    X = pd.DataFrame({"a": range(16)}, dtype=float)
+    y0 = pd.DataFrame({"ilocs": [2]})
+    y1 = pd.DataFrame({"ilocs": [1]})
+    y2 = pd.DataFrame({"ilocs": [0]})
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=5)
+    detector.fit(X.iloc[:10], y0)
+
+    # ilocs of y1 point into the new chunk, so they are not shifted
+    detector.update(X.iloc[10:13], y1)
+    _, y_passed = detector.detector_.updates_[0]
+    pd.testing.assert_frame_equal(y_passed, y1)
+
+    # 6 rows since the last refit, the refit gets all events, shifted
+    detector.update(X.iloc[13:16], y2)
+    y_expected = pd.DataFrame({"ilocs": [2, 11, 13]})
+    pd.testing.assert_frame_equal(detector.detector_.fit_y_, y_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_timedelta_refit_interval_with_dates():
+    """A pd.Timedelta refit_interval refits after that much time."""
+    dates = pd.date_range("2020-01-01", periods=13, freq="h")
+    X = pd.DataFrame({"a": range(13)}, index=dates, dtype=float)
+
+    refit_interval = pd.Timedelta("3h")
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
+    detector.fit(X.iloc[:10])
+    inner = detector.detector_
+
+    # 2 hours since the last refit, 2h < 3h, so detector_ is updated
+    detector.update(X.iloc[10:12])
+    assert detector.detector_ is inner
+
+    # 3 hours since the last refit, so it refits on all 13 rows
+    detector.update(X.iloc[12:13])
+    assert detector.detector_ is not inner
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X, check_freq=False)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_int_refit_interval_with_dates_counts_rows():
+    """With dates, an int refit_interval counts rows, not time."""
+    dates = pd.to_datetime(
+        [
+            "2020-01-01",
+            "2020-01-02",
+            "2020-01-03",
+            "2020-01-04",
+            "2020-01-05",
+            "2020-06-01",
+            "2020-12-01",
+            "2021-01-01",
+        ]
+    )
+    X = pd.DataFrame({"a": range(8)}, index=dates, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=3)
+    detector.fit(X.iloc[:5])
+    inner = detector.detector_
+
+    # months passed, but only 2 rows, 2 < 3, so detector_ is updated
+    detector.update(X.iloc[5:7])
+    assert detector.detector_ is inner
+
+    # 3 rows since the last refit, so it refits
+    detector.update(X.iloc[7:8])
+    assert detector.detector_ is not inner
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_timedelta_refit_interval_with_integer_index_raises():
+    """A pd.Timedelta refit_interval needs a DatetimeIndex."""
+    X = pd.DataFrame({"a": range(10)}, dtype=float)
+
+    refit_interval = pd.Timedelta("3h")
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
+    with pytest.raises(ValueError, match="DatetimeIndex"):
+        detector.fit(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_np_timedelta64_refit_interval_is_time_span():
+    """A np.timedelta64 refit_interval is a time span, not a row count."""
+    dates = pd.date_range("2020-01-01", periods=16, freq="30min")
+    X = pd.DataFrame({"a": range(16)}, index=dates, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(
+        _RecordingDetector(), refit_interval=np.timedelta64(3, "h")
+    )
+    detector.fit(X.iloc[:10])
+    inner = detector.detector_
+
+    # 4 rows, but only 2 hours since the last refit, so detector_ is updated
+    detector.update(X.iloc[10:14])
+    assert detector.detector_ is inner
+
+    # 3 hours since the last refit, so it refits on all 16 rows
+    detector.update(X.iloc[14:16])
+    assert detector.detector_ is not inner
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X, check_freq=False)
+
+    # same as pd.Timedelta, it needs a DatetimeIndex
+    with pytest.raises(ValueError, match="DatetimeIndex"):
+        detector.fit(X.reset_index(drop=True))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("refit_interval", [-1, 2.5, "3", True])
+def test_invalid_refit_interval_raises(refit_interval):
+    """A negative, float, string or bool refit_interval raises in fit."""
+    X = pd.DataFrame({"a": range(10)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
+    with pytest.raises(ValueError, match="refit_interval"):
+        detector.fit(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fit_resets_refit_counter():
+    """A new fit starts counting rows since the last refit again."""
+    X = pd.DataFrame({"a": range(23)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=5)
+    detector.fit(X.iloc[:10])
+    detector.update(X.iloc[10:13])
+
+    detector.fit(X.iloc[:20])
+    assert detector.n_rows_last_refit_ == 20
+    inner = detector.detector_
+
+    # 3 rows since the new fit, 3 < 5, so detector_ is updated
+    detector.update(X.iloc[20:23])
+    assert detector.detector_ is inner
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_renumbered_stored_index_forces_refit():
+    """If the stored rows are renumbered, it refits instead of updating."""
+    X0 = pd.DataFrame({"a": range(10)}, index=range(10, 20), dtype=float)
+    X1 = pd.DataFrame({"a": range(10, 13)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval=5)
+    detector.fit(X0)
+    inner = detector.detector_
+
+    # the index goes back, so labels 10..19 become 0..9 and would clash
+    # with the new rows 10..12 in detector_, so it refits on all 13 rows
+    detector.update(X1)
+    assert detector.detector_ is not inner
+    X_expected = pd.DataFrame({"a": range(13)}, dtype=float)
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X_expected)
