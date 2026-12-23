@@ -60,7 +60,7 @@ class GAKernel(_TslearnPwTrafoAdapter, BasePairwiseTransformerPanel):
 
     def _get_tslearn_pwtrafo(self):
         """Adapter method to get tslearn pwtrafo."""
-        from tslearn.metrics.softdtw_variants import cdist_gak
+        from tslearn.metrics import cdist_gak
 
         return cdist_gak
 

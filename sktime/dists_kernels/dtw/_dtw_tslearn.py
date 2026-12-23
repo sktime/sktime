@@ -83,7 +83,7 @@ class DtwDistTslearn(_TslearnPwTrafoAdapter, BasePairwiseTransformerPanel):
 
     def _get_tslearn_pwtrafo(self):
         """Adapter method to get tslearn pwtrafo."""
-        from tslearn.metrics.dtw_variants import cdist_dtw
+        from tslearn.metrics import cdist_dtw
 
         return cdist_dtw
 
