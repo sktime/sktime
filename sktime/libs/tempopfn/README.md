@@ -40,6 +40,18 @@ This fork keeps only the files needed to forecast.
 - Upstream `SyntaxWarning` in `gated_deltaproduct.py` (a string called as a
   function) fixed.
 
+## Upstream behaviour kept as is
+
+These are visible in the vendored code, but changing them would move forecasts away
+from upstream, or only affects options the released checkpoint does not use.
+
+- Index features are divided by their maximum over the history or horizon range, so
+  a forecast for the same step can change slightly with the largest step requested.
+- Calendars that end after 2200, or that `validate_frequency_safety` rejects, are
+  moved to a safe start date.
+- `use_auto_seasonality` has no effect, since the model does not pass it any values.
+- `MinMaxScaler` does not skip missing values. The checkpoint uses `custom_robust`.
+
 ## Numerical parity
 
 Verified on an NVIDIA L4 GPU against unmodified `automl/TempoPFN@5969ec6`

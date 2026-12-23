@@ -51,6 +51,10 @@ class TempoPFNForecaster(BaseForecaster):
     ``1700-01-01``. Regular datetime indices without a frequency raise a
     ``ValueError``.
 
+    As in the upstream model, some calendar features are scaled by their maximum
+    over the forecast range. The forecast for a given step can therefore change
+    slightly with the largest step in ``fh``.
+
     Parameters
     ----------
     model_path : str or None, default="AutoML-org/TempoPFN"
