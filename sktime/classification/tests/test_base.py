@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, StratifiedKFold
 
 from sktime.classification.base import BaseClassifier
 from sktime.classification.deep_learning.base import BaseDeepClassifier
@@ -424,7 +424,7 @@ def test_fit_predict_cv(method, y_multivariate):
     assert not clf.is_fitted
 
     _assert_array_almost_equal(y_pred_cv_int, y_pred_cv_obj)
-    assert -1 not in y_pred_cv_int
+    assert not np.any(np.asarray(y_pred_cv_int) == -1)
 
     assert len(y) == len(y_pred_cv_int)
 
@@ -442,6 +442,72 @@ def test_fit_predict_cv(method, y_multivariate):
     y_pred_normal = getattr(clf.fit(X, y), normal_method)(X)
 
     _assert_array_almost_equal(y_pred_normal, y_pred_cv_obj_fit)
+
+
+def _fit_predict_by_fold(clf, X, y, cv, method):
+    """Expected output of fit_predict with cv, for X numpy3D and y numpy1D."""
+    classes = np.unique(y)
+    y_pred = [None] * len(y)
+    for train_ix, test_ix in cv.split(X, y):
+        clf_fold = clf.clone().fit(X[train_ix], y[train_ix])
+        for i in test_ix:
+            y_pred[i] = getattr(clf_fold, method)(X[[i]])[0]
+            if method == "predict_proba":
+                # columns should be all classes, including those not in the fold
+                proba = dict(zip(clf_fold.classes_, y_pred[i]))
+                y_pred[i] = [proba.get(c, 0) for c in classes]
+    return np.array(y_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.classification", "sktime.base"]),
+    reason="test only if anything in classification or base module has changed",
+)
+@pytest.mark.parametrize("cv", [KFold(3), StratifiedKFold(3)])
+@pytest.mark.parametrize("y_container", [np.asarray, pd.Series, pd.DataFrame])
+@pytest.mark.parametrize("labels", [[0, 1, 2], ["a", "bb", "ccc"], [False, True, True]])
+@pytest.mark.parametrize("method", ["predict", "predict_proba"])
+def test_fit_predict_cv_label_types(method, labels, y_container, cv):
+    """Test fit_predict, fit_predict_proba with cv for different types of labels.
+
+    ``y`` is sorted, so with ``KFold(3)``, each fold has a class not seen in training.
+    """
+    X = _make_panel(n_instances=12, random_state=42, return_mtype="numpy3D")
+    y = np.repeat(labels, 4)
+    clf = KNeighborsTimeSeriesClassifier()
+
+    y_pred = getattr(clf, f"fit_{method}")(X, y_container(y), cv=cv, change_state=False)
+    y_expected = _fit_predict_by_fold(clf, X, y, cv, method)
+
+    assert isinstance(y_pred, np.ndarray)
+    np.testing.assert_array_equal(y_pred, y_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.classification", "sktime.base"]),
+    reason="test only if anything in classification or base module has changed",
+)
+@pytest.mark.parametrize("as_numpy", [True, False])
+@pytest.mark.parametrize("method", ["predict", "predict_proba"])
+def test_fit_predict_cv_multioutput(method, as_numpy):
+    """Test that fit_predict with cv is applied by column for multioutput y."""
+    X = _make_panel(n_instances=12, random_state=42, return_mtype="numpy3D")
+    y = pd.DataFrame({"a": np.repeat([0, 1, 2], 4), "b": np.tile([0, 1], 6)})
+    y.index = y.index + 42
+    clf = KNeighborsTimeSeriesClassifier()
+    cv = KFold(3)
+
+    y_passed = y.to_numpy() if as_numpy else y
+    y_pred = getattr(clf, f"fit_{method}")(X, y_passed, cv=cv, change_state=False)
+    y_expected = [
+        _fit_predict_by_fold(clf, X, y[col].to_numpy(), cv, method) for col in y
+    ]
+
+    assert isinstance(y_pred, pd.DataFrame)
+    np.testing.assert_array_equal(y_pred, np.column_stack(y_expected))
+    if not as_numpy:
+        assert y_pred.index.equals(y.index)
+        assert list(y_pred.columns.get_level_values(0).unique()) == ["a", "b"]
 
 
 @pytest.mark.skipif(
@@ -477,9 +543,10 @@ def test_predict_single_class(method):
     not run_test_module_changed("sktime.classification"),
     reason="test only if anything in sktime.classification module has changed",
 )
+@pytest.mark.parametrize("change_state", [True, False])
 @pytest.mark.parametrize("cv", [None, KFold(3, random_state=42, shuffle=True)])
 @pytest.mark.parametrize("method", ["fit_predict", "fit_predict_proba"])
-def test_fit_predict_single_class(method, cv):
+def test_fit_predict_single_class(method, cv, change_state):
     """Test return of fit_predict/_proba in case only single class seen in fit."""
     X, y = make_classification_problem()
     y[:] = 42
@@ -487,7 +554,7 @@ def test_fit_predict_single_class(method, cv):
 
     clf = KNeighborsTimeSeriesClassifier()
 
-    y_pred = getattr(clf, method)(X, y, cv=cv, change_state=False)
+    y_pred = getattr(clf, method)(X, y, cv=cv, change_state=change_state)
 
     if method == "fit_predict":
         assert isinstance(y_pred, np.ndarray)

@@ -10,6 +10,7 @@ BaseRegressor
 __author__ = ["fkiraly"]
 __all__ = ["BasePanelMixin"]
 
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
@@ -301,17 +302,34 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
             )
 
             y_cols = self._y_metadata["feature_names"]
+            return self._concat_y_cols(y_preds, y_cols, methodname)
 
-            if isinstance(y_preds[0], np.ndarray):
-                y_preds_df = [pd.DataFrame(y_pred) for y_pred in y_preds]
-                y_pred = pd.concat(y_preds_df, axis=1, keys=y_cols)
-                if methodname == "predict":
-                    # to avoid column MultiIndex with duplicated label
-                    y_pred.columns = y_cols
-            else:  # pd.DataFrame
-                y_pred = pd.concat(y_preds, axis=1, keys=y_cols)
+    def _concat_y_cols(self, y_preds, y_cols, methodname):
+        """Concatenate predictions for the single columns of a multioutput y.
 
-            return y_pred
+        Parameters
+        ----------
+        y_preds : list of np.ndarray or pd.DataFrame
+            predictions, one element per column of y
+        y_cols : list
+            names of the columns of y
+        methodname : str, "predict" or "predict_proba"
+            name of the method that returned the predictions
+
+        Returns
+        -------
+        y_pred : pd.DataFrame
+        """
+        if isinstance(y_preds[0], np.ndarray):
+            y_preds_df = [pd.DataFrame(y_pred) for y_pred in y_preds]
+            y_pred = pd.concat(y_preds_df, axis=1, keys=y_cols)
+            if methodname == "predict":
+                # to avoid column MultiIndex with duplicated label
+                y_pred.columns = y_cols
+        else:  # pd.DataFrame
+            y_pred = pd.concat(y_preds, axis=1, keys=y_cols)
+
+        return y_pred
 
     def _fit_predict_boilerplate(
         self,
@@ -327,7 +345,7 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
 
         from sktime.datatypes import convert
 
-        if isinstance(cv, int):
+        if isinstance(cv, Integral):
             random_state = getattr(self, "random_state", None)
             cv = KFold(cv, random_state=random_state, shuffle=True)
 
@@ -344,17 +362,20 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
             self.fit(X, y)
 
         # we now know that cv is an sklearn splitter
-        X, y = self._internal_convert(X, y)
+        # if change_state=False, est is a clone, so _check_y does not write to self
+        _, y_metadata = est._check_y(y)
+        y_mtype = y_metadata["mtype"]
+        y_uni = y_metadata["is_univariate"]
+        if y_uni:
+            y = convert(y, from_type=y_mtype, to_type="numpy1D", as_scitype="Table")
+
+        X = self._internal_convert(X)
         X_metadata = self._check_input(
             X, y, return_metadata=self.METADATA_REQ_IN_CHECKS
         )
         X_mtype = X_metadata["mtype"]
         # Check this estimator can handle characteristics
         self._check_capabilities(X_metadata)
-
-        # handle single class case
-        if len(self._class_dictionary) == 1:
-            return self._single_class_y_pred(X)
 
         # Convert data to format easily usable for applying cv
         if isinstance(X, np.ndarray):
@@ -374,26 +395,74 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
                 store_behaviour="freeze",
             )
 
-        y_preds = []
-        tt_ixx = []
-
         if isinstance(X, pd.DataFrame) and isinstance(X.index, pd.MultiIndex):
             X_ix = X.index.get_level_values(0).unique()
         else:
             X_ix = np.arange(len(X))
 
-        for tr_idx, tt_idx in cv.split(X_ix):
+        # stratified splitters require y
+        splits = list(cv.split(X_ix, y))
+
+        if y_uni or self.get_tag("capability:multioutput"):
+            y_preds = self._fit_predict_splits(X, y, splits, method)
+        else:
+            # loop over the columns of y, output has the same format as in predict
+            y_df = convert(
+                y, from_type=y_mtype, to_type="pd_DataFrame_Table", as_scitype="Table"
+            )
+            y_preds_cols = [
+                self._fit_predict_splits(X, y_df.iloc[:, i].to_numpy(), splits, method)
+                for i in range(y_df.shape[1])
+            ]
+            y_cols = y_metadata["feature_names"]
+            y_preds = [
+                self._concat_y_cols(y_preds_split, y_cols, method)
+                for y_preds_split in zip(*y_preds_cols)
+            ]
+
+        if return_type == "single_y_pred":
+            return self._pool(y_preds, [tt_idx for _, tt_idx in splits], y)
+        else:
+            return y_preds
+
+    def _fit_predict_splits(self, X, y, splits, method):
+        """Fit to the training fold and predict the test fold, for each split.
+
+        Parameters
+        ----------
+        X : pd.DataFrame or np.ndarray
+            see ``_subset`` for the supported types
+        y : 1D np.ndarray, or multioutput y of type supported by ``_subset``
+        splits : list of tuple of np.ndarray
+            integer indices of training and test instances
+        method : str, "predict" or "predict_proba"
+
+        Returns
+        -------
+        y_preds : list of np.ndarray or pd.DataFrame
+            predictions for the test folds, one element per split
+            for ``predict_proba`` and 1D ``y``, columns are all classes in ``y``
+        """
+        y_preds = []
+        for tr_idx, tt_idx in splits:
             X_train = self._subset(X, tr_idx)
             X_test = self._subset(X, tt_idx)
             y_train = self._subset(y, tr_idx)
             fitted_est = self.clone().fit(X_train, y_train)
-            y_preds.append(getattr(fitted_est, method)(X_test))
-            tt_ixx.append(tt_idx)
+            y_pred = getattr(fitted_est, method)(X_test)
 
-        if return_type == "single_y_pred":
-            return self._pool(y_preds, tt_ixx, y)
-        else:
-            return y_preds
+            if method == "predict_proba" and np.ndim(y) == 1:
+                classes = np.unique(y)
+                in_train = np.isin(classes, fitted_est.classes_)
+                if not in_train.all():
+                    # probability is zero for classes not in the training fold
+                    y_proba = np.zeros((len(y_pred), len(classes)))
+                    y_proba[:, in_train] = y_pred
+                    y_pred = y_proba
+
+            y_preds.append(y_pred)
+
+        return y_preds
 
     def _subset(self, obj, ix):
         """Subset input data by ix, for use in fit_predict_boilerplate.
@@ -426,29 +495,38 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
         ----------
         y_preds : list of np.ndarray or pd.DataFrame
             list of predictions from cv splits
-        tt_ixx : list of np.ndarray or pd.DataFrame
-            list of test indices from cv splits
+        tt_ixx : list of np.ndarray
+            list of integer test indices from cv splits
+        y : np.ndarray, pd.DataFrame, or pd.Series
+            y passed to fit_predict_boilerplate, determines length and index
 
         Returns
         -------
-        y_pred : np.ndarray, pooled predictions
+        y_pred : np.ndarray or pd.DataFrame, pooled predictions
+            instances which are not in any test fold are marked by -1
         """
-        y_pred = y_preds[0]
-        if isinstance(y_pred, (pd.DataFrame, pd.Series)):
-            for i in range(1, len(y_preds)):
-                y_pred = y_pred.combine_first(y_preds[i])
-            y_pred = y_pred.reindex(y.index).fillna(-1)
-        else:  # if isinstance(y_pred, np.ndarray)
-            if y_pred.ndim == 1:
-                sh = y.shape
-            else:
-                sh = (y.shape[0], y_pred.shape[1])
-            y_pred = -np.ones(sh, dtype=y_pred.dtype)
-            for i, ix in enumerate(tt_ixx):
-                y_preds_i = y_preds[i]
-                if y_pred.ndim == 1:
-                    y_preds_i = y_preds_i.reshape(-1)
-                y_pred[ix] = y_preds_i
+        ix = np.concatenate(tt_ixx)
+        is_pandas = isinstance(y_preds[0], pd.DataFrame)
+
+        # instances which are not in any test fold are marked by -1
+        ix_missing = np.setdiff1d(np.arange(len(y)), ix)
+        if len(ix_missing) > 0:
+            sh = (len(ix_missing), *y_preds[0].shape[1:])
+            missing = np.full(sh, -1, dtype="int8")
+            if is_pandas:
+                missing = pd.DataFrame(missing, columns=y_preds[0].columns)
+            y_preds = [*y_preds, missing]
+            ix = np.concatenate([ix, ix_missing])
+
+        # for each instance in y, location of the last prediction for it
+        loc = np.empty(len(y), dtype=int)
+        loc[ix] = np.arange(len(ix))
+
+        if is_pandas:
+            y_pred = pd.concat(y_preds).iloc[loc]
+            y_pred.index = getattr(y, "index", pd.RangeIndex(len(y)))
+        else:
+            y_pred = np.concatenate(y_preds)[loc]
         return y_pred
 
     def _check_convert_X_for_predict(self, X):
