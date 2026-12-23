@@ -2336,6 +2336,17 @@
       ]
     },
     {
+      "login": "ayaan-goel",
+      "name": "Ayaan Goel",
+      "avatar_url": "https://avatars.githubusercontent.com/u/145151789?v=4",
+      "profile": "https://github.com/ayaan-goel",
+      "contributions": [
+        "bug",
+        "code",
+        "test"
+      ]
+    },
+    {
       "login": "davidgilbertson",
       "name": "David Gilbertson",
       "avatar_url": "https://avatars.githubusercontent.com/u/4443482?v=4",
@@ -4570,14 +4581,14 @@
       ]
     },
     {
-      "login": "ayaan-goel",
-      "name": "Ayaan Goel",
-      "avatar_url": "https://avatars.githubusercontent.com/u/145151789?v=4",
-      "profile": "https://github.com/ayaan-goel",
+      "login": "aryamanDutta",
+      "name": "Aryaman Dutta",
+      "avatar_url": "https://avatars.githubusercontent.com/u/72984320?v=4",
+      "profile": "https://github.com/aryamanDutta",
       "contributions": [
-        "bug",
         "code",
-        "test"
+        "bug",
+        "maintenance"
       ]
     }
   ]

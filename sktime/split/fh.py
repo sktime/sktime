@@ -52,7 +52,7 @@ class ForecastingHorizonSplitter(BaseSplitter):
     >>> import pandas as pd
     >>> from sktime.split import ForecastingHorizonSplitter
     >>> y = pd.Series(range(8))
-    >>> splitter = ForecastingHorizonSplitter(fh=[1, 2])
+    >>> splitter = ForecastingHorizonSplitter(fh=2)
     >>> train, test = next(splitter.split(y))
     >>> train.tolist()
     [0, 1, 2, 3, 4, 5]
