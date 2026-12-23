@@ -18,7 +18,7 @@ class ExpandingSlidingWindowSplitter(BaseWindowSplitter):
     maximum window length is reached, then transitions to a sliding window splitter.
 
     For example, with ``initial_window = 1``, ``step_length = 1``,
-    ``fh = [1, 2]``,, and ``max_expanding_window_length = 8``
+    ``fh = [1, 2]``, and ``max_expanding_window_length = 8``
 
     |--------------------|
     | * x x - - - - - - -| Expanding (initial_window = 1)
@@ -55,7 +55,7 @@ class ExpandingSlidingWindowSplitter(BaseWindowSplitter):
     >>> from sktime.split import ExpandingSlidingWindowSplitter
     >>> ts = np.arange(10)
     >>> splitter = ExpandingSlidingWindowSplitter(
-    ...     fh=[1, 2],
+    ...     fh=2,
     ...     step_length=3,
     ...     initial_window=1,
     ...     max_expanding_window_length=5,
@@ -70,7 +70,7 @@ class ExpandingSlidingWindowSplitter(BaseWindowSplitter):
     >>> from sktime.split import ExpandingSlidingWindowSplitter
     >>> ts = np.arange(10)
     >>> splitter = ExpandingSlidingWindowSplitter(
-    ...     fh=[1, 2],
+    ...     fh=2,
     ...     step_length=3,
     ...     initial_window=2,
     ...     max_expanding_window_length=5,
