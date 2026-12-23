@@ -302,22 +302,149 @@ def test_timer_s1_airline_predictions_match_upstream_reference(
 
 
 def test_timer_s1_airline_quantiles_match_upstream_reference():
-    """TimerS1 quantile predictions match the upstream Timer-S1 model outputs."""
+    """Raw TimerS1 model matches upstream quantiles; public API rearranges them."""
+    import pandas as pd
+    import torch
+
     alpha = sorted(_TIMER_S1_UPSTREAM_QUANTILES)
     forecaster = _fit_seeded_forecaster(132, {}, None)
+    quantiles = [round(q, 3) for q in forecaster.model_.config.quantiles]
 
-    pred_quantiles = forecaster.predict_quantiles(fh=_FH_48, alpha=alpha)
-
-    assert pred_quantiles.shape == (len(_FH_48), len(alpha))
+    # 1. Raw vendored model.generate parity against upstream reference values
+    past = torch.tensor(
+        forecaster.context_.to_numpy()[None], dtype=forecaster.model_.dtype
+    ).to(forecaster.model_.device)
+    with torch.no_grad():
+        raw = (
+            forecaster.model_.generate(past, max_new_tokens=max(_FH_48))[0]
+            .float()
+            .cpu()
+            .numpy()
+        )
     for a in alpha:
         expected = _TIMER_S1_UPSTREAM_QUANTILES[a]
         positions = [_FH_48.index(step) for step in expected]
-        # columns are (variable name, alpha), select by alpha only
-        pred_a = pred_quantiles.xs(a, axis=1, level=1).iloc[positions, 0]
         np.testing.assert_allclose(
-            pred_a.to_numpy(),
+            raw[quantiles.index(a), positions],
             np.asarray(list(expected.values()), dtype=np.float32),
             rtol=1e-5,
             atol=1e-4,
-            err_msg=f"alpha={a}",
+            err_msg=f"raw alpha={a}",
+        )
+
+    # 2. Public predict_quantiles matches full-grid monotonic rearrangement of raw
+    order = np.argsort(quantiles, kind="stable")
+    sorted_raw = np.empty_like(raw)
+    sorted_raw[order] = np.sort(raw[order], axis=0)
+
+    pred_quantiles = forecaster.predict_quantiles(fh=_FH_48, alpha=alpha)
+    assert pred_quantiles.shape == (len(_FH_48), len(alpha))
+    assert pred_quantiles.columns.equals(
+        pd.MultiIndex.from_product([[forecaster.context_.name], alpha])
+    )
+    assert (np.diff(pred_quantiles.to_numpy(), axis=1) >= 0).all()
+    for a in alpha:
+        pred_a = pred_quantiles.xs(a, axis=1, level=1).iloc[:, 0]
+        np.testing.assert_allclose(
+            pred_a.to_numpy(),
+            sorted_raw[quantiles.index(a)],
+            rtol=1e-5,
+            atol=1e-4,
+            err_msg=f"sorted alpha={a}",
+        )
+
+
+_NATIVE_QUANTILES_9 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+_CROSSED_9 = [270.0, 253.0, 242.0, 247.0, 274.0, 246.0, 271.0, 264.0, 260.0]
+_MONOTONIC_9 = [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0]
+
+
+def _fit_stub_forecaster(quantiles, table):
+    """Fit a TimerS1Forecaster backed by a deterministic stub model."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+    import torch
+
+    class _StubTimerS1Model:
+        def __init__(self, q_grid, q_table):
+            self.config = SimpleNamespace(quantiles=list(q_grid))
+            self._table = np.asarray(q_table, dtype=np.float32)
+            self.dtype = torch.float32
+            self.device = "cpu"
+
+        def generate(self, past_values, max_new_tokens, **kwargs):
+            return torch.from_numpy(self._table[:, :max_new_tokens][None, :, :])
+
+    forecaster = TimerS1Forecaster(model_path=None, deterministic=True)
+    stub_model = _StubTimerS1Model(quantiles, table)
+    forecaster._load_model = lambda: stub_model
+    y = pd.Series(np.arange(100.0, 120.0), index=pd.RangeIndex(20), name="y")
+    return forecaster.fit(y)
+
+
+def test_timer_s1_crossed_quantiles_monotone_and_proba_consistent():
+    """Crossed 9-level native quantiles are rearranged and match predict_proba."""
+    import pandas as pd
+
+    from sktime.utils.dependencies import _check_soft_dependencies
+
+    table = np.column_stack([_CROSSED_9, _MONOTONIC_9]).astype(np.float32)
+    forecaster = _fit_stub_forecaster(_NATIVE_QUANTILES_9, table)
+    fh = [1, 2]
+
+    q_direct = forecaster.predict_quantiles(fh=fh, alpha=_NATIVE_QUANTILES_9)
+    np.testing.assert_allclose(q_direct.iloc[1].to_numpy(), _MONOTONIC_9)
+    np.testing.assert_allclose(q_direct.to_numpy(), np.sort(table.T, axis=1))
+    assert (np.diff(q_direct.to_numpy(), axis=1) >= 0).all()
+
+    if _check_soft_dependencies("skpro>=2.14", severity="none"):
+        dist = forecaster.predict_proba(fh=fh)
+        q_proba = dist.quantile(alpha=_NATIVE_QUANTILES_9)
+        assert q_proba.index.equals(q_direct.index)
+        assert q_proba.columns.equals(q_direct.columns)
+        np.testing.assert_allclose(
+            q_direct.to_numpy(), q_proba.to_numpy(), rtol=1e-5, atol=1e-5
+        )
+        grid = [
+            pd.DataFrame(
+                np.full((len(fh), 1), x), index=dist.index, columns=dist.columns
+            )
+            for x in np.linspace(5.0, 280.0, 25)
+        ]
+        cdfs = np.asarray([dist.cdf(xdf).to_numpy()[:, 0] for xdf in grid])
+        pdfs = np.asarray([dist.pdf(xdf).to_numpy()[:, 0] for xdf in grid])
+        assert ((cdfs >= -1e-9) & (cdfs <= 1.0 + 1e-9)).all()
+        assert (np.diff(cdfs, axis=0) >= -1e-9).all()
+        assert (pdfs >= -1e-9).all()
+
+
+def test_timer_s1_quantile_subset_unsorted_alpha_and_non_consecutive_fh():
+    """Subsets, unsorted alpha, and non-consecutive fh match full-grid sorting."""
+    import pandas as pd
+
+    from sktime.utils.dependencies import _check_soft_dependencies
+
+    filler = np.arange(1.0, 10.0, dtype=np.float32)
+    table = np.column_stack([filler, _CROSSED_9, filler + 1, _MONOTONIC_9]).astype(
+        np.float32
+    )
+    forecaster = _fit_stub_forecaster(_NATIVE_QUANTILES_9, table)
+    fh = [2, 4]
+    alpha = [0.9, 0.1, 0.5]
+
+    q_direct = forecaster.predict_quantiles(fh=fh, alpha=alpha)
+    idx_alpha = [_NATIVE_QUANTILES_9.index(a) for a in alpha]
+    expected = np.sort(table[:, [1, 3]].T, axis=1)[:, idx_alpha]
+
+    assert list(q_direct.index) == [21, 23]
+    assert q_direct.columns.equals(pd.MultiIndex.from_product([["y"], alpha]))
+    np.testing.assert_allclose(q_direct.to_numpy(), expected)
+
+    if _check_soft_dependencies("skpro>=2.14", severity="none"):
+        q_proba = forecaster.predict_proba(fh=fh).quantile(alpha=alpha)
+        assert q_proba.index.equals(q_direct.index)
+        assert q_proba.columns.equals(q_direct.columns)
+        np.testing.assert_allclose(
+            q_direct.to_numpy(), q_proba.to_numpy(), rtol=1e-5, atol=1e-5
         )

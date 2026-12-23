@@ -389,8 +389,12 @@ class TimerS1Forecaster(BaseForecaster):
         preds = output.squeeze(axis=0)
         preds = preds.T
         preds = preds[preds_idx]
-        preds = preds[:, quantiles_idx]
         preds = preds.detach().float().cpu().numpy()
+        # sort values in order of level so quantiles never cross,
+        # this keeps them consistent with predict_proba
+        order = np.argsort(quantiles, kind="stable")
+        preds[:, order] = np.sort(preds[:, order], axis=1)
+        preds = preds[:, quantiles_idx]
 
         index = fh.to_absolute(self._cutoff)._values
         name = self.context_.name if self.context_.name is not None else 0
