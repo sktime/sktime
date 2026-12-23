@@ -286,6 +286,15 @@ class _Reducer(_BaseWindowForecaster):
             and np.sum(np.isinf(last_window)) == 0
         )
 
+    def _store_fit_data(self, y, X=None):
+        """Validate the target and store the training data."""
+        if len(y) == 0:
+            raise ValueError(
+                "A reduction forecaster requires a nonempty training series in `y`. "
+                "When splitting the data, leave observations in the training set."
+            )
+        super()._store_fit_data(y, X)
+
     def _predict_quantiles(self, fh, X, alpha):
         """Compute/return prediction quantiles for a forecast.
 
