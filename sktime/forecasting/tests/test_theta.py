@@ -99,6 +99,30 @@ def test_forecaster_with_initial_level():
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(ThetaForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("params", [{"deseasonalize": False}, {"sp": 12}])
+def test_update_equals_fit_on_all_data(params):
+    """Check that forecasts after update equal those of a fit on all data."""
+    y = np.log1p(load_airline())
+    y_train, y_new = y.iloc[:-12], y.iloc[-12:]
+    fh = np.arange(1, 13)
+
+    f = ThetaForecaster(**params)
+    f.fit(y_train)
+    f.update(y_new)
+
+    f_full = ThetaForecaster(**params).fit(y)
+
+    np.testing.assert_allclose(f.trend_, f_full.trend_, rtol=1e-6)
+    np.testing.assert_allclose(f.predict(fh), f_full.predict(fh), rtol=1e-6)
+    np.testing.assert_allclose(
+        f.predict_interval(fh), f_full.predict_interval(fh), rtol=1e-6
+    )
+
+
+@pytest.mark.skipif(
     not run_test_for_class([ThetaForecaster, ThetaModularForecaster]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
