@@ -259,6 +259,10 @@ class MyTimeSeriesClassifier(BaseClassifier):
     # if you do not implement it, leave this method commented out.
     # A stub that returns None overrides BaseClassifier._predict_proba.
     # The default calls _predict and sets the predicted class probability to 1.
+    # That default expects a 1D prediction. If capability:multioutput is True
+    # and _predict returns a 2D array, implement _predict_proba: the public
+    # predict_proba path does not vectorize native multioutput, and the
+    # inherited default raises TypeError on a prediction row.
     # After implementing _predict_proba, set capability:predict_proba to True.
     #
     # def _predict_proba(self, X):
