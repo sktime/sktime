@@ -159,9 +159,13 @@ class TempoPFNForecaster(BaseForecaster):
         from sktime.datatypes import update_data
 
         self._cur_y = update_data(self._cur_y, y)
-        # short update chunks can have no frequency, so keep the one known from fit
+        # short update chunks can have no frequency, so keep the one known from fit,
+        # also on the cutoff, where a new fh in predict takes its frequency from
+        cutoff_freq = getattr(self.cutoff, "freq", None)
         if self._freq is None:
-            self._freq = getattr(self.cutoff, "freq", None)
+            self._freq = cutoff_freq
+        elif cutoff_freq is None:
+            self._set_cutoff(pd.DatetimeIndex(self.cutoff, freq=self._freq))
         return self
 
     def _run_forecast(self, fh):

@@ -142,6 +142,12 @@ def test_tempopfn_update_without_freq():
     np.testing.assert_allclose(y_pred.to_numpy(), expected.to_numpy())
     assert (y_pred.index == expected.index).all()
 
+    # a new fh takes its frequency from the cutoff, not from the fh seen in fit
+    y_pred = forecaster.predict(fh=[1, 2, 3])
+    expected = TempoPFNForecaster(model_path=None).fit(y).predict(fh=[1, 2, 3])
+    np.testing.assert_allclose(y_pred.to_numpy(), expected.to_numpy())
+    assert (y_pred.index == expected.index).all()
+
 
 @pytest.mark.skipif(
     not run_test_for_class(TempoPFNForecaster),
