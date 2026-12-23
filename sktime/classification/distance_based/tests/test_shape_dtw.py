@@ -52,3 +52,29 @@ def test_compound_uses_both_descriptors():
     # ("raw", "raw") legitimately does produce two identical halves
     assert np.allclose(raw_deriv[:half], raw_raw[:half])
     assert np.allclose(raw_raw[:half], raw_raw[half:])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ShapeDTW),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_compound_tunes_weighting_factor():
+    """Test that compound mode can be fitted without a given weighting factor.
+
+    The weighting factor is then tuned by cross-validation. With the tuner from
+    ``scikit-learn``, this raised an error with ``scikit-learn`` 1.8 and later.
+    """
+    X, y = load_unit_test(split="train", return_type="nested_univ")
+    X, y = X.iloc[::3], y[::3]
+
+    candidates = [{"weighting_factor": 0.5}, {"weighting_factor": 2.0}]
+    clf = ShapeDTW(
+        shape_descriptor_function="compound",
+        shape_descriptor_functions=["raw", "derivative"],
+        metric_params={"weighting_factor": candidates},
+        n_splits=2,
+    )
+    clf.fit(X, y)
+
+    assert clf.weighting_factor in [0.5, 2.0]
+    assert len(clf.predict(X)) == len(y)
