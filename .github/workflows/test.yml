@@ -331,10 +331,10 @@ jobs:
       - name: Fetch main branch
         run: git fetch origin main
 
-      - name: Check if sktime or pyproject.toml changed
+      - name: Check if sktime, pyproject.toml, or API reference docs changed
         id: check
         run: |
-          if git diff --quiet origin/main -- sktime/ pyproject.toml; then
+          if git diff --quiet origin/main -- sktime/ pyproject.toml docs/source/api_reference; then
             echo "No sktime-related changes"
             echo "sktime=false" >> $GITHUB_OUTPUT
           else
