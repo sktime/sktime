@@ -455,16 +455,15 @@ def test_nmse_by_index_float32_variance(multioutput):
     """Accumulate squared deviations about the rounded subset mean."""
     from sktime.performance_metrics.forecasting import MSEnormalizedBySD
 
-    rng = np.random.default_rng(27)
-    offsets = rng.integers(-3, 4, 3 * (9 + 129 + 513 + 2000))[-2000:]
-    values = (1e8 + 8 * offsets).astype(np.float32)
+    # The full mean rounds to 1e8 + 8, but every 42-row mean rounds to 1e8.
+    values = (1e8 + 8 * (np.arange(43) % 2)).astype(np.float32)
     y_true = pd.DataFrame(np.column_stack([values, values]), copy=False)
     y_pred = y_true - np.float32(8)
     metric = MSEnormalizedBySD(multioutput=multioutput)
     result = metric.evaluate_by_index(y_true, y_pred)
     n = len(y_true)
     full = metric(y_true, y_pred)
-    for i in [0, 1, n // 2, n - 1]:
+    for i in y_true.index:
         expected = n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
         np.testing.assert_allclose(result.iloc[i], expected)
 
