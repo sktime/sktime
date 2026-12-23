@@ -338,6 +338,9 @@ class ReconcilerForecaster(BaseForecaster):
             if _check_index_no_total(X):
                 X = self._add_totals(X)
 
+        if y.index.nlevels >= 2 and not self._requires_residuals:
+            y = self.reconciler_transform_.transform(y)
+
         if y.index.nlevels < 2 or not self._requires_residuals:
             self.forecaster_.update(y, X, update_params=update_params)
             return self
@@ -349,8 +352,8 @@ class ReconcilerForecaster(BaseForecaster):
         )
         update_residuals = y - self.forecaster_.predict(fh=fh_resid, X=X)
         self.forecaster_.update(y, X, update_params=update_params)
-        self.residuals_ = pd.concat([self.residuals_, update_residuals], axis=0)
-        self.residuals_ = self.residuals_.sort_index()
+        # residuals of time points seen before are overwritten, not duplicated
+        self.residuals_ = update_residuals.combine_first(self.residuals_)
 
         # now define recon matrix
         if self.method == "mint_cov":

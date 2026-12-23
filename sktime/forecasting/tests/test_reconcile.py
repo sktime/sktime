@@ -208,3 +208,58 @@ def test_reconcilerforecaster_singular(alpha):
     if alpha == 0:
         with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
             forecaster.fit(df, fh=1).predict()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ReconcilerForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["bu", "td_share"])
+def test_reconcilerforecaster_update_transforms_y(method):
+    """Test that update passes y to the inner forecaster transformed as in fit."""
+    from sktime.transformations.hierarchical.reconcile import (
+        BottomUpReconciler,
+        TopdownReconciler,
+    )
+
+    y = _bottom_hier_datagen(no_bottom_nodes=3, no_levels=1, random_seed=123)
+    time = y.index.get_level_values(-1)
+    cutoff = time.unique()[-4]
+    y_train, y_new = y[time < cutoff], y[time >= cutoff]
+
+    if method == "bu":
+        reconciler = BottomUpReconciler()
+    else:
+        reconciler = TopdownReconciler(method=method)
+    pipeline = reconciler * NaiveForecaster(strategy="mean")
+    pipeline.fit(Aggregator().fit_transform(y_train))
+    pipeline.update(Aggregator().fit_transform(y_new))
+
+    forecaster = ReconcilerForecaster(NaiveForecaster(strategy="mean"), method=method)
+    forecaster.fit(y_train)
+    forecaster.update(y_new)
+
+    assert_frame_equal(forecaster.predict(fh=[1]), pipeline.predict(fh=[1]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ReconcilerForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["mint_cov", "mint_shrink", "wls_var"])
+def test_reconcilerforecaster_update_overlap(method):
+    """Test that update accepts time points which were already seen."""
+    y = _bottom_hier_datagen(no_bottom_nodes=3, no_levels=1, random_seed=123)
+    time = y.index.get_level_values(-1)
+    times = time.unique()
+    y_train = y[time < times[-4]]
+
+    expected = ReconcilerForecaster(NaiveForecaster(), method=method)
+    expected.fit(y_train)
+    expected.update(y[time >= times[-4]])
+
+    forecaster = ReconcilerForecaster(NaiveForecaster(), method=method)
+    forecaster.fit(y_train)
+    forecaster.update(y[time >= times[-6]])
+
+    assert_frame_equal(forecaster.predict(fh=[1]), expected.predict(fh=[1]))
