@@ -33,7 +33,7 @@ class _PredictProbaMixin:
         Parameters
         ----------
         kwargs : dict of proba prediction arguments
-        coverage : float or list, optional (default=0.95)
+        coverage : list of float (guaranteed not None and floats in [0,1] interval)
            nominal coverage(s) of predictive interval(s)
 
         Returns
@@ -103,7 +103,7 @@ class _PredictProbaMixin:
         Parameters
         ----------
         kwargs : dict of proba prediction arguments
-        alpha : list of float, optional (default=[0.5])
+        alpha : list of float (guaranteed not None and floats in [0,1] interval)
             A list of probabilities at which quantile forecasts are computed.
 
         Returns
