@@ -104,7 +104,7 @@ def test_patchtst_fm_quantiles_and_proba_consistency():
 
     from skpro.distributions import HistogramQPD
 
-    y = _make_series(32, columns=("y1", "y2"))
+    y = _make_series(32, columns=("y2", "y1"))
     forecaster = PatchTSTFMForecaster(
         model_path=None, config=_R2_OFFLINE_CFG, device="cpu"
     )
@@ -114,7 +114,7 @@ def test_patchtst_fm_quantiles_and_proba_consistency():
     q_df = forecaster.predict_quantiles(alpha=alphas)
 
     assert isinstance(q_df.columns, pd.MultiIndex)
-    for col in ("y1", "y2"):
+    for col in ("y2", "y1"):
         vals = q_df[col].to_numpy()
         # Monotonic across quantiles and clamped at outer grid bounds (0.01, 0.99)
         assert np.all(np.diff(vals, axis=1) >= -1e-6)
@@ -133,8 +133,9 @@ def test_patchtst_fm_quantiles_and_proba_consistency():
     )
 
     # predict() integrates the 99 quantiles identically to HistogramQPD(tails="mass")
-    np.testing.assert_allclose(
-        forecaster.predict().to_numpy(), dist.mean().to_numpy(), rtol=1e-5, atol=1e-5
+    # check_like, since skpro Mixture sorts the columns in mean
+    pd.testing.assert_frame_equal(
+        forecaster.predict(), dist.mean(), check_like=True, rtol=1e-5, atol=1e-5
     )
     var_df = forecaster.predict_var()
     assert np.all(np.isfinite(var_df.to_numpy()))
