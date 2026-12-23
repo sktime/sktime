@@ -7,7 +7,21 @@ from importlib import import_module
 
 import pytest
 
+import sktime.forecasting
 from sktime.forecasting import _MODULE_ALIASES
+
+
+@pytest.fixture(params=sorted(_MODULE_ALIASES))
+def old_name(request, monkeypatch):
+    """Return a deprecated module name that has not been imported yet.
+
+    Only the first import warns, it registers the alias in ``sys.modules`` and as
+    attribute of ``sktime.forecasting``.
+    """
+    name = request.param
+    monkeypatch.delitem(sys.modules, f"sktime.forecasting.{name}", raising=False)
+    monkeypatch.delitem(vars(sktime.forecasting), name, raising=False)
+    return name
 
 
 def test_aliases_are_not_imported_eagerly():
@@ -33,7 +47,6 @@ def test_aliases_are_not_imported_eagerly():
     )
 
 
-@pytest.mark.parametrize("old_name", sorted(_MODULE_ALIASES))
 def test_alias_submodule_import(old_name):
     """Test that ``import sktime.forecasting.<old_name>`` still works."""
     new_name = _MODULE_ALIASES[old_name]
@@ -45,13 +58,11 @@ def test_alias_submodule_import(old_name):
 
     # the alias must be the very same module object, not a second copy
     assert aliased is renamed
+    assert renamed.__spec__.name == f"sktime.forecasting.{new_name}"
 
 
-@pytest.mark.parametrize("old_name", sorted(_MODULE_ALIASES))
 def test_alias_attribute_access(old_name):
     """Test that ``from sktime.forecasting import <old_name>`` still works."""
-    import sktime.forecasting
-
     with pytest.warns(FutureWarning, match="deprecated and has been renamed"):
         aliased = getattr(sktime.forecasting, old_name)
 

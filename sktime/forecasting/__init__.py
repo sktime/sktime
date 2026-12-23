@@ -45,10 +45,17 @@ class _AliasLoader(Loader):
     def create_module(self, spec):
         """Return the renamed module, so the alias is the very same object."""
         _alias_warning(self.old_name, self.new_name)
-        return import_module(f".{self.new_name}", __name__)
+        module = import_module(f".{self.new_name}", __name__)
+        self._module_spec = module.__spec__
+        return module
 
     def exec_module(self, module):
-        """Do nothing, the module was already executed on its real name."""
+        """Restore the spec, the module was already executed on its real name.
+
+        The import system replaces it with the spec of the alias, with which
+        ``importlib.reload`` would do nothing.
+        """
+        module.__spec__ = self._module_spec
 
 
 class _AliasFinder(MetaPathFinder):
