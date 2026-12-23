@@ -474,6 +474,10 @@ class HFTransformersForecaster(BaseForecaster):
                 training_args["eval_strategy"] = training_args.pop(
                     "evaluation_strategy"
                 )
+        # use_cpu was added in transformers 4.32.0; older versions use no_cuda
+        if not _check_soft_dependencies("transformers>=4.32.0", severity="none"):
+            if "use_cpu" in training_args:
+                training_args["no_cuda"] = training_args.pop("use_cpu")
         training_args = TrainingArguments(**training_args)
 
         # Handle fine-tuning strategy
