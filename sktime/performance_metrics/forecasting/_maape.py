@@ -95,8 +95,8 @@ class MeanArctangentAbsolutePercentageError(BaseForecastingErrorMetric):
     .. math::
 
         d_i = \begin{cases}
-            y_i, & \text{if } \text{relative\_to} = \text{"y\_true"}, \\
-            \widehat{y}_i, & \text{if } \text{relative\_to} = \text{"y\_pred"}.
+            y_i, & \text{if } \text{relative_to} = \text{"y_true"}, \\
+            \widehat{y}_i, & \text{if } \text{relative_to} = \text{"y_pred"}.
         \end{cases}
 
     With epsilon protection :math:`\max(|d_i|, \varepsilon)` (where
