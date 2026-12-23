@@ -156,8 +156,8 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
         """
         sp = self.sp
         n = y_true.shape[0]
-        y_train_vals = y_train.values
-        y_true_vals = y_true.values
+        y_train_vals = y_train.to_numpy(dtype="float64")
+        y_true_vals = y_true.to_numpy(dtype="float64")
 
         if sp > y_train.shape[0]:
             raise ValueError(
@@ -202,8 +202,8 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
         if eps is None:
             eps = np.finfo(np.float64).eps
 
-        y_true_vals = y_true.values
-        y_pred_vals = y_pred.values
+        y_true_vals = y_true.to_numpy(dtype="float64")
+        y_pred_vals = y_pred.to_numpy(dtype="float64")
         y_naive = self._build_naive_pred(y_true, y_train)
 
         # MSE of forecast
@@ -256,8 +256,8 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
             eps = np.finfo(np.float64).eps
 
         n = y_true.shape[0]
-        y_true_vals = y_true.values
-        y_pred_vals = y_pred.values
+        y_true_vals = y_true.to_numpy(dtype="float64")
+        y_pred_vals = y_pred.to_numpy(dtype="float64")
         y_naive = self._build_naive_pred(y_true, y_train)
 
         sqe_forecast = (y_true_vals - y_pred_vals) ** 2

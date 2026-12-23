@@ -853,3 +853,27 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("method", ["evaluate", "evaluate_by_index"])
+def test_theilu2_integer_overflow(method):
+    """TheilU2 should give the same result for int32 and float64 inputs."""
+    from sktime.performance_metrics.forecasting import TheilU2
+
+    y_train = np.array([58_000, 59_000, 60_000], dtype="int32")
+    y_true = np.array([60_000, 61_000, 62_000, 63_000], dtype="int32")
+    y_pred = np.zeros(4, dtype="int32")
+
+    metric = getattr(TheilU2(), method)
+    result = metric(y_true, y_pred, y_train=y_train)
+    expected = metric(
+        y_true.astype("float64"),
+        y_pred.astype("float64"),
+        y_train=y_train.astype("float64"),
+    )
+
+    assert np.allclose(result, expected)
