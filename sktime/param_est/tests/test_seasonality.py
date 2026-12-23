@@ -4,6 +4,7 @@
 __author__ = ["fkiraly"]
 
 import numpy as np
+import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps
 
@@ -110,3 +111,73 @@ def test_seasonality_canova_hansen_seasonal_unit_root():
     assert fitted["D"] == 1
     assert fitted["seasonal_unit_root"] is True
     assert fitted["test_statistic"] > fitted["critical_value"]
+
+
+def _textbook_canova_hansen(x, sp):
+    """Joint statistic of Canova and Hansen (1995), from its definition."""
+    n = len(x)
+    t = np.arange(1, n + 1)
+    f = np.column_stack(
+        [np.cos(2 * np.pi * j * t / sp) for j in range(1, sp // 2 + 1)]
+        + [np.sin(2 * np.pi * j * t / sp) for j in range(1, (sp - 1) // 2 + 1)]
+    )
+    design = np.column_stack([np.ones(n), f])
+    resid = x - design @ np.linalg.solve(design.T @ design, design.T @ x)
+    scores = [f_t * e_t for f_t, e_t in zip(f, resid)]
+
+    m = int(np.round(sp * (n / 100) ** 0.25))
+    omega = np.zeros((sp - 1, sp - 1))
+    for s in range(n):
+        for r in range(max(0, s - m), min(n, s + m + 1)):
+            omega += (1 - abs(s - r) / (m + 1)) * np.outer(scores[s], scores[r]) / n
+
+    stat, partial_sum = 0, np.zeros(sp - 1)
+    for score in scores:
+        partial_sum = partial_sum + score
+        stat += partial_sum @ np.linalg.solve(omega, partial_sum) / n**2
+    return stat
+
+
+@pytest.mark.parametrize("sp", [2, 3, 4, 7, 12])
+def test_seasonality_canova_hansen_statistic(sp):
+    """Test the statistic against its definition, for even and odd periods."""
+    X = np.random.default_rng(sp).normal(size=120)
+    sp_est = SeasonalityCanovaHansen(sp=sp).fit(pd.Series(X))
+    assert sp_est.test_statistic_ == pytest.approx(_textbook_canova_hansen(X, sp))
+
+
+@pytest.mark.parametrize("term", [np.cos, np.sin])
+@pytest.mark.parametrize("frequency", [1, 2, 3])
+def test_seasonality_canova_hansen_detects_break_odd_sp(frequency, term):
+    """Test that a changing pattern is detected at every frequency of an odd period."""
+    t = np.arange(1, 701)
+    noise = np.random.default_rng(0).normal(size=700)
+    X = pd.Series(noise + 1.5 * term(2 * np.pi * frequency * t / 7) * (t > 350))
+    assert SeasonalityCanovaHansen(sp=7).fit(X).D_ == 1
+
+
+def test_seasonality_canova_hansen_scale_invariant():
+    """Test that the statistic does not depend on the units of the series."""
+    X = _make_seasonal_unit_root_series()
+    stat = SeasonalityCanovaHansen(sp=12).fit(pd.Series(X)).test_statistic_
+    for scale in [1e-9, 1e9]:
+        sp_est = SeasonalityCanovaHansen(sp=12).fit(pd.Series(X * scale))
+        assert sp_est.test_statistic_ == pytest.approx(stat)
+        assert sp_est.D_ == 1
+
+
+def test_seasonality_canova_hansen_exact_seasonality():
+    """Test that a noise-free seasonal pattern counts as stable."""
+    X = pd.Series(np.tile([3.0, 1.0, 4.0, 1.5], 30))
+    sp_est = SeasonalityCanovaHansen(sp=4).fit(X)
+    assert sp_est.test_statistic_ == 0
+    assert sp_est.D_ == 0
+
+
+def test_seasonality_canova_hansen_short_series_warns():
+    """Test that a series too short for the test is reported."""
+    sp_est = SeasonalityCanovaHansen(sp=12)
+    with pytest.warns(UserWarning, match="at least 29 observations, got 20"):
+        sp_est.fit(pd.Series(np.arange(20.0)))
+    assert np.isnan(sp_est.test_statistic_)
+    assert sp_est.D_ == 0
