@@ -261,7 +261,6 @@ def naive_chunk_gated_delta_rule(
     for i in range(1, chunk_size):
         attn[..., i, :i] = attn[..., i, :i].clone() + (attn[..., i, :i, None].clone() * attn[..., :i, :i].clone()).sum(-2)
     attn = attn + torch.eye(chunk_size, dtype=torch.float, device=q.device)
-    attn = attn
     k_cumsum = attn @ v
     k_cumdecay = attn @ (k_beta * decay_exp)
     v = k_cumsum
