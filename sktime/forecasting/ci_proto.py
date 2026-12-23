@@ -58,9 +58,9 @@ class CIProtoForecaster(BaseForecaster):
     >>> y = load_airline()
     >>> forecaster = CIProtoForecaster(device="cpu")  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> forecaster.predict(fh=3)  # doctest: +SKIP
     >>> q = forecaster.predict_quantiles(  # doctest: +SKIP
-    ...     fh=[1, 2, 3], alpha=[0.1, 0.5, 0.9]
+    ...     fh=3, alpha=[0.1, 0.5, 0.9]
     ... )
     """
 
