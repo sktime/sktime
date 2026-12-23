@@ -199,7 +199,8 @@ class MeanArctangentAbsolutePercentageError(BaseForecastingErrorMetric):
     References
     ----------
     .. [1] Kim, S., & Kim, H. (2016). "A new metric of absolute percentage error
-       for intermittent demand forecasts". International Journal of Systems Science.
+       for intermittent demand forecasts". International Journal of Forecasting,
+       32(3), 669-679. https://doi.org/10.1016/j.ijforecast.2015.12.003
 
     Examples
     --------
