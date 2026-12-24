@@ -12,6 +12,7 @@ from sktime.forecasting.compose import ColumnEnsembleForecaster, YfromX
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.trend import PolynomialTrendForecaster
 from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
+from sktime.transformations.subset import ColumnSelect
 
 
 @pytest.mark.skipif(
@@ -188,3 +189,16 @@ def test_column_ensemble_proba_aligned_for_selectors(selectors):
     assert list(pred_dist.mean().columns) == ["a", "b", "c"]
     np.testing.assert_allclose(pred_dist.mean().to_numpy(), [[2.0, 20.0, 200.0]])
     np.testing.assert_allclose(pred_dist.var().to_numpy(), [[1.0, 100.0, 10000.0]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_keeps_order_of_partial_output():
+    """Outputs that do not contain all variables of y are not reordered."""
+    y = pd.DataFrame({"a": [0.0, 1, 2], "b": [0.0, 10, 20], "c": [0.0, 100, 200]})
+    subset_fcst = NaiveForecaster() * ColumnSelect(["c", "b"])
+    fcst = ColumnEnsembleForecaster([("f", subset_fcst, ["a", "b", "c"])])
+
+    assert list(fcst.fit(y, fh=[1]).predict().columns) == ["c", "b"]

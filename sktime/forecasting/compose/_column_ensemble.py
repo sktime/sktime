@@ -278,7 +278,8 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
         Returns
         -------
         pd.DataFrame
-            df with columns reordered; order within each variable is unchanged
+            df with columns reordered; order within each variable is unchanged.
+            If the variables in df are not exactly those of y, df is returned as is.
         """
         rank = {name: i for i, name in enumerate(self.y_columns)}
 
@@ -292,7 +293,8 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
             return None
 
         ranks = [_rank(col) for col in df.columns]
-        if None in ranks:
+        # leave outputs alone whose variables are not exactly those of y
+        if set(ranks) != set(rank.values()):
             return df
         return df.iloc[:, sorted(range(len(ranks)), key=ranks.__getitem__)]
 
