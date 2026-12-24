@@ -56,3 +56,14 @@ def test_hyperbolic_cumulative_samples():
     with np.errstate(divide="raise", invalid="raise"):
         actual = ArpsHyperbolic._cum_func(t, 1000, 0.1, b[:, None])
     np.testing.assert_allclose(actual, expected, rtol=1e-12)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ArpsHyperbolic),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_hyperbolic_cumulative_domain_endpoint():
+    """For b > 1 the integral remains finite at 1 + b * Di * t = 0."""
+    with np.errstate(divide="raise", invalid="raise"):
+        actual = ArpsHyperbolic._cum_func(np.array([-1.0, 0.0]), 1000, 0.8, 1.25)
+    np.testing.assert_allclose(actual, [-5000.0, 0.0])
