@@ -21,7 +21,6 @@ from sktime.base._panel.forest._composable import BaseTimeSeriesForest
 from sktime.classification.base import BaseClassifier
 from sktime.transformations.summarize import RandomIntervalFeatureExtractor
 from sktime.utils.slope_and_trend import _slope
-from sktime.utils.validation.panel import check_X, check_X_y
 from sktime.utils.warnings import warn
 
 
@@ -208,7 +207,7 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
         "python_dependencies": ["joblib"],
         # estimator type
         # --------------
-        "X_inner_mtype": "nested_univ",  # nested pd.DataFrame
+        "X_inner_mtype": ["pd-multiindex", "numpy3D"],
         # capabilities
         # --------------
         "capability:feature_importance": True,
@@ -458,8 +457,6 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
         """
         # Check data
         self.check_is_fitted()
-        X = check_X(X, enforce_univariate=True)
-
         X = self._validate_X_predict(X)
 
         # Assign chunk of trees to jobs
@@ -473,9 +470,6 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
 
     def _set_oob_score(self, X, y):
         """Compute out-of-bag score."""
-        check_X_y(X, y)
-        check_X(X, enforce_univariate=True)
-
         n_classes_ = self.n_classes_
         n_samples = y.shape[0]
 
@@ -492,7 +486,7 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
             unsampled_indices = _generate_unsampled_indices(
                 final_estimator.random_state, n_samples, n_samples_bootstrap
             )
-            p_estimator = estimator.predict_proba(X.iloc[unsampled_indices, :])
+            p_estimator = estimator.predict_proba(self._subset(X, unsampled_indices))
 
             if self.n_outputs_ == 1:
                 p_estimator = [p_estimator]

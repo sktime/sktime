@@ -45,7 +45,7 @@ def _parallel_build_trees(
     final_estimator = tree.steps[-1][1]
 
     if forest.bootstrap:
-        n_samples = X.shape[0]
+        n_samples = y.shape[0]
         if sample_weight is None:
             curr_sample_weight = np.ones((n_samples,), dtype=np.float64)
         else:
@@ -184,9 +184,9 @@ class BaseTimeSeriesForest(BaseForest):
             else:
                 sample_weight = expanded_class_weight
 
-        # Get bootstrap sample size
+        # A MultiIndex panel has one row per time point, but y has one per series.
         n_samples_bootstrap = _get_n_samples_bootstrap(
-            n_samples=X.shape[0], max_samples=self.max_samples
+            n_samples=y.shape[0], max_samples=self.max_samples
         )
 
         # Check parameters
