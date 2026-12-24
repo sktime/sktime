@@ -148,15 +148,27 @@ def _run_seeded_binseg(
 
     max_scores = np.zeros(starts.size)
     argmax_scores = np.zeros(starts.size, dtype=np.int64)
-    for i, (start, end) in enumerate(zip(starts, ends)):
-        splits = np.arange(start + min_size, end - min_size + 1)
-        intervals = np.column_stack(
-            (np.repeat(start, splits.size), splits, np.repeat(end, splits.size))
-        )
-        scores = penalised_score.evaluate(X, intervals)
-        argmax = np.argmax(scores)
-        max_scores[i] = scores[argmax, 0]
-        argmax_scores[i] = splits[0] + argmax
+    if starts.size == 0:  # the series is too short to fit any interval
+        return [], max_scores, argmax_scores, starts, ends
+
+    # Put the (start, split, end) candidates of all intervals below each other in one
+    # table, so that a single evaluate call scores them all. Interval i owns the rows
+    # first_rows[i]:stop_rows[i] of the table, one row per split.
+    n_splits = ends - starts - 2 * min_size + 1
+    stop_rows = np.cumsum(n_splits)
+    first_rows = stop_rows - n_splits
+    position = np.arange(stop_rows[-1]) - np.repeat(first_rows, n_splits)
+    splits = np.repeat(starts, n_splits) + min_size + position
+    intervals = np.column_stack(
+        (np.repeat(starts, n_splits), splits, np.repeat(ends, n_splits))
+    )
+    scores = penalised_score.evaluate(X, intervals)
+
+    for i, (first, stop) in enumerate(zip(first_rows, stop_rows)):
+        interval_scores = scores[first:stop]
+        argmax = np.argmax(interval_scores)
+        max_scores[i] = interval_scores[argmax, 0]
+        argmax_scores[i] = splits[first + argmax]
 
     if selection_method == "greedy":
         cpts = _greedy_selection(max_scores, argmax_scores, starts, ends)
