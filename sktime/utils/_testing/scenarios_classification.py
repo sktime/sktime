@@ -93,7 +93,15 @@ class ClassifierTestScenario(TestScenario, BaseObject):
 
 
 class ClassifierFitPredict(ClassifierTestScenario):
-    """Fit/predict with univariate panel X, nested_univ mtype, and labels y."""
+    """Fit/predict with univariate panel X, nested_univ mtype, and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    n_instances : int, default=10
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -102,8 +110,10 @@ class ClassifierFitPredict(ClassifierTestScenario):
         "n_classes": 2,
     }
 
-    n_timepoints = 20
-    n_instances = 10
+    def __init__(self, n_timepoints=20, n_instances=10):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -130,7 +140,15 @@ class ClassifierFitPredict(ClassifierTestScenario):
 
 
 class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
-    """Fit/predict with univariate panel X, pd-multiindex mtype, and three classes."""
+    """Fit/predict with univariate panel X, pd-multiindex mtype, and three classes.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    n_instances : int, default=18
+        number of series in fit, must be larger than the number of classes (3)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -139,8 +157,10 @@ class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
         "n_classes": 3,
     }
 
-    n_timepoints = 20
-    n_instances = 18
+    def __init__(self, n_timepoints=20, n_instances=18):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -169,7 +189,15 @@ class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
 
 
 class ClassifierFitPredictNumpy(ClassifierTestScenario):
-    """Fit/predict with univariate panel X, numpy3D mtype, and labels y."""
+    """Fit/predict with univariate panel X, numpy3D mtype, and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=17
+        number of time points per series
+    n_instances : int, default=11
+        number of series in fit, must be larger than the number of classes (3)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -178,8 +206,10 @@ class ClassifierFitPredictNumpy(ClassifierTestScenario):
         "n_classes": 3,
     }
 
-    n_timepoints = 17
-    n_instances = 11
+    def __init__(self, n_timepoints=17, n_instances=11):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -209,7 +239,15 @@ class ClassifierFitPredictNumpy(ClassifierTestScenario):
 
 
 class ClassifierFitPredictMultivariate(ClassifierTestScenario):
-    """Fit/predict with multivariate panel X and labels y."""
+    """Fit/predict with multivariate panel X and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    n_instances : int, default=10
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_univariate": False,
@@ -218,8 +256,10 @@ class ClassifierFitPredictMultivariate(ClassifierTestScenario):
         "n_classes": 2,
     }
 
-    n_timepoints = 20
-    n_instances = 10
+    def __init__(self, n_timepoints=20, n_instances=10):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -247,7 +287,15 @@ class ClassifierFitPredictMultivariate(ClassifierTestScenario):
 
 
 class ClassifierFitPredictUnequalLength(ClassifierTestScenario):
-    """Fit/predict with univariate panel X and labels y, unequal length series."""
+    """Fit/predict with univariate panel X and labels y, unequal length series.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=15
+        maximum number of time points per series
+    n_instances : int, default=10
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -256,8 +304,10 @@ class ClassifierFitPredictUnequalLength(ClassifierTestScenario):
         "n_classes": 2,
     }
 
-    n_timepoints = 15
-    n_instances = 10
+    def __init__(self, n_timepoints=15, n_instances=10):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
