@@ -315,7 +315,8 @@ def _get_s_matrix(X):
             # -1 means the aggregate is not present in the hierarchy
             found = rows >= 0
             values[rows[found], cols[found]] = 1.0
-    else:
+
+    elif "__total" in al_inds:
         values[al_inds.get_loc("__total"), :] = 1.0
 
     return pd.DataFrame(values, index=al_inds, columns=bl_inds)

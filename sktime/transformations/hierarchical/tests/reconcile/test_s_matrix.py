@@ -65,3 +65,18 @@ def test_get_s_matrix_missing_aggregate():
     assert s_matrix.index.to_list() == nodes
     expected = [[1, 1, 1], [1, 1, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]
     np.testing.assert_array_equal(s_matrix.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Reconciler),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_get_s_matrix_single_level_no_total():
+    """Test that a single level index without total gives the identity matrix."""
+    index = pd.MultiIndex.from_product([["A", "B", "C"], range(2)])
+    X = pd.DataFrame({"c0": np.arange(len(index), dtype=float)}, index=index)
+
+    s_matrix = _get_s_matrix(X)
+
+    assert s_matrix.index.to_list() == ["A", "B", "C"]
+    np.testing.assert_array_equal(s_matrix.to_numpy(), np.eye(3))
