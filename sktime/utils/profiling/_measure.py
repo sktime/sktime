@@ -177,7 +177,8 @@ def _pickle_calls(scenario, est):
 
 def _resize(scenario, **sizes):
     """Return scenario with the given sizes, ignoring sizes it does not support."""
-    sizes = {k: v for k, v in sizes.items() if v and getattr(scenario, k) is not None}
+    params = scenario.get_param_names()
+    sizes = {k: v for k, v in sizes.items() if v and k in params}
     return type(scenario)(**sizes) if sizes else scenario
 
 
@@ -211,7 +212,7 @@ def _get_calls(est, scenarios=None, n_timepoints=None, n_instances=None):
             for name, s in scenarios.items()
         }
     for size, value in sizes.items():
-        used = [getattr(s, size) == value for s in scenarios.values()]
+        used = [getattr(s, size, None) == value for s in scenarios.values()]
         if value is not None and len(used) > 0 and not any(used):
             raise ValueError(f"None of the scenarios supports {size}.")
     return {name: _pickle_calls(s, est) for name, s in scenarios.items()}
