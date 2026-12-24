@@ -4156,6 +4156,37 @@ class X_y_must_have_same_index(_BaseTag):
     }
 
 
+# Distribution tags
+# -----------------
+
+
+class bisect_iter(_BaseTag):
+    """Maximum number of iterations for the bisection method in ``ppf``.
+
+    - String name: ``"bisect_iter"``
+    - Public behaviour flag
+    - Values: positive int
+    - Example: ``1000``
+    - Default: ``1000``
+
+    This tag applies to probability distribution objects (``"distribution"``
+    scitype) inheriting from ``BaseDistribution``.
+
+    When a distribution implements ``cdf`` but does not implement ``ppf``
+    directly, ``BaseDistribution.ppf`` approximates the inverse cumulative
+    distribution function via ``scipy.optimize.bisect``, passing ``maxiter``
+    from this tag.
+    """
+
+    _tags = {
+        "tag_name": "bisect_iter",
+        "parent_type": "distribution",
+        "tag_type": "int",
+        "short_descr": "max iters for bisection method in ppf",
+        "user_facing": True,
+    }
+
+
 ESTIMATOR_TAG_REGISTER = [
     (
         "enforce_index_type",
@@ -4239,12 +4270,6 @@ ESTIMATOR_TAG_REGISTER = [
         "distribution",
         "int",
         "sample size used in approximating other statistics if not available",
-    ),
-    (
-        "bisect_iter",
-        "distribution",
-        "int",
-        "max iters for bisection method in ppf",
     ),
 ]
 
