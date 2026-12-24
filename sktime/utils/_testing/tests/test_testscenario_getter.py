@@ -78,10 +78,11 @@ def test_scenario_sizes(scitype_string, m):
     n = 60
     args = {"n_timepoints": n, "n_instances": m}
     for cls in scenarios[scitype_string]:
-        scenario = cls(**{k: v for k, v in args.items() if getattr(cls, k) is not None})
+        params = cls.get_param_names()
+        scenario = cls(**{k: v for k, v in args.items() if k in params})
         data = scenario.get_args("fit")
         data = data["y"] if scitype_string == "forecaster" else data["X"]
-        if scenario.n_instances is None:
+        if "n_instances" not in params:
             assert len(data) == n
         elif isinstance(data, np.ndarray):
             assert data.shape == (m, 1, n)
@@ -103,5 +104,5 @@ def test_scenario_reproducible(scitype_string):
 
 def test_scenario_size_not_supported():
     """Test that sizes a scenario does not support raise an error."""
-    with pytest.raises(ValueError, match="n_instances"):
+    with pytest.raises(TypeError, match="n_instances"):
         ForecasterFitPredictUnivariateNoX(n_instances=5)
