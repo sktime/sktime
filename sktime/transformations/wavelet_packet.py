@@ -139,12 +139,13 @@ class WaveletPacketTransformer(BaseTransformer):
                 concat_coeffs = np.concatenate(nodes)
                 result[col] = concat_coeffs[:n_orig]
 
-        out = pd.DataFrame(result)
+        if self.output_feature == "coefficients":
+            out = pd.DataFrame(result, index=df.index)
+            if was_series:
+                return out.iloc[:, 0].rename(X.name)
+            return out
 
-        if self.output_feature == "coefficients" and was_series:
-            return pd.Series(out.iloc[:, 0], index=X.index, name=X.name)
-
-        return out
+        return pd.DataFrame(result)
 
     def _decompose(self, arr, level):
         """Recursively split signal into approximation and detail sub-bands.
