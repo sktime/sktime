@@ -659,6 +659,8 @@ class _DirectReducer(_Reducer):
                 Xt_cut = pd.DataFrame(Xt_cut)
             if self._est_type != "regressor" and not isinstance(yt, pd.DataFrame):
                 yt_cut = pd.DataFrame(yt_cut)
+            if self._est_type != "regressor":
+                yt_cut = yt_cut.set_axis(Xt_cut.index, axis=0)
 
             estimator.fit(Xt_cut, yt_cut)
             self.estimators_.append(estimator)

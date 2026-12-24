@@ -600,3 +600,30 @@ def test_global_fit_with_extra_X_timestamps(strategy, windows_identical):
     assert y_pred.shape == (4, 1)
     assert not y_pred.isna().any().any()
     pd.testing.assert_frame_equal(y_pred, y_pred_ref)
+
+
+def test_direct_global_skpro_index_alignment():
+    """Ensure direct global reduction aligns yt_cut.index to Xt_cut.index for skpro."""
+    from sktime.base import BaseObject
+
+    class _IndexCheckingRegressor(BaseObject):
+        _tags = {"object_type": "regressor_proba"}
+
+        def fit(self, X, y):
+            # Mirror skpro BootstrapRegressor._fit: index y using labels from X.
+            self.X_index_ = X.index
+            self.y_index_ = y.index
+            _ = y.loc[X.index]
+            return self
+
+    y = pd.DataFrame({"y": np.arange(10, dtype=float)}, index=range(10))
+    forecaster = DirectTabularRegressionForecaster(
+        estimator=_IndexCheckingRegressor(),
+        window_length=3,
+        pooling="global",
+        windows_identical=True,
+    )
+    forecaster.fit(y, fh=[1, 2])
+
+    for est in forecaster.estimators_:
+        pd.testing.assert_index_equal(est.y_index_, est.X_index_)
