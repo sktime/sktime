@@ -4579,6 +4579,16 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "Samarthuday",
+      "name": "Samarth Uday",
+      "avatar_url": "https://avatars.githubusercontent.com/u/126652200?v=4",
+      "profile": "https://github.com/Samarthuday",
+      "contributions": [
+        "code",
+        "test"
+      ]
     }
   ]
 }

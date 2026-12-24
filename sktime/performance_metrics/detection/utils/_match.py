@@ -300,8 +300,11 @@ def _match_alarms_to_events(y_true, y_pred, X, min_offset=0, max_offset=0):
     hit = stop > start
     earliest_hit[hit] = order[start[hit]]
 
-    for window_start, window_stop in zip(start[hit], stop[hit]):
-        false_alarm[order[window_start:window_stop]] = False
+    # Mark the union of windows without revisiting alarms in overlapping windows.
+    # Repeated boundaries must accumulate, so count them rather than assigning.
+    coverage = np.bincount(start[hit], minlength=n_alarms + 1)
+    coverage -= np.bincount(stop[hit], minlength=n_alarms + 1)
+    false_alarm[order] = np.cumsum(coverage[:-1]) == 0
 
     return _EventMatch(
         event_times=event_times,
