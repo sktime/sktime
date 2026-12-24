@@ -62,3 +62,19 @@ def test_windowed_f1_edge_cases():
     assert metric.evaluate(_events([1]), _events([])) == 0.0
     assert metric.evaluate(_events([5, 5]), _events([5, 5])) == 1.0
     assert metric.evaluate(_events([5, 5]), _events([5])) == pytest.approx(2.0 / 3.0)
+
+
+@SKIP_IF_UNCHANGED
+@pytest.mark.parametrize("dtype", ["uint8", "uint64"])
+def test_windowed_f1_unsigned_ilocs(dtype):
+    """Unsigned ilocs should not underflow during margin/distance arithmetic."""
+    metric = WindowedF1Score(margin=1)
+    y_true = pd.DataFrame({"ilocs": [5]}, dtype=dtype)
+    y_pred = pd.DataFrame({"ilocs": [4, 5]}, dtype=dtype)
+    assert metric.evaluate(y_true, y_pred) == pytest.approx(2.0 / 3.0)
+
+    # margin > true_bkpt must not underflow (true_bkpt - margin < 0)
+    metric_large = WindowedF1Score(margin=5)
+    y_true_low = pd.DataFrame({"ilocs": [1]}, dtype=dtype)
+    y_pred_low = pd.DataFrame({"ilocs": [0, 3]}, dtype=dtype)
+    assert metric_large.evaluate(y_true_low, y_pred_low) == pytest.approx(2.0 / 3.0)

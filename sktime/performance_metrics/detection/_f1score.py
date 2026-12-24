@@ -53,10 +53,11 @@ class WindowedF1Score(BaseDetectionMetric):
         float
             F1 score, i.e., 2 * precision * recall / (precision + recall).
         """
-        # Convert breakpoints to sorted Python lists
+        # Convert breakpoints to sorted Python lists so integer positions are
+        # arbitrary-precision Python ints (avoiding unsigned integer wraparound)
         # We assume the DataFrame has a column 'ilocs' with integer or float index positions  # noqa: E501
-        gt = sorted(y_true["ilocs"].values)
-        pred = sorted(y_pred["ilocs"].values)
+        gt = sorted(y_true["ilocs"].tolist())
+        pred = sorted(y_pred["ilocs"].tolist())
 
         # Handle edge cases
         if len(gt) == 0 and len(pred) == 0:
