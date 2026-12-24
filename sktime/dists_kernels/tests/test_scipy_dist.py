@@ -188,3 +188,39 @@ class TestScipyDistColalign:
         X = self.X.astype(dtype)
         np.testing.assert_allclose(ScipyDist()(X, X[["b", "a"]]), ScipyDist()(X))
         assert ScipyDist()(X).max() > 0
+
+    @pytest.mark.parametrize("colalign", ["intersect", "force-align"])
+    def test_nan_column_name(self, colalign):
+        """A missing column name is equal to itself."""
+        X = self.X.set_axis([np.nan, 1.0], axis=1)
+        dist = ScipyDist(colalign=colalign)
+        np.testing.assert_allclose(dist(X, X.iloc[:, ::-1]), dist(X))
+
+    @pytest.mark.parametrize("colalign", ["intersect", "force-align"])
+    def test_duplicate_names_cannot_be_aligned(self, colalign):
+        """Columns to be reordered must have unique names."""
+        X = self.X.assign(c=1.0).set_axis(["a", "a", "b"], axis=1)
+        with pytest.raises(ValueError, match="unique"):
+            ScipyDist(colalign=colalign)(X, X.iloc[:, ::-1])
+
+    def test_metric_weights_follow_columns(self):
+        """Metric weights are selected together with the columns of X."""
+        kwargs = {"w": [1.0, 2.0]}
+        X2 = self.X[["b"]].assign(c=7.0)
+        res = ScipyDist(metric_kwargs=kwargs)(self.X, X2)
+        expected = ScipyDist(metric_kwargs={"w": [2.0]})(self.X[["b"]])
+        np.testing.assert_allclose(res, expected)
+        assert kwargs == {"w": [1.0, 2.0]}
+
+    @pytest.mark.parametrize("as_numpy", [True, False])
+    def test_var_weights(self, as_numpy):
+        """Columns are multiplied by var_weights."""
+        X = self.X.to_numpy() if as_numpy else self.X
+        res = ScipyDist(var_weights=[1.0, 2.0])(X)
+        np.testing.assert_allclose(res, ScipyDist()(self.X * [1.0, 2.0]))
+
+    def test_var_weights_follow_columns(self):
+        """var_weights are selected together with the columns of X."""
+        X2 = self.X[["b"]].assign(c=7.0)
+        res = ScipyDist(var_weights=[1.0, 2.0])(self.X, X2)
+        np.testing.assert_allclose(res, ScipyDist()(self.X[["b"]] * 2.0))

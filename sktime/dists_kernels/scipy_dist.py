@@ -13,6 +13,13 @@ from scipy.spatial.distance import cdist
 from sktime.dists_kernels.base import BasePairwiseTransformer
 
 
+def _select_weights(weights, mask):
+    """Select the entries of 1D weights where mask is True, if lengths agree."""
+    if np.ndim(weights) == 1 and len(weights) == len(mask):
+        return np.asarray(weights)[mask]
+    return weights
+
+
 class ScipyDist(BasePairwiseTransformer):
     """Interface to scipy distances.
 
@@ -105,19 +112,26 @@ class ScipyDist(BasePairwiseTransformer):
             metric_kwargs = {}
         both_df = isinstance(X, pd.DataFrame) and isinstance(X2, pd.DataFrame)
         if both_df and not X.columns.equals(X2.columns):
-            if self.colalign == "intersect":
-                common_cols = X.columns.intersection(X2.columns)
-                if len(common_cols) > 0:
-                    X = X[common_cols]
-                    X2 = X2[common_cols]
-            elif self.colalign == "force-align":
-                if set(X.columns) != set(X2.columns):
-                    raise ValueError("X and X2 have different columns")
-                X2 = X2[X.columns]
-            elif self.colalign == "none":
-                pass
-            else:
+            if self.colalign not in ["intersect", "force-align", "none"]:
                 raise ValueError("colalign must be one of intersect, force-align, none")
+            in_X2 = X.columns.isin(X2.columns)
+            in_X = X2.columns.isin(X.columns)
+            if self.colalign == "force-align" and not (in_X2.all() and in_X.all()):
+                raise ValueError("X and X2 have different columns")
+            if self.colalign != "none" and in_X2.any():
+                X = X.loc[:, in_X2]
+                X2 = X2.loc[:, in_X]
+                if not (X.columns.is_unique and X2.columns.is_unique):
+                    raise ValueError(
+                        "column names must be unique to align the columns of X and X2, "
+                        "use colalign='none' to match columns by position"
+                    )
+                X2 = X2.iloc[:, X2.columns.get_indexer(X.columns)]
+                # weights refer to the columns of X before the selection
+                var_weights = _select_weights(var_weights, in_X2)
+                if "w" in metric_kwargs:
+                    w = _select_weights(metric_kwargs["w"], in_X2)
+                    metric_kwargs = {**metric_kwargs, "w": w}
         if isinstance(X, pd.DataFrame):
             X = X.to_numpy()
 
@@ -125,7 +139,7 @@ class ScipyDist(BasePairwiseTransformer):
             X2 = X2.to_numpy()
 
         if np.ndim(var_weights) == 1:
-            if len(var_weights) == len(X.columns) == len(X2.columns):
+            if len(var_weights) == X.shape[1] == X2.shape[1]:
                 X = var_weights * X
                 X2 = var_weights * X2
             else:
