@@ -58,6 +58,16 @@ class ScipyDist(BasePairwiseTransformer):
         any kwargs passed to the metric in addition, i.e., to the function cdist
         common kwargs: ``w`` : array-like, same length as X.columns, weights for metric
         refer to scipy.spatial.distance.dist for a documentation of other extra kwargs
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.dists_kernels.scipy_dist import ScipyDist
+    >>> X = pd.DataFrame({"a": [0.0, 3.0], "b": [0.0, 4.0]})
+    >>> dist = ScipyDist()
+    >>> distmat = dist(X, X[["b", "a"]])  # columns are matched by name
+    >>> distmat.tolist()
+    [[0.0, 5.0], [5.0, 0.0]]
     """
 
     _tags = {
