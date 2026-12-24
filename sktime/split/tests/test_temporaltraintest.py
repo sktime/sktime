@@ -155,13 +155,16 @@ def test_temporal_train_test_split_end_anchor_zero_size():
     assert len(y_train) == len_y
     assert (y == y_train).all()
 
-    # train_size=0: everything goes to test, nothing to train.
+    # train_size=0: everything goes to test, nothing to train. test_size is
+    # deliberately smaller than len_y here: with test_size=len_y the train
+    # region is already empty before the train_size=0 guard is applied, so
+    # that case alone cannot tell a correct guard from a missing one.
     y_train, y_test = temporal_train_test_split(
-        y, test_size=len_y, train_size=0, anchor="end"
+        y, test_size=3, train_size=0, anchor="end"
     )
     assert len(y_train) == 0
-    assert len(y_test) == len_y
-    assert (y == y_test).all()
+    assert len(y_test) == 3
+    assert (y[-3:] == y_test).all()
 
 
 @pytest.mark.skipif(
