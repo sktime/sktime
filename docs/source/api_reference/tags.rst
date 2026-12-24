@@ -354,3 +354,17 @@ They are primarily useful for developers managing CI behaviour of individual obj
     tests__skip_all
     tests__skip_by_name
     tests__specific
+
+Distribution approximation tags
+-------------------------------
+
+This section lists tags controlling approximation of distribution statistics.
+
+.. currentmodule:: sktime.registry._tags
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: function.rst
+    :nosignatures:
+
+    approx_spl
