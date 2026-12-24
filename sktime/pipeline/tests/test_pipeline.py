@@ -179,3 +179,45 @@ def test_get_params():
     assert len(params) == 1 + len(exponent.get_params(deep=True)) * 2
     assert len(params["steps"]) == 2
     assert pipe2 == pipe
+
+
+def test_set_params_invalid_edge_raises_value_error():
+    """Test that set_params with a non-X/y edge key raises a clear ValueError.
+
+    Previously this was a bare assert parameter_name in ["X", "y"] in
+    Pipeline.set_params, so an invalid edge key raised AssertionError, and the
+    check was silently skipped entirely under python -O, letting the bad key
+    corrupt the step's edges dict with no error at all.
+    """
+    exponent = ExponentTransformer()
+    pipe = Pipeline()
+    pipe = pipe.add_step(exponent, "exponent", {"X": "X"})
+
+    with pytest.raises(ValueError, match="Only X and y are allowed as edges"):
+        pipe.set_params(**{"exponent__edges__badkey": "X"})
+
+
+def test_set_params_invalid_edge_does_not_partially_mutate_edges():
+    """Test that an invalid edge key leaves other edges in the call untouched.
+
+    set_params validates and applies one key at a time, so a valid key
+    processed before an invalid one could already be written into the
+    step's edges dict by the time the invalid key raises. Because new
+    step infos are only a shallow copy of self._steps, that write mutates
+    the pipeline's live state even though the call as a whole raised and
+    __init__ was never reached to make it consistent again. All keys must
+    be validated before any of them are applied.
+    """
+    exponent = ExponentTransformer()
+    pipe = Pipeline()
+    pipe = pipe.add_step(exponent, "exponent", {"X": "X"})
+
+    original_edges = dict(pipe._steps[0]["edges"])
+
+    with pytest.raises(ValueError, match="Only X and y are allowed as edges"):
+        pipe.set_params(
+            **{"exponent__edges__y": "X", "exponent__edges__badkey": "X"}
+        )
+
+    assert pipe._steps[0]["edges"] == original_edges
+
