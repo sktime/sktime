@@ -887,3 +887,36 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.split"]),
+    reason="run test only if forecasting or split module has changed",
+)
+@pytest.mark.parametrize("hierarchical", [False, True])
+@pytest.mark.parametrize("freq", ["M", "Q", "Y", "D"])
+def test_recursive_reduction_predicts_on_period_index(freq, hierarchical):
+    """Test out-of-sample predict on a PeriodIndex, see issue #11864.
+
+    ``predict`` passed the offset alias of the horizon, e.g., "ME", to
+    ``PeriodIndex.asfreq``, which only accepts period aliases, e.g., "M".
+    """
+    values = np.arange(40) + 3 * np.sin(np.arange(40))
+    period_index = pd.period_range("2000-01", periods=40, freq=freq)
+
+    def _predict(index):
+        y = pd.DataFrame({"y": values}, index=index)
+        if hierarchical:
+            y = pd.concat({"a": y, "b": 2 * y}, names=["instance", "time"])
+        forecaster = RecursiveReductionForecaster(LinearRegression(), window_length=6)
+        return forecaster.fit(y).predict(fh=[1, 2, 4])
+
+    y_pred = _predict(period_index)
+
+    # the reducer only uses lags, so the type of the index must not matter
+    expected = _predict(pd.RangeIndex(40))
+    np.testing.assert_allclose(y_pred, expected)
+
+    expected_index = period_index[-1] + np.array([1, 2, 4])
+    y_pred_index = y_pred.index.get_level_values(-1)
+    assert list(y_pred_index) == list(expected_index) * (2 if hierarchical else 1)
