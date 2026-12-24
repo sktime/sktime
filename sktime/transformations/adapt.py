@@ -8,6 +8,7 @@ __all__ = ["TabularToSeriesAdaptor"]
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
+from sklearn.preprocessing import LabelEncoder
 
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.adapters._safe_call import _method_has_param_and_default
@@ -394,7 +395,7 @@ class TabularToSeriesAdaptor(BaseTransformer):
         it_args = self._get_args(X, y, method="inverse_transform")
 
         # label codes arrive as float after conversion to numpy, cast back to int
-        if not self._trafo_has_X:
+        if isinstance(self.transformer_, LabelEncoder):
             codes = it_args["y"]
             if isinstance(codes, np.ndarray) and codes.dtype.kind == "f":
                 if np.all(np.mod(codes, 1) == 0):
@@ -427,7 +428,7 @@ class TabularToSeriesAdaptor(BaseTransformer):
         """
         from skbase.utils.dependencies import _check_soft_dependencies
         from sklearn.feature_selection import VarianceThreshold
-        from sklearn.preprocessing import LabelEncoder, StandardScaler
+        from sklearn.preprocessing import StandardScaler
 
         params1 = {"transformer": StandardScaler(), "fit_in_transform": False}
         params2 = {
