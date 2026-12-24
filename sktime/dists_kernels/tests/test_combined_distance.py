@@ -1,0 +1,75 @@
+"""Tests for CombinedDistance pairwise panel compositor."""
+
+__author__ = ["shubham5080"]
+
+import numpy as np
+import pandas as pd
+
+from sktime.datatypes import convert_to
+from sktime.dists_kernels.algebra import CombinedDistance
+from sktime.dists_kernels.dtw import DtwDist
+from sktime.utils._testing.panel import _make_panel_X
+
+
+def test_combined_distance_drops_nested_univ():
+    """CombinedDistance should not list nested_univ as an inner mtype."""
+    dist = CombinedDistance([DtwDist(), DtwDist(weighted=True)], "+")
+    inner = dist.get_tag("X_inner_mtype")
+    assert "nested_univ" not in inner
+    assert set(inner) == {"pd-multiindex", "df-list", "numpy3D"}
+    assert inner[0] == "numpy3D"
+
+    X = _make_panel_X(
+        n_instances=4, n_columns=2, n_timepoints=5, random_state=0, all_positive=True
+    )
+    X = convert_to(X, to_type="numpy3D")
+    X2 = _make_panel_X(
+        n_instances=3, n_columns=2, n_timepoints=5, random_state=1, all_positive=True
+    )
+    X2 = convert_to(X2, to_type="numpy3D")
+
+    mat = dist.fit(X).transform(X, X2)
+    assert isinstance(mat, np.ndarray)
+    assert mat.shape == (4, 3)
+
+
+def test_combined_distance_nested_distinct_time_index():
+    """Nested columns with different time indexes keep positional values."""
+    X = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([1.0, 2.0, 3.0], index=[0, 1, 2]),
+                pd.Series([4.0, 5.0, 6.0], index=[0, 1, 2]),
+            ],
+            "b": [
+                pd.Series([10.0, 20.0, 30.0], index=[3, 4, 5]),
+                pd.Series([40.0, 50.0, 60.0], index=[3, 4, 5]),
+            ],
+        }
+    )
+    dist = CombinedDistance([DtwDist()], "+")
+    mat = dist.fit(X).transform(X)
+    assert isinstance(mat, np.ndarray)
+    assert mat.shape == (2, 2)
+    assert np.isfinite(mat).all()
+    assert mat[0, 0] == 0.0
+
+
+def test_combined_distance_nested_keeps_column_names():
+    """Child pipelines selecting a named nested column still find it."""
+    from sktime.dists_kernels.compose import PwTrafoPanelPipeline
+    from sktime.transformations.subset import ColumnSelect
+
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([1.0, 2.0, 3.0]), pd.Series([4.0, 5.0, 7.0])],
+            "b": [pd.Series([9.0, 9.0, 9.0]), pd.Series([1.0, 1.0, 1.0])],
+        }
+    )
+    child = PwTrafoPanelPipeline(
+        pw_trafo=DtwDist(), transformers=[ColumnSelect(columns=["a"])]
+    )
+    mat = CombinedDistance([child], "+").fit(X).transform(X)
+    ref = child.fit(X).transform(X)
+    np.testing.assert_allclose(mat, ref)
+    assert mat[0, 1] > 0
