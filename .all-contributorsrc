@@ -4579,6 +4579,16 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "DevPatel-11",
+      "name": "Dev Patel",
+      "avatar_url": "https://avatars.githubusercontent.com/u/179735816?v=4",
+      "profile": "https://github.com/DevPatel-11",
+      "contributions": [
+        "code",
+        "bug"
+      ]
     }
   ]
 }

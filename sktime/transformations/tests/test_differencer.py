@@ -314,3 +314,50 @@ def test_dropna_pipeline():
     # Predict
     y_pred = pipe_yX.predict(fh=[1], X=X.iloc[-1:, :])
     assert len(y_pred) == 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Differencer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("lags", [1, 2, [1, 2]])
+@pytest.mark.parametrize("dtype", ["uint8", "uint16", "uint32", "uint64", "UInt16"])
+def test_differencer_unsigned_integer(dtype, lags):
+    """Test that unsigned integers give the same result as floats.
+
+    Differences of unsigned integers used to wrap around for decreasing values,
+    e.g., 7 - 10 resulted in 65533 for uint16.
+    """
+    y = pd.DataFrame({"a": [10, 7, 9, 4, 6, 1], "b": [1, 5, 2, 8, 3, 3]})
+    y_float = y.astype("float64")
+    # only one column is unsigned, to cover mixed dtypes
+    y_unsigned = y_float.astype({"a": dtype})
+
+    transformer = Differencer(lags=lags)
+    yt = transformer.fit_transform(y_unsigned)
+    yt_expected = Differencer(lags=lags).fit_transform(y_float)
+    np.testing.assert_allclose(yt.astype("float64"), yt_expected)
+
+    y_inv = transformer.inverse_transform(yt)
+    np.testing.assert_allclose(y_inv.astype("float64"), y_float)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Differencer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("start", [2**60, 2**63])
+def test_differencer_large_unsigned_integer(start):
+    """Test that differences of large uint64 are exact.
+
+    The values are too large to be represented exactly as float64,
+    so the inverse is only checked up to float precision.
+    """
+    y = pd.Series([start + 4, start + 2, start + 5], dtype="uint64")
+
+    transformer = Differencer()
+    yt = transformer.fit_transform(y)
+    assert yt.tolist() == [0, -2, 3]
+
+    y_inv = transformer.inverse_transform(yt)
+    np.testing.assert_allclose(y_inv.astype("float64"), y.astype("float64"))

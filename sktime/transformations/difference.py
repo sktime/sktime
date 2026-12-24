@@ -8,6 +8,7 @@ __all__ = ["Differencer"]
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_unsigned_integer_dtype
 from sklearn.utils import check_array
 
 from sktime.datatypes._utilities import get_cutoff, update_data
@@ -39,6 +40,35 @@ def _check_lags(lags):
     return lags
 
 
+def _unsigned_to_signed(X: pd.Series | pd.DataFrame):
+    """Convert unsigned integer data to signed integer, leave other data unchanged.
+
+    Differences of unsigned integers wrap around if the result is negative.
+    Conversion is to integer and not float, so differences of large integers are exact.
+
+    Parameters
+    ----------
+    X : pd.Series or pd.DataFrame
+
+    Returns
+    -------
+    pd.Series or pd.DataFrame, same type as X
+    """
+
+    def _signed(dtype):
+        return "int64" if isinstance(dtype, np.dtype) else "Int64"
+
+    if isinstance(X, pd.Series):
+        return X.astype(_signed(X.dtype)) if is_unsigned_integer_dtype(X.dtype) else X
+
+    dtypes = {
+        col: _signed(dtype)
+        for col, dtype in X.dtypes.items()
+        if is_unsigned_integer_dtype(dtype)
+    }
+    return X.astype(dtypes) if dtypes else X
+
+
 def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
     """Perform differencing on Series or DataFrame.
 
@@ -58,7 +88,7 @@ def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
-    Xt = X
+    Xt = _unsigned_to_signed(X)
 
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
@@ -85,8 +115,9 @@ def _diff_to_seq(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
+    # first element stays in original dtype, only differences require signed dtype
     ret = [X]
-    Xd = X
+    Xd = _unsigned_to_signed(X)
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
         Xd = Xd.diff(periods=int(lag))
