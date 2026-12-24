@@ -60,6 +60,27 @@ class _DummySegmentationDetector(BaseDetector):
         return format_segments(starts, ends)
 
 
+class _DummyLabelSegmentationDetector(BaseDetector):
+    """Test detector returning dense numeric segment labels like GGS."""
+
+    _tags = {
+        "task": "segmentation",
+        "learning_type": "unsupervised",
+        "capability:multivariate": False,
+        "fit_is_empty": True,
+    }
+
+    def __init__(self, labels=()):
+        self.labels = labels
+        super().__init__()
+
+    def _fit(self, X, y=None):
+        return self
+
+    def _predict(self, X):
+        return np.array(self.labels, dtype=np.int32)
+
+
 @pytest.mark.parametrize("column", ["sensor", "labels"])
 @pytest.mark.parametrize("datetime_index", [False, True])
 def test_segment_detection(column, datetime_index):
@@ -110,10 +131,15 @@ def test_empty_input():
         (((0, 40), (40, 60), (60, 100)), None, [pd.Interval(40, 60, closed="left")]),
         ((), 0.0, []),
         ((), 10.0, [pd.Interval(0, 100, closed="left")]),
+        # Gaps before, between, and after predicted intervals are evaluated.
+        (((40, 60),), None, [pd.Interval(40, 60, closed="left")]),
+        (((0, 40), (60, 100)), None, [pd.Interval(40, 60, closed="left")]),
+        # Unsorted intervals with a gap between them.
+        (((60, 100), (0, 40)), None, [pd.Interval(40, 60, closed="left")]),
     ],
 )
 def test_segmentation_detector_output(segments, value, expected):
-    """Test segmentation change_detector results are evaluated as intervals."""
+    """Test segmentation interval outputs including gaps and empty results."""
     if value is None:
         values = [0.0] * 40 + [10.0] * 20 + [0.0] * 40
     else:
@@ -123,8 +149,49 @@ def test_segmentation_detector_output(segments, value, expected):
     assert list(detector.fit_predict(X)["ilocs"]) == expected
 
 
+def test_segmentation_detector_leading_and_overlapping_intervals():
+    """Test leading gap and overlapping intervals in segmentation output."""
+    X = pd.DataFrame({"labels": [10.0] * 40 + [30.0] * 60})
+    detector = StatThresholdAnomaliser(
+        _DummySegmentationDetector(segments=((40, 100),)),
+        stat_lower=20.0,
+        stat_upper=40.0,
+    )
+    assert list(detector.fit_predict(X)["ilocs"]) == [
+        pd.Interval(0, 40, closed="left")
+    ]
+
+    X_ov = pd.DataFrame({"labels": [10.0] * 50 + [0.0] * 50})
+    ov_detector = StatThresholdAnomaliser(
+        _DummySegmentationDetector(segments=((0, 50), (30, 80))),
+        stat_lower=-1.0,
+        stat_upper=1.0,
+    )
+    assert list(ov_detector.fit_predict(X_ov)["ilocs"]) == [
+        pd.Interval(0, 50, closed="left"),
+        pd.Interval(30, 80, closed="left"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "labels, expected",
+    [
+        ([0] * 40 + [1] * 20 + [0] * 40, [pd.Interval(40, 60, closed="left")]),
+        ([0] * 100, []),
+    ],
+)
+def test_segmentation_detector_dense_labels(labels, expected):
+    """Test dense numeric segmentation labels split on label transitions."""
+    values = [0.0] * 40 + [10.0] * 20 + [0.0] * 40
+    if len(set(labels)) == 1:
+        values = [0.0] * 100
+    X = pd.DataFrame({"labels": values})
+    detector = StatThresholdAnomaliser(_DummyLabelSegmentationDetector(labels=labels))
+    assert list(detector.fit_predict(X)["ilocs"]) == expected
+
+
 @pytest.mark.skipif(
-    not run_test_for_class(ClaSPSegmentation),
+    not run_test_for_class([StatThresholdAnomaliser, ClaSPSegmentation]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize("column", ["sensor", "labels"])
