@@ -155,10 +155,11 @@ class TimeSince(BaseTransformer):
                 )
             self.freq_ = None
         elif isinstance(time_index, (pd.DatetimeIndex, pd.PeriodIndex)):
-            # Chooses first non None value
-            self.freq_ = time_index.freqstr or self.freq or pd.infer_freq(time_index)
-            if self.freq_ is None:
-                raise ValueError("X has no known frequency and none is supplied")
+            self.freq_ = time_index.freqstr or self.freq
+            if self.to_numeric and self.freq_ is None:
+                self.freq_ = pd.infer_freq(time_index)
+                if self.freq_ is None:
+                    raise ValueError("X has no known frequency and none is supplied")
             if (
                 (self.freq_ == time_index.freqstr)
                 and (self.freq_ != self.freq)

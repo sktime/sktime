@@ -306,3 +306,20 @@ def test_fit_transform_datetime_daily_idx_panel_multiple_starts_output(
         index=df_datetime_daily_idx_panel.index,
     )
     assert_frame_equal(Xt, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("days", [[0, 2], [0, 2, 5]])
+def test_time_since_timedelta_without_freq(days):
+    """Elapsed timedeltas do not require a regular sampling interval."""
+    index = pd.Timestamp("2024-01-01") + pd.to_timedelta(days, unit="D")
+    X = pd.DataFrame({"y": days}, index=index)
+
+    result = TimeSince(to_numeric=False).fit_transform(X)
+
+    assert_frame_equal(
+        result, pd.DataFrame({f"time_since_{index[0]}": index - index[0]}, index=index)
+    )
