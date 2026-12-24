@@ -314,3 +314,24 @@ def test_dropna_pipeline():
     # Predict
     y_pred = pipe_yX.predict(fh=[1], X=X.iloc[-1:, :])
     assert len(y_pred) == 1
+
+
+def test_differencer_unsigned_integer_no_wraparound():
+    """Differencer should not wrap around on unsigned integer dtypes."""
+    import pandas as pd
+    from sktime.transformations.difference import Differencer
+
+    for dtype in ["uint16", "uint32", "uint64"]:
+        y = pd.Series([500, 480, 510, 470], dtype=dtype)
+        transformer = Differencer()
+        yt = transformer.fit_transform(y)
+        # Should match signed behavior: first NaN, then negative diffs
+        expected = pd.Series([float("nan"), -20.0, 30.0, -40.0])
+        pd.testing.assert_series_equal(yt.reset_index(drop=True), expected, check_dtype=False)
+        # Inverse should recover original (up to dtype)
+        y_inv = transformer.inverse_transform(yt)
+        pd.testing.assert_series_equal(
+            y_inv.reset_index(drop=True).astype("float64"),
+            y.reset_index(drop=True).astype("float64"),
+            check_dtype=False,
+        )
