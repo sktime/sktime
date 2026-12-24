@@ -224,3 +224,30 @@ class TestScipyDistColalign:
         X2 = self.X[["b"]].assign(c=7.0)
         res = ScipyDist(var_weights=[1.0, 2.0])(self.X, X2)
         np.testing.assert_allclose(res, ScipyDist()(self.X[["b"]] * 2.0))
+
+    @pytest.mark.parametrize("colalign", ["intersect", "none"])
+    def test_multiindex_and_flat_columns(self, colalign):
+        """Names with different numbers of levels are matched by position."""
+        X2 = self.X.set_axis(pd.MultiIndex.from_product([["m"], ["a", "b"]]), axis=1)
+        dist = ScipyDist(colalign=colalign)
+        np.testing.assert_allclose(dist(self.X, X2), ScipyDist()(self.X))
+        np.testing.assert_allclose(dist(X2, self.X), ScipyDist()(self.X))
+
+    def test_timestamp_and_string_names(self):
+        """A string is not the same name as a timestamp."""
+        names = pd.Index(["2020-01-01", "2020-01-02"])
+        X = self.X.set_axis(pd.to_datetime(names), axis=1)
+        X2 = self.X.set_axis(names, axis=1)
+        np.testing.assert_allclose(ScipyDist()(X, X2), ScipyDist()(self.X))
+
+    def test_mahalanobis_matrix_of_dropped_columns(self):
+        """A matrix for all columns of X does not fit a selection of them."""
+        dist = ScipyDist("mahalanobis", metric_kwargs={"VI": np.eye(2)})
+        assert dist(self.X, self.X[["b", "a"]]).shape == (len(self.X), len(self.X))
+        with pytest.raises(ValueError, match="VI must have"):
+            dist(self.X, self.X[["b"]])
+
+    def test_var_weights_series(self):
+        """var_weights can be a pandas Series."""
+        res = ScipyDist(var_weights=pd.Series([1.0, 2.0]))(self.X)
+        np.testing.assert_allclose(res, ScipyDist(var_weights=[1.0, 2.0])(self.X))

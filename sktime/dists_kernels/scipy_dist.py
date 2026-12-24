@@ -20,6 +20,15 @@ def _select_weights(weights, mask):
     return weights
 
 
+def _shared_names(columns, columns2):
+    """Return masks of the names in columns and columns2 that occur in both."""
+    if columns.nlevels != columns2.nlevels:
+        return np.zeros(len(columns), bool), np.zeros(len(columns2), bool)
+    # object dtype, so that values of different types are not coerced to match
+    columns, columns2 = columns.astype(object), columns2.astype(object)
+    return columns.isin(columns2), columns2.isin(columns)
+
+
 class ScipyDist(BasePairwiseTransformer):
     """Interface to scipy distances.
 
@@ -124,11 +133,11 @@ class ScipyDist(BasePairwiseTransformer):
         if both_df and not X.columns.equals(X2.columns):
             if self.colalign not in ["intersect", "force-align", "none"]:
                 raise ValueError("colalign must be one of intersect, force-align, none")
-            in_X2 = X.columns.isin(X2.columns)
-            in_X = X2.columns.isin(X.columns)
+        if both_df and self.colalign != "none" and not X.columns.equals(X2.columns):
+            in_X2, in_X = _shared_names(X.columns, X2.columns)
             if self.colalign == "force-align" and not (in_X2.all() and in_X.all()):
                 raise ValueError("X and X2 have different columns")
-            if self.colalign != "none" and in_X2.any():
+            if in_X2.any():
                 X = X.loc[:, in_X2]
                 X2 = X2.loc[:, in_X]
                 if not (X.columns.is_unique and X2.columns.is_unique):
@@ -136,12 +145,19 @@ class ScipyDist(BasePairwiseTransformer):
                         "column names must be unique to align the columns of X and X2, "
                         "use colalign='none' to match columns by position"
                     )
-                X2 = X2.iloc[:, X2.columns.get_indexer(X.columns)]
+                names, names2 = X.columns.astype(object), X2.columns.astype(object)
+                X2 = X2.iloc[:, names2.get_indexer(names)]
                 # weights refer to the columns of X before the selection
                 var_weights = _select_weights(var_weights, in_X2)
                 if "w" in metric_kwargs:
                     w = _select_weights(metric_kwargs["w"], in_X2)
                     metric_kwargs = {**metric_kwargs, "w": w}
+                VI = metric_kwargs.get("VI")
+                if VI is not None and np.shape(VI) != (X.shape[1], X.shape[1]):
+                    raise ValueError(
+                        "VI must have one row and one column for each column that "
+                        f"occurs in both X and X2, here {X.shape[1]}"
+                    )
         if isinstance(X, pd.DataFrame):
             X = X.to_numpy()
 
@@ -149,6 +165,7 @@ class ScipyDist(BasePairwiseTransformer):
             X2 = X2.to_numpy()
 
         if np.ndim(var_weights) == 1:
+            var_weights = np.asarray(var_weights)
             if len(var_weights) == X.shape[1] == X2.shape[1]:
                 X = var_weights * X
                 X2 = var_weights * X2
