@@ -98,7 +98,8 @@ class WhiteNoiseAugmenter(_AugmenterTags, BaseTransformer):
 
         if self.scale in self._allowed_statistics:
             # by column, np.std of a DataFrame is a single number from pandas 3 on
-            scale = self.scale(X.to_numpy(), axis=0)
+            # as float64, since columns of different types can give an object array
+            scale = self.scale(X.to_numpy(dtype=np.float64), axis=0)
         elif isinstance(self.scale, (int, float)):
             scale = self.scale
         else:

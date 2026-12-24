@@ -204,3 +204,22 @@ def test_white_noise_augmenter_scale_by_column():
     unit_noise = aug.WhiteNoiseAugmenter(scale=1.0).fit_transform(X) - X
 
     np.testing.assert_allclose(noise, unit_noise * X.to_numpy().std(axis=0))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(aug.WhiteNoiseAugmenter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_white_noise_augmenter_scale_dtypes():
+    """Test that a statistic passed as scale is computed as float64."""
+    X = pd.DataFrame({"a": [True, False, True], "b": [0.0, 1.0, 5.0]})
+    X_float = X.astype("float64")
+    noise = aug.WhiteNoiseAugmenter(scale=np.std).fit_transform(X) - X_float
+    unit_noise = aug.WhiteNoiseAugmenter(scale=1.0).fit_transform(X) - X_float
+    np.testing.assert_allclose(noise, unit_noise * X_float.to_numpy().std(axis=0))
+
+    # in float32, the standard deviation of a constant is not always zero
+    X = pd.DataFrame({"a": np.full(1000, 0.1, dtype="float32")})
+    assert np.std(X.to_numpy()) > 0
+    Xt = aug.WhiteNoiseAugmenter(scale=np.std).fit_transform(X)
+    np.testing.assert_array_equal(Xt, X)
