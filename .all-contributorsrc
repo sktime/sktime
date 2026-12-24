@@ -4579,6 +4579,17 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "Pranav-Vinodh",
+      "name": "Pranav Vinodh",
+      "avatar_url": "https://avatars.githubusercontent.com/u/144201810?v=4",
+      "profile": "https://github.com/Pranav-Vinodh",
+      "contributions": [
+        "bug",
+        "code",
+        "doc"
+      ]
     }
   ]
 }
