@@ -138,6 +138,36 @@ def test_temporal_train_test_split_int_only_y():
     not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_temporal_train_test_split_end_anchor_zero_size():
+    """A zero test_size or train_size at anchor="end" must not invert the split.
+
+    -0 == 0 in Python, so all_ix[:-test_size] and all_ix[-train_size:]
+    took every element instead of none when test_size or train_size was 0.
+    """
+    y = load_airline()
+    len_y = len(y)
+
+    # test_size=0: everything goes to train, nothing to test.
+    y_train, y_test = temporal_train_test_split(
+        y, test_size=0, train_size=len_y, anchor="end"
+    )
+    assert len(y_test) == 0
+    assert len(y_train) == len_y
+    assert (y == y_train).all()
+
+    # train_size=0: everything goes to test, nothing to train.
+    y_train, y_test = temporal_train_test_split(
+        y, test_size=len_y, train_size=0, anchor="end"
+    )
+    assert len(y_train) == 0
+    assert len(y_test) == len_y
+    assert (y == y_test).all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_temporal_train_test_split_hierarchical():
     """Test correctness of temporal_train_test_split for hierarchical data.
 
