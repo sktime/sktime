@@ -55,13 +55,14 @@ class ForecastingOptCV(_DelegatedForecaster):
         * if ``cv_X`` is not passed, ``X`` splits are subset to ``loc`` equal to ``y``
         * if ``cv_X`` is passed, ``X`` is split according to ``cv_X``
 
-    strategy : {"refit", "update", "no-update_params"}, optional, default="refit"
+    strategy : {"refit", "update", "update-new", "no-update_params"}, default="refit"
         data ingestion strategy in fitting cv, passed to ``evaluate`` internally
         defines the ingestion mode when the forecaster sees new data when window expands
 
         * ``"refit"`` = a new copy of the forecaster is fitted to each training window
-        * ``"update"`` = forecaster is updated with training window data,
-          in sequence provided
+        * ``"update"`` = forecaster is updated on the full training window.
+          From sktime 1.5.0, this will behave like ``"update-new"``.
+        * ``"update-new"`` = forecaster is updated only on newly observed data.
         * ``"no-update_params"`` = fit to first training window,
           re-used without fit or update
 
