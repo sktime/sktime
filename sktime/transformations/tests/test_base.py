@@ -896,3 +896,138 @@ def test_functrafo_and_default_capability_categorical_in_X():
     transformer = TabularToSeriesAdaptor(OneHotEncoder(), input_type="pandas")
     X = pd.DataFrame([["A", "B"], ["A", "B"]])
     transformer.fit_transform(X)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("hierarchical", [False, True])
+@pytest.mark.parametrize("method", ["transform", "inverse_transform", "update"])
+def test_vectorization_reordered_instances(hierarchical, method):
+    """Each fitted scaler stays with its instance when input order changes."""
+    from sklearn.preprocessing import StandardScaler
+
+    from sktime.transformations.adapt import TabularToSeriesAdaptor
+
+    levels = [["blue", "red"], [0, 1]]
+    names = ["group", "time"]
+    if hierarchical:
+        levels.insert(0, ["north", "south"])
+        names.insert(0, "region")
+    index = pd.MultiIndex.from_product(levels, names=names)
+    train = pd.DataFrame({"x": np.arange(len(index), dtype=float)}, index=index)
+    scaler = TabularToSeriesAdaptor(StandardScaler()).fit(train)
+    # Reverse the top-level groups, keeping one row per instance at its mean.
+    test = train.iloc[1::2].copy()
+    test = test.reindex(test.index.set_levels(levels[0][::-1], level=0))
+    test["x"] -= 0.5
+    if method == "inverse_transform":
+        pd.testing.assert_frame_equal(scaler.inverse_transform(test * 0), test)
+    else:
+        if method == "update":
+            scaler.update(test)
+        pd.testing.assert_frame_equal(scaler.transform(test), test * 0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("panel", [False, True])
+@pytest.mark.parametrize("inverse", [False, True])
+def test_vectorization_reordered_columns(panel, inverse):
+    """Reordering variables and instances must also reorder the fitted lambdas."""
+    x = pd.DataFrame({"up": [1.0, 2, 3, 4, 60], "down": [2.0, 15, 16, 17, 18]})
+    if panel:
+        x = pd.concat([x, x**2], keys=["west", "east"], names=["region", "time"])
+    transformer = BoxCoxTransformer()
+    transformed = transformer.fit_transform(x)
+    rows = list(range(len(x)))
+    if panel:
+        rows = rows[5:] + rows[:5]
+    original = x.iloc[rows, ::-1]
+    expected = transformed.iloc[rows, ::-1]
+    if inverse:
+        pd.testing.assert_frame_equal(transformer.inverse_transform(expected), original)
+    else:
+        pd.testing.assert_frame_equal(transformer.transform(original), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("method", ["transform", "inverse_transform", "update"])
+@pytest.mark.parametrize("axis", ["instance", "column"])
+def test_vectorization_unknown_labels(method, axis):
+    """A new label cannot use the state fitted for a different label."""
+    x = pd.DataFrame({"a": [1.0, 2, 4], "b": [3.0, 5, 6]})
+    x = pd.concat([x, x**2], keys=["red", "blue"])
+    transformer = BoxCoxTransformer().fit(x)
+    if axis == "instance":
+        other = x.rename(index={"blue": "green"}, level=0)
+    else:
+        other = x.rename(columns={"a": "c"})
+    with pytest.raises(ValueError, match=axis):
+        getattr(transformer, method)(other)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("labels", [["up", "down"], [1, 0]])
+@pytest.mark.parametrize("fit_numpy", [True, False])
+def test_vectorization_unlabelled_columns(labels, fit_numpy):
+    """Use positions when one of the inputs is a NumPy array."""
+    frame = pd.DataFrame(
+        {labels[0]: [1.0, 2, 3, 4, 60], labels[1]: [2.0, 15, 16, 17, 18]}
+    )
+    array = frame.to_numpy()
+    x, other = (array, frame) if fit_numpy else (frame, array)
+    transformer = BoxCoxTransformer().fit(x)
+    expected = transformer.transform(x)
+    np.testing.assert_allclose(transformer.transform(other), expected)
+    transformer.update(other)
+    np.testing.assert_allclose(transformer.transform(x), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("as_list", [True, False])
+def test_vectorization_unlabelled_instances(as_list):
+    """An array or a list supplies instance positions, even for integer labels."""
+    from sklearn.preprocessing import StandardScaler
+
+    from sktime.transformations.adapt import TabularToSeriesAdaptor
+
+    frames = [pd.DataFrame({"x": [1.0, 3.0]}), pd.DataFrame({"x": [10.0, 14.0]})]
+    train = pd.concat(frames, keys=[1, 0])
+    data = frames if as_list else np.stack([x.to_numpy().T for x in frames])
+    transformer = TabularToSeriesAdaptor(StandardScaler()).fit(train)
+    actual = transformer.transform(data)
+    np.testing.assert_allclose(np.asarray(actual).reshape(2, 2), [[-1, 1], [-1, 1]])
+    transformer.update(data)
+    expected = pd.DataFrame({"x": [-1.0, 1.0] * 2}, index=train.index)
+    pd.testing.assert_frame_equal(transformer.transform(train), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_vectorization_reordered_update_history():
+    """A later lag must use the observation supplied for its own instance."""
+    from sktime.transformations.lag import Lag
+
+    groups = ["blue", "red"]
+    index = pd.MultiIndex.from_product([groups, [0, 1, 2]], names=["id", "time"])
+    x = pd.DataFrame({"x": [2.0, 4, 8, 10, 30, 50]}, index=index)
+    lag = Lag(1, index_out="original", keep_column_names=True).fit(x.iloc[[0, 3]])
+    lag.update(x.iloc[[4, 1]])
+    test = x.iloc[[2, 5]]
+    expected = pd.DataFrame({"x": [4.0, 30.0]}, index=test.index)
+    pd.testing.assert_frame_equal(lag.transform(test), expected)
