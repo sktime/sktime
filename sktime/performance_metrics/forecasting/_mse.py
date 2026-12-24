@@ -47,6 +47,8 @@ class MeanSquaredError(BaseForecastingErrorMetric):
       i.e., using values :math:`y_1, \dots, y_{i-1}, y_{i+1}, \dots, y_n`,
       and :math:`\widehat{y}_1, \dots, \widehat{y}_{i-1}, \widehat{y}_{i+1}, \dots, \widehat{y}_n`.
 
+    For a single time point, the RMSE pseudo-value equals the RMSE.
+
     MSE is measured in squared units of the input data, and RMSE is on the
     same scale as the data. Because MSE and RMSE square the forecast error
     rather than taking the absolute value, they penalize large errors more than
@@ -213,8 +215,10 @@ class MeanSquaredError(BaseForecastingErrorMetric):
 
         raw_values = (y_true - y_pred) ** 2
 
-        if self.square_root:
-            n = raw_values.shape[0]
+        n = raw_values.shape[0]
+        if self.square_root and n == 1:
+            pseudo_values = raw_values.pow(0.5)
+        elif self.square_root:
             mse = raw_values.mean(axis=0)
             rmse = mse.pow(0.5)
             sqe_sum = raw_values.sum(axis=0)
