@@ -178,3 +178,16 @@ def test_online_ensemble_normal_hedge_identical_forecasters():
 
     assert not y_pred.isna().any()
     np.testing.assert_allclose(forecaster.weights, [0.5, 0.5])
+
+
+def test_normal_hedge_asymmetric_loss_arg_order():
+    """Ensure NormalHedgeEnsemble calls loss_func(y_true, y_pred)."""
+    from functools import partial
+
+    from sklearn.metrics import mean_pinball_loss
+
+    loss = partial(mean_pinball_loss, alpha=0.9)
+    ensemble = NormalHedgeEnsemble(n_estimators=2, loss_func=loss)
+    # For y_true=10, alpha=0.9: pred=9 has loss 0.9, pred=11 has loss 0.1
+    ensemble.update(np.array([[9.0], [11.0]]), np.array([10.0]))
+    assert ensemble.weights[1] > ensemble.weights[0]
