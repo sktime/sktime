@@ -360,6 +360,137 @@ def test_nmse_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+@pytest.mark.parametrize(
+    "actual, error",
+    [
+        ({"a": [10, 12, 14, 20], "b": [3, 5, 1, 7]}, [[1, -1], [1, 2], [1, 0], [1, 1]]),
+        ({"a": [1e16, 1e16 + 2, 1e16 + 4]}, 2),
+        ({"a": [1e16, 1e16 + 2]}, 1),
+        ({"a": [1e16, 1e16, 1e16 + 2, 1e16 + 2]}, 2),
+        ({"a": 1e16 + 2 * (np.arange(129) % 4)}, 2),
+        (np.column_stack([1e16 + 2 * (np.arange(129) % 4)] * 2), 2),
+        (
+            np.repeat(np.column_stack([1e16 + 2 * (np.arange(9) % 3)] * 2), 2, axis=0)[
+                ::2
+            ],
+            2,
+        ),
+        (
+            {
+                "a": np.array([1e8, 1e8, 1e8 + 8, 1e8 + 8], dtype=np.float32),
+                "b": [1.0, 2.0, 3.0, 4.0],
+            },
+            8,
+        ),
+    ],
+    ids=[
+        "multivariate",
+        "rounded-subset-mean",
+        "rounded-full-mean",
+        "repeated-large",
+        "rounded-long-subset",
+        "rounded-frame-mean",
+        "row-sliced-frame",
+        "mixed-precision",
+    ],
+)
+def test_nmse_by_index_matches_leave_one_out(multioutput, actual, error):
+    """Each jackknife score must use the mean of the remaining observations."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    # Keep the row-major layout of the two-column NumPy fixture.
+    y_true = pd.DataFrame(actual, copy=False)
+    y_pred = y_true - np.asarray(error)
+    metric = MSEnormalizedBySD(multioutput=multioutput)
+    n = len(y_true)
+    full = metric(y_true, y_pred)
+    expected = [
+        n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
+        for i in y_true.index
+    ]
+    np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "actual, error",
+    [
+        (
+            {
+                "a": 1e8 + np.arange(512) % 2,
+                "b": (1e8 + 8 * (np.arange(512) % 2)).astype(np.float32),
+            },
+            8,
+        ),
+        ({"a": 1e16 + 2 * (np.arange(513) % 4)}, 2),
+        (np.column_stack([1e8 + 1e-4 * (np.arange(2000) % 2)] * 2), 2),
+    ],
+    ids=["mixed-precision", "pairwise-blocks", "strided-alternating"],
+)
+def test_nmse_by_index_nearly_constant_series(actual, error):
+    """Check selected exclusions on a long series with mixed column precision."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    y_true = pd.DataFrame(actual, copy=False)
+    n = len(y_true)
+    y_pred = y_true - error
+    metric = MSEnormalizedBySD(multioutput="raw_values")
+    result = metric.evaluate_by_index(y_true, y_pred)
+    full = metric(y_true, y_pred)
+    for i in [0, 1, 2, 127, 128, 129, n // 2, n - 1]:
+        expected = n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
+        np.testing.assert_allclose(result.iloc[i], expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+def test_nmse_by_index_float32_variance(multioutput):
+    """Accumulate squared deviations about the rounded subset mean."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    # The full mean rounds to 1e8 + 8, but every 42-row mean rounds to 1e8.
+    values = (1e8 + 8 * (np.arange(43) % 2)).astype(np.float32)
+    y_true = pd.DataFrame(np.column_stack([values, values]), copy=False)
+    y_pred = y_true - np.float32(8)
+    metric = MSEnormalizedBySD(multioutput=multioutput)
+    result = metric.evaluate_by_index(y_true, y_pred)
+    n = len(y_true)
+    full = metric(y_true, y_pred)
+    for i in y_true.index:
+        expected = n * full - (n - 1) * metric(y_true.drop(i), y_pred.drop(i))
+        np.testing.assert_allclose(result.iloc[i], expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_nmse_by_index_mixed_scales():
+    """Removing a large observation must preserve the small remaining variance."""
+    from sktime.performance_metrics.forecasting import MSEnormalizedBySD
+
+    y_true = pd.DataFrame({"a": [1.0, 2.0, 1e9], "b": [1e9, 1.0, 2.0]})
+    y_pred = y_true - 1
+    y_pred.loc[0, "b"] = 0
+    metric = MSEnormalizedBySD(multioutput="raw_values")
+    expected = [
+        3 * metric(y_true, y_pred) - 2 * metric(y_true.drop(i), y_pred.drop(i))
+        for i in y_true.index
+    ]
+    np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_iqre_class():
     """Test RMSEnormalizedByIQR (IQR).
 

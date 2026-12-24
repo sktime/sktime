@@ -9,6 +9,84 @@ import numpy as np
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetric
 
 
+def _strided_leave_one_out_sums(data):
+    """Match the sequential addition order of a row-major frame."""
+    prefix = np.empty_like(data)
+    prefix[0] = 0
+    np.cumsum(data[:-1], out=prefix[1:])
+    # Group additions by the spacing of the running sum. Within a group,
+    # adding a value translates the accumulator by a fixed number of
+    # representable steps, except for ties, which round to even.
+    sums = prefix.copy()
+    # Handle transitions explicitly, including the adjacent steps where
+    # the omitted value can change which side of a power of two we land on.
+    edges = np.flatnonzero(np.diff(np.frexp(prefix)[1])) + 1
+    # The final deletion sum may cross a boundary beyond the last prefix.
+    edges = np.r_[1, edges, len(data) - 1]
+    cuts = np.unique(np.clip(edges[:, None] + np.arange(-1, 3), 0, len(data)))
+    for start, stop in zip(cuts[:-1], cuts[1:]):
+        if stop == start + 1:
+            sums[:start] += data[start]
+            continue
+        step = abs(np.spacing(prefix[start]))
+        units = data[start:stop] / step
+        rounded = np.rint(units)
+        # Each omission starts consuming the suffix just after its index.
+        suffix = np.cumsum(rounded[::-1], dtype=np.float64)[::-1]
+        targets = sums[: stop - 1]
+        positions = np.maximum(np.arange(1, stop) - start, 0)
+        ties = abs(units - rounded) == 0.5
+        if ties.any():
+            # After the first tie both parities become even. Use the
+            # actual rounded path starting at the first tie for the rest.
+            tail = np.cumsum(np.r_[prefix[start - 1], data[start:stop]])
+            indices = np.where(ties, np.arange(len(units)), len(units))
+            first = np.minimum.accumulate(indices[::-1])[::-1][positions]
+            before = suffix[positions] - np.r_[suffix, 0][first]
+            targets += before * step
+            mask = first < len(units)
+            k = first[mask]
+            targets[mask] += data[start + k]
+            targets[mask] += tail[-1] - tail[k + 1]
+        else:
+            targets += suffix[positions] * step
+    return sums
+
+
+def _leave_one_out_sums(data):
+    """Sum each one-row deletion in NumPy's pairwise reduction order.
+
+    Splitting the reduced sequence at k requires overlapping input blocks.
+    Deleting before k leaves the right block unchanged, and deleting after
+    k leaves the left unchanged. At k itself both choices agree.
+    """
+    cache = {}
+
+    def reduce_block(block):
+        size = len(block) - 1
+        # Reuse repeated blocks, retaining only one example of each size.
+        if size in cache:
+            previous, sums = cache[size]
+            if np.array_equal(block, previous):
+                return sums
+
+        # NumPy's pairwise sum splits on an eight-element boundary above
+        # 128. Only materialize subsets inside these bounded leaves.
+        if size <= 128:
+            cols = np.arange(size)
+            indices = cols + (cols >= np.arange(size + 1)[:, None])
+            sums = block[indices].sum(axis=1)
+        else:
+            k = (size // 2) // 8 * 8
+            left = reduce_block(block[: k + 1])
+            right = reduce_block(block[k:])
+            sums = np.concatenate((left[:-1] + right[0], left[-1] + right))
+        cache[size] = block, sums
+        return sums
+
+    return reduce_block(data)
+
+
 class MSEnormalizedBySD(BaseForecastingErrorMetric):
     r"""Normalized mean squared error (NMSE).
 
@@ -192,20 +270,77 @@ class MSEnormalizedBySD(BaseForecastingErrorMetric):
         sqe = self._get_weighted_df(sqe, **kwargs)
 
         mse = sqe.mean(axis=0)
-        y_var = ((y_true - y_true.mean()) ** 2).mean()
-        y_var = np.maximum(y_var, eps)
+        mean = y_true.mean()
+        centered = y_true - mean
+        y_dev = centered**2
+        y_var = np.maximum(y_dev.mean(), eps)
         nmse = (mse / y_var).pow(0.5)
 
-        # Jackknife leave-one-out for both numerator (MSE) and denominator
-        # (variance). Note: y_dev uses the full-sample mean rather than each
-        # LOO mean; this is the standard first-order jackknife approximation
-        # and the bias is O(1/n).
-        sqe_sum = sqe.sum(axis=0)
-        y_dev = (y_true - y_true.mean()) ** 2
-        y_dev_sum = y_dev.sum(axis=0)
+        mse_jack = (sqe.sum(axis=0) - sqe) / (n - 1)
+        # Subtract the squared mean of the remaining centered values.
+        offset = (centered.sum(axis=0) - centered) / (n - 1)
+        mean_sq = (y_dev.sum(axis=0) - y_dev) / (n - 1)
+        y_var_jack = mean_sq - offset**2
 
-        mse_jack = (sqe_sum - sqe) / (n - 1)
-        y_var_jack = (y_dev_sum - y_dev) / (n - 1)
+        if n > 1:
+            rows = np.arange(n)
+            # Taking rows can change the layout of a sliced frame.
+            reduced = y_true.take(rows[1:])
+            for j in range(y_true.shape[1]):
+                values = y_true.iloc[:, j]
+                # Use the same centre as "centered". A Series reduction can
+                # round differently, but preserves the column's precision.
+                col_mean = mean.iloc[j]
+                dtype = np.asarray(values.mean()).dtype
+                strided = not reduced.iloc[:, j].to_numpy().flags.c_contiguous
+                threshold = np.sqrt(np.finfo(dtype).eps) * abs(col_mean)
+                if np.sqrt(y_dev.iloc[:, j].mean()) <= threshold:
+                    delta = offset.iloc[:, j].to_numpy()
+                    data = values.to_numpy(dtype=dtype)
+                    # Integer-valued floats within the exact summation
+                    # range need no special handling for reduction order.
+                    if np.max(np.abs(data)) <= 2 / (n * np.finfo(dtype).eps) and np.all(
+                        data == np.trunc(data)
+                    ):
+                        remaining = (data.sum() - data) / (n - 1)
+                    elif strided:
+                        remaining = _strided_leave_one_out_sums(data) / (n - 1)
+                    else:
+                        remaining = _leave_one_out_sums(data) / (n - 1)
+                    # Variance about a rounded mean increases by the squared
+                    # distance from the unrounded mean.
+                    y_var_jack.iloc[:, j] += (remaining - col_mean - delta) ** 2
+                    # For float32, shifting an already rounded sum of squares
+                    # can lose precision. When all deletions share a mean,
+                    # reduce the squared deviations in the original order once.
+                    if y_dev.iloc[:, j].dtype == np.float32 and np.all(
+                        remaining == remaining[0]
+                    ):
+                        squared = (data - remaining[0]) ** 2
+                        reduce_sums = (
+                            _strided_leave_one_out_sums
+                            if strided
+                            else _leave_one_out_sums
+                        )
+                        y_var_jack.iloc[:, j] = reduce_sums(squared) / (n - 1)
+
+                # Subtracting a dominant term can erase the remainder.
+                # Recompute only one exclusion per sum and output.
+                i = y_dev.iloc[:, j].argmax()
+                subset = values.iloc[rows != i]
+                if strided:
+                    subset_mean = subset.to_numpy(dtype=dtype).cumsum()[-1] / (n - 1)
+                else:
+                    subset_mean = subset.mean()
+                deviations = subset.astype(centered.iloc[:, j].dtype) - subset_mean
+                squared = deviations**2
+                if strided:
+                    y_var_jack.iat[i, j] = squared.to_numpy().cumsum()[-1] / (n - 1)
+                else:
+                    y_var_jack.iat[i, j] = squared.mean()
+                i = sqe.iloc[:, j].argmax()
+                mse_jack.iat[i, j] = sqe.iloc[rows != i, j].mean()
+
         y_var_jack = np.maximum(y_var_jack, eps)
         nmse_jack = (mse_jack / y_var_jack).pow(0.5)
 
