@@ -175,8 +175,8 @@ def _run_seeded_binseg(
         ``"greedy"`` or ``"narrowest"``.
     max_chunk_size : int, default=100_000
         Maximum size of one ``evaluate`` call, to bound the memory use. The size is the
-        number of candidate splits times the number of columns of ``X``. An interval
-        that is larger than this is scored on its own.
+        number of candidate splits times the number of columns of ``X``. A value below
+        ``X.size`` is raised to ``X.size``.
 
     Returns
     -------
@@ -201,13 +201,15 @@ def _run_seeded_binseg(
 
     # The memory use of evaluate grows with the number of candidate splits times the
     # number of columns, so score the intervals in chunks. A chunk takes as many whole
-    # intervals as fit into max_chunk_size, but at least one interval.
+    # intervals as fit into max_chunk_size. This is at least the size of X: every
+    # interval then fits, and scorers such as CUSUM go over all of X in each evaluate
+    # call, so smaller chunks would mostly repeat that work.
+    max_chunk_size = max(max_chunk_size, X.size)
     total_size = np.cumsum(ends - starts - 2 * min_size + 1) * X.shape[1]
     size_done = 0
     first = 0
     while first < starts.size:
         stop = np.searchsorted(total_size, size_done + max_chunk_size, side="right")
-        stop = max(stop, first + 1)
         max_scores[first:stop], argmax_scores[first:stop] = _score_intervals(
             penalised_score, X, starts[first:stop], ends[first:stop]
         )

@@ -82,8 +82,8 @@ def _run_seeded_binseg_loop(
 @pytest.mark.parametrize("selection_method", ["greedy", "narrowest"])
 @pytest.mark.parametrize(
     "max_interval_length, growth_factor, max_chunk_size",
-    # chunks with a single interval, with a few intervals, and with all intervals
-    [(10, 1.5, 1), (25, 2.0, 30), (200, 1.2, 100_000)],
+    # one chunk with all intervals, a few chunks, and many chunks of the size of X
+    [(10, 1.5, 100_000), (25, 2.0, 100), (200, 1.2, 1)],
 )
 @pytest.mark.parametrize(
     "scorer",
@@ -127,8 +127,20 @@ def test_batched_scores_match_per_interval_loop(
     not run_test_module_changed("sktime.detection"),
     reason="Test only runs when detection module has changed",
 )
-@pytest.mark.parametrize("series", ["univariate", "multivariate"])
-def test_chunks_are_filled_up_to_the_size_limit(monkeypatch, series):
+@pytest.mark.parametrize(
+    "series, max_chunk_size, max_rows",
+    [
+        # the size of a call is its number of rows times the number of columns of X
+        ("univariate", 100, 100),
+        ("multivariate", 100, 50),
+        # a limit below the size of X is raised to the size of X, which has 40 rows
+        ("univariate", 1, 40),
+        ("multivariate", 1, 40),
+    ],
+)
+def test_chunks_are_filled_up_to_the_size_limit(
+    monkeypatch, series, max_chunk_size, max_rows
+):
     """Test that evaluate calls are filled up to the size limit, but not over it."""
     rows_per_call = []
     evaluate = PenalisedScore.evaluate
@@ -141,10 +153,8 @@ def test_chunks_are_filled_up_to_the_size_limit(monkeypatch, series):
 
     penalised_score = PenalisedScore(CUSUM(), penalty=3.0)
     X = _make_series(series)
-    _run_seeded_binseg(penalised_score, X, 10, 1.5, max_chunk_size=60)
+    _run_seeded_binseg(penalised_score, X, 10, 1.5, max_chunk_size=max_chunk_size)
 
-    # the size of a call is its number of rows times the number of columns of X
-    max_rows = 60 // X.shape[1]
     assert len(rows_per_call) > 1
     assert max(rows_per_call) <= max_rows
     # an interval has at most 9 splits, so only the last call can have more room left
