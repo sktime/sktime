@@ -316,22 +316,56 @@ def test_dropna_pipeline():
     assert len(y_pred) == 1
 
 
-def test_differencer_unsigned_integer_no_wraparound():
-    """Differencer should not wrap around on unsigned integer dtypes."""
-    import pandas as pd
-    from sktime.transformations.difference import Differencer
+@pytest.mark.parametrize("dtype", ["uint16", "uint32", "uint64", "UInt16", "UInt64"])
+@pytest.mark.parametrize("lags", [1, [1, 1]])
+def test_differencer_unsigned_integer_no_wraparound(dtype, lags):
+    """Check forward and inverse differencing against a signed reference."""
+    y = pd.Series([500, 480, 510, 470], dtype=dtype)
+    transformer = Differencer(lags=lags, na_handling="keep_na")
+    reference = Differencer(lags=lags, na_handling="keep_na")
+    transformed = transformer.fit_transform(y)
+    expected = reference.fit_transform(y.astype("float64"))
 
-    for dtype in ["uint16", "uint32", "uint64"]:
-        y = pd.Series([500, 480, 510, 470], dtype=dtype)
-        transformer = Differencer()
-        yt = transformer.fit_transform(y)
-        # Should match signed behavior: first NaN, then negative diffs
-        expected = pd.Series([float("nan"), -20.0, 30.0, -40.0])
-        pd.testing.assert_series_equal(yt.reset_index(drop=True), expected, check_dtype=False)
-        # Inverse should recover original (up to dtype)
-        y_inv = transformer.inverse_transform(yt)
-        pd.testing.assert_series_equal(
-            y_inv.reset_index(drop=True).astype("float64"),
-            y.reset_index(drop=True).astype("float64"),
-            check_dtype=False,
-        )
+    pd.testing.assert_series_equal(transformed, expected)
+    pd.testing.assert_series_equal(
+        transformer.inverse_transform(transformed),
+        y.astype("float64"),
+        check_dtype=False,
+    )
+
+
+@pytest.mark.parametrize("dtype", ["uint64", "UInt64"])
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([0, 2**63, 0], [np.nan, float(2**63), -float(2**63)]),
+        (
+            [2**63 + 4096, 2**63 + 8192, 2**63 + 4096],
+            [np.nan, 4096.0, -4096.0],
+        ),
+        ([2**63 + 4, 2**63 + 2, 2**63 + 5], [np.nan, -2.0, 3.0]),
+    ],
+)
+def test_differencer_uint64_above_int64_range(dtype, values, expected):
+    """Check large jumps, small differences, and unsigned inverse anchors."""
+    y = pd.DataFrame({"unsigned": pd.Series(values, dtype=dtype), "signed": [4, 5, 3]})
+    transformer = Differencer(na_handling="keep_na")
+    transformed = transformer.fit_transform(y)
+
+    np.testing.assert_equal(transformed["unsigned"].to_numpy(), expected)
+    np.testing.assert_equal(transformed["signed"].to_numpy(), [np.nan, 1.0, -2.0])
+    restored = transformer.inverse_transform(transformed)
+    np.testing.assert_equal(
+        restored["unsigned"].to_numpy(dtype="float64"),
+        y["unsigned"].to_numpy(dtype="float64"),
+    )
+
+
+def test_differencer_nullable_unsigned_missing_value():
+    """Keep missing values through differencing on nullable unsigned data."""
+    y = pd.Series([500, 480, pd.NA, 510, 470], dtype="UInt16")
+    expected = pd.Series([np.nan, -20.0, np.nan, np.nan, -40.0])
+
+    transformed = Differencer(na_handling="keep_na").fit_transform(y)
+
+    pd.testing.assert_series_equal(transformed, expected)

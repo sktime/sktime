@@ -39,24 +39,32 @@ def _check_lags(lags):
     return lags
 
 
+def _diff_unsigned(y: pd.Series, lag: int) -> pd.Series:
+    """Subtract unsigned values before converting their differences to floats."""
+    if y.dtype.itemsize == 8 and y.gt(np.iinfo(np.int64).max).any():
+        # Python integers preserve small differences between large uint64 values
+        # and can represent a jump larger than int64.
+        diff = y.astype(object).diff(periods=lag)
+        return diff.where(diff.notna(), np.nan).astype("float64")
 
-def _cast_unsigned_to_int64(X):
-    """Cast unsigned integer columns/series to int64 to avoid wraparound in diff."""
+    signed_dtype = "int64" if isinstance(y.dtype, np.dtype) else "Int64"
+    return y.astype(signed_dtype).diff(periods=lag).astype("float64")
+
+
+def _diff_step(X: pd.Series | pd.DataFrame, lag: int) -> pd.Series | pd.DataFrame:
+    """Apply one lag without unsigned integer wraparound."""
+    is_unsigned = pd.api.types.is_unsigned_integer_dtype
     if isinstance(X, pd.Series):
-        if pd.api.types.is_unsigned_integer_dtype(X.dtype):
-            return X.astype("int64")
-        return X
-    elif isinstance(X, pd.DataFrame):
-        unsigned_cols = [
-            col for col in X.columns
-            if pd.api.types.is_unsigned_integer_dtype(X[col].dtype)
-        ]
-        if unsigned_cols:
-            X = X.copy()
-            for col in unsigned_cols:
-                X[col] = X[col].astype("int64")
-        return X
-    return X
+        return _diff_unsigned(X, lag) if is_unsigned(X.dtype) else X.diff(periods=lag)
+
+    unsigned_cols = [col for col, dtype in X.dtypes.items() if is_unsigned(dtype)]
+    if not unsigned_cols:
+        return X.diff(periods=lag)
+
+    result = X.drop(columns=unsigned_cols).diff(periods=lag)
+    for col in unsigned_cols:
+        result[col] = _diff_unsigned(X[col], lag)
+    return result.reindex(columns=X.columns)
 
 
 def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
@@ -78,11 +86,11 @@ def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
-    Xt = _cast_unsigned_to_int64(X)
+    Xt = X
 
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
-        Xt = Xt.diff(periods=int(lag))
+        Xt = _diff_step(Xt, int(lag))
 
     return Xt
 
@@ -105,12 +113,11 @@ def _diff_to_seq(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
-    X = _cast_unsigned_to_int64(X)
     ret = [X]
     Xd = X
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
-        Xd = Xd.diff(periods=int(lag))
+        Xd = _diff_step(Xd, int(lag))
         ret += [Xd]
     return ret
 
