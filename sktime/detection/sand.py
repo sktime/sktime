@@ -397,8 +397,11 @@ def _as_1d(X):
 
 def _znormalize(rows):
     """Z-normalise along the last axis, rows constant up to rounding become zero."""
+    # Scale by a power of two before computing the range and mean to avoid overflow.
+    magnitude, exponent = np.frexp(np.abs(rows).max(axis=-1, keepdims=True))
+    rows = np.ldexp(rows, -exponent)
+
     spread = np.ptp(rows, axis=-1, keepdims=True)
-    magnitude = np.abs(rows).max(axis=-1, keepdims=True)
     is_constant = spread <= 16 * np.finfo(float).eps * magnitude
 
     centred = rows - rows.mean(axis=-1, keepdims=True)

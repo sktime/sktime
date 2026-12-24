@@ -102,6 +102,53 @@ def test_znormalize():
     np.testing.assert_array_equal(_znormalize(constant), np.zeros((3, 7)))
 
 
+def test_znormalize_extreme_values():
+    """Values near the float limit do not overflow, each row is scaled on its own."""
+    rows = np.array(
+        [
+            [1e308, 1.1e308, 1.2e308],
+            [-1.2e308, -1.1e308, -1e308],
+            [-1.7e308, 0.0, 1.7e308],
+            [1e308, 1e308, 1e308],
+            [-1e308, -1e308, -1e308],
+            [0.0, 0.0, 0.0],
+            [1.0, 2.0, 4.0],
+        ]
+    )
+    # the same shapes in units that can be normalised directly
+    small = np.array(
+        [
+            [10, 11, 12],
+            [-12, -11, -10],
+            [-17, 0, 17],
+            [1, 1, 1],
+            [-1, -1, -1],
+            [0, 0, 0],
+            [1, 2, 4],
+        ]
+    )
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        result = _znormalize(rows)
+
+    expected = [_naive_znormalize(row) for row in small]
+    np.testing.assert_allclose(result, expected, atol=1e-12)
+
+
+def test_fit_and_score_near_the_float_limit():
+    """The public methods handle finite values whose sum or range overflows."""
+    X = pd.Series([1e308, 1.1e308, 1.2e308])
+    detector = SAND(
+        window_length=2, centroid_length=3, n_clusters=1, batch_size=3, random_state=0
+    )
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        scores = detector.fit(X).transform_scores(X)
+
+    ramp = np.array([-1.0, 0.0, 1.0]) * np.sqrt(1.5)
+    np.testing.assert_allclose(detector.model_.centroids, [ramp], atol=1e-12)
+    # all windows of length 2 have the same shape as part of the centroid
+    np.testing.assert_allclose(scores["scores"], 0, atol=1e-12)
+
+
 def test_sbd_and_alignment():
     """Distances against an explicit loop, and the shift convention."""
     rng = np.random.RandomState(0)
