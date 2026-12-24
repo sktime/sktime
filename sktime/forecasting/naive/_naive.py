@@ -25,6 +25,7 @@ from sktime.datatypes._utilities import get_slice
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.base._base import DEFAULT_ALPHA, BaseForecaster
 from sktime.forecasting.base._sktime import _BaseWindowForecaster
+from sktime.utils.datetime import _get_duration
 from sktime.utils.seasonality import _pivot_sp, _unpivot_sp
 from sktime.utils.validation import check_window_length
 from sktime.utils.validation.forecasting import check_sp
@@ -293,10 +294,17 @@ class NaiveForecaster(_BaseWindowForecaster):
                         f"window must not be a missing value."
                     )
                 else:
+                    # in-sample, the window is cut off at the start of the series
+                    index, cutoff = self._cur_y.index, self._cutoff[0]
+                    if isinstance(index, pd.DatetimeIndex):
+                        n_steps = index.searchsorted(cutoff)
+                    else:
+                        # integers and periods can have gaps
+                        n_steps = _get_duration(cutoff, index[0], coerce_to_int=True)
+                    n_steps = min(n_steps, self.window_length_ - 1)
+
                     # formula for slope
-                    slope = (last_window[-1] - last_window[0]) / (
-                        self.window_length_ - 1
-                    )
+                    slope = (last_window[-1] - last_window[0]) / max(n_steps, 1)
 
                     # get zero-based index by subtracting the minimum
                     fh_idx = fh.to_indexer(self.cutoff)
