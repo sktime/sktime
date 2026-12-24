@@ -388,6 +388,12 @@ class DoubleMLForecaster(BaseForecaster):
         If ``update_params=True``, refits to all data seen so far.
         Otherwise, updates the component forecasters without refitting.
         """
+        if (X is None) != (self._cur_X is None):
+            raise ValueError(
+                "X must be passed to both fit and update of DoubleMLForecaster, "
+                "or to neither."
+            )
+
         # X can have more rows than y, e.g., when called from update_predict
         if X is not None:
             X = X.loc[y.index]

@@ -115,3 +115,25 @@ def test_update_without_refit_passes_residuals():
 
     # last value is 34, and the last one-step error of the naive forecast is 1
     assert forecaster.predict(X=X[35:36]).iloc[0, 0] == 35
+
+
+@pytest.mark.parametrize("update_params", [True, False])
+@pytest.mark.parametrize("X_in_fit", [True, False])
+def test_update_raises_if_X_presence_differs_from_fit(X_in_fit, update_params):
+    """A rejected update leaves the forecaster usable for a correct update."""
+    y, X = _make_data()
+
+    def _X(start, stop, passed=X_in_fit):
+        return X[start:stop] if passed else None
+
+    forecaster = _default_residual().fit(y[:30], X=_X(0, 30), fh=[1])
+    with pytest.raises(ValueError, match="both fit and update"):
+        forecaster.update(
+            y[30:35], X=_X(30, 35, passed=not X_in_fit), update_params=update_params
+        )
+
+    forecaster.update(y[30:35], X=_X(30, 35))
+    fitted = _default_residual().fit(y[:35], X=_X(0, 35), fh=[1])
+    pd.testing.assert_frame_equal(
+        forecaster.predict(X=_X(35, 36)), fitted.predict(X=_X(35, 36))
+    )
