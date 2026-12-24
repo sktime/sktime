@@ -9,6 +9,7 @@ import pandas as pd
 
 from sktime.forecasting.base import BaseForecaster
 from sktime.utils.singleton import _multiton
+from sktime.utils.validation import is_int
 
 
 class TempoPFNForecaster(BaseForecaster):
@@ -20,9 +21,9 @@ class TempoPFNForecaster(BaseForecaster):
     nine quantiles from ``0.1`` to ``0.9``. Official code and Apache-2.0
     pretrained weights are hosted at [2]_ and [3]_.
 
-    The model is zero-shot: ``fit`` stores the history and ``update`` appends
-    new observations without retraining. Multivariate ``y`` columns are forecast
-    independently.
+    The model is zero-shot. Both ``fit`` and ``update`` keep the most recent
+    ``max_context_length`` observations without retraining the model.
+    Multivariate ``y`` columns are forecast independently.
 
     The point forecast returned by ``predict`` is the median (``0.5``
     quantile), as TempoPFN has no separate mean output. ``predict_quantiles``
@@ -67,8 +68,8 @@ class TempoPFNForecaster(BaseForecaster):
         PyTorch device string, e.g. ``"cpu"`` or ``"cuda"``.
 
     max_context_length : int, default=3072
-        Maximum number of most recent observations passed to the model as
-        context. Longer histories are truncated from the left.
+        Maximum number of recent observations to retain. Must be a positive
+        integer. Longer histories are truncated from the left.
 
     revision : str or None, default=None
         Hugging Face revision (branch, tag or commit) of ``model_path``. ``None``
@@ -137,6 +138,13 @@ class TempoPFNForecaster(BaseForecaster):
         key = (self.model_path, self.device, self.revision)
         return _CachedTempoPFN(key, self.model_path, self.device, self.revision).load()
 
+    def _slice_context(self, y):
+        """Copy the latest observations without retaining the full index."""
+        context = y.iloc[-int(self.max_context_length) :].copy()
+        # DataFrame.copy() can still share the original index's underlying array.
+        context.index = context.index.copy(deep=True)
+        return context
+
     def _fit(self, y, X=None, fh=None):
         """Fit the forecaster to training data.
 
@@ -155,8 +163,13 @@ class TempoPFNForecaster(BaseForecaster):
         -------
         self
         """
+        if not is_int(self.max_context_length) or self.max_context_length < 1:
+            raise ValueError(
+                f"`max_context_length` must be a positive integer, "
+                f"got {self.max_context_length!r}."
+            )
         self._get_model()
-        self._cur_y = y
+        self._context_y = self._slice_context(y)
         self._freq = getattr(self.cutoff, "freq", None)
         return self
 
@@ -164,7 +177,8 @@ class TempoPFNForecaster(BaseForecaster):
         """Append new observations to the stored context."""
         from sktime.datatypes import update_data
 
-        self._cur_y = update_data(self._cur_y, y)
+        combined = update_data(self._context_y, y)
+        self._context_y = self._slice_context(combined)
         # short update chunks can have no frequency, so keep the one known from fit,
         # also on the cutoff, where a new fh in predict takes its frequency from
         cutoff_freq = getattr(self.cutoff, "freq", None)
@@ -183,7 +197,7 @@ class TempoPFNForecaster(BaseForecaster):
         from sktime.libs.tempopfn.frequency import Frequency
 
         model = self._get_model()
-        y = self._cur_y.iloc[-self.max_context_length :]
+        y = self._context_y
         idx = y.index
 
         if isinstance(idx, (pd.DatetimeIndex, pd.PeriodIndex)):

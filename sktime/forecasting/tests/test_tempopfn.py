@@ -128,6 +128,60 @@ def test_tempopfn_minute_frequencies(freq, expected, warns):
     not run_test_for_class(TempoPFNForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("length", [0, -2, True, 3.5])
+def test_tempopfn_invalid_context_length(length):
+    """Context length must be a positive integer."""
+    forecaster = TempoPFNForecaster(model_path=None, max_context_length=length)
+    with pytest.raises(ValueError, match="max_context_length"):
+        forecaster.fit(load_airline())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tempopfn_unsigned_context_length():
+    """An unsigned length of one retains the last row without overflow."""
+    y = load_airline().to_frame()
+    forecaster = TempoPFNForecaster(model_path=None, max_context_length=np.uint8(1))
+    forecaster.fit(y.iloc[:-1])
+    pd.testing.assert_frame_equal(forecaster._context_y, y.iloc[-2:-1])
+    forecaster.update(y.iloc[-1:])
+    pd.testing.assert_frame_equal(forecaster._context_y, y.iloc[-1:])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tempopfn_context_truncation_and_update():
+    """Fit and overlapping updates retain only the latest context and match a refit."""
+    y_full = load_airline().iloc[:50].to_frame()
+    y_init = y_full.iloc[:40].copy()
+    y_init.iloc[-5:] += 1  # The update should replace these five values.
+    y_new = y_full.iloc[35:]  # Five overlapping months and ten new ones.
+
+    f1 = TempoPFNForecaster(model_path=None, max_context_length=20)
+    f1.fit(y_init, fh=[1, 2, 3])
+    pd.testing.assert_frame_equal(f1._context_y, y_init.iloc[-20:])
+    assert not np.shares_memory(f1._context_y.index.asi8, y_init.index.asi8)
+
+    f1.update(y_new)
+    pd.testing.assert_frame_equal(f1._context_y, y_full.iloc[-20:])
+
+    f2 = f1.clone()
+    f2.fit(y_full, fh=[1, 2, 3])
+    pd.testing.assert_frame_equal(f1.predict(), f2.predict())
+
+    # Refitting on a shorter series should replace the previous context.
+    f1.fit(y_full.iloc[:10])
+    pd.testing.assert_frame_equal(f1._context_y, y_full.iloc[:10])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_tempopfn_update_without_freq():
     """A one-row update without frequency forecasts like one with frequency."""
     index = pd.date_range("2020-01-01", periods=41, freq="D")
