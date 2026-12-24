@@ -69,3 +69,18 @@ def test_timebinner3():
         np.quantile(X.iloc[row, 0][col * freq + 1 : ((col + 1) * freq) + 1], q=0.25),
         Xtb.iloc[row, col],
     )
+
+
+def test_timebinner_non_interval_index_raises():
+    with pytest.raises(
+        TypeError, match="idx should be of type pd.IntervalIndex, found str"
+    ):
+        TimeBinner(idx="not an interval index")
+
+
+def test_timebinner_non_callable_aggfunc_raises():
+    idx = pd.interval_range(start=0, end=10, periods=2)
+    with pytest.raises(
+        TypeError, match="aggfunc should be callable with signature 1D -> float"
+    ):
+        TimeBinner(idx=idx, aggfunc="test")

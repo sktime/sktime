@@ -127,9 +127,7 @@ class TimeBinner(BaseTransformer):
             )
         else:
             if not callable(aggfunc):
-                raise TypeError(
-                    "aggfunc should be callable with signature 1D -> float"
-                )
+                raise TypeError("aggfunc should be callable with signature 1D -> float")
             if aggfunc.__name__ == "<lambda>":
                 warnings.warn(
                     "Save and load will not work with lambda functions",
