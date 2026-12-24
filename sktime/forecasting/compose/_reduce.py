@@ -208,7 +208,7 @@ def _sliding_window_transform_global(y, window_length, X, transformers):
     yt = _cut_df(y, n_obs=n_cut)
 
     if X is not None:
-        X_cut = _cut_df(X, n_obs=n_cut)
+        X_cut = X.reindex(X_from_y_cut.index)
         Xt = pd.concat([X_from_y_cut, X_cut], axis=1)
     else:
         Xt = X_from_y_cut
@@ -632,16 +632,21 @@ class _DirectReducer(_Reducer):
         if hasattr(Xt, "columns"):
             Xt.columns = Xt.columns.astype(str)
 
+        fh_rel = fh.to_relative(self.cutoff)
+        max_horizon = int(np.max(fh_rel)) if self.windows_identical else None
+
         # Iterate over forecasting horizon, fitting a separate estimator for each step.
         self.estimators_ = []
         for i in range(len(self.fh)):
-            fh_rel = fh.to_relative(self.cutoff)
             estimator = clone(self.estimator)
 
             if self.transformers_ is not None:
-                fh_rel = fh.to_relative(self.cutoff)
-                Xt_cut = _cut_df(Xt, n_timepoints - fh_rel[i] + 1, type="head")
-                yt_cut = _cut_df(yt, n_timepoints - fh_rel[i] + 1)
+                Xt_cut, yt_cut = _slice_global_direct_horizon(
+                    Xt,
+                    yt,
+                    horizon=int(fh_rel[i]),
+                    max_horizon=max_horizon,
+                )
             elif self.windows_identical is True or (fh_rel[i] - 1) == 0:
                 Xt_cut = Xt
                 yt_cut = yt[:, i]
@@ -654,6 +659,8 @@ class _DirectReducer(_Reducer):
                 Xt_cut = pd.DataFrame(Xt_cut)
             if self._est_type != "regressor" and not isinstance(yt, pd.DataFrame):
                 yt_cut = pd.DataFrame(yt_cut)
+            if self._est_type != "regressor":
+                yt_cut = yt_cut.set_axis(Xt_cut.index, axis=0)
 
             estimator.fit(Xt_cut, yt_cut)
             self.estimators_.append(estimator)
@@ -1863,6 +1870,47 @@ def _get_forecaster(scitype, strategy):
             f"Valid strategies are: {list(registry[scitype].keys())}."
         )
     return registry[scitype][strategy]
+
+
+def _slice_global_direct_horizon(Xt, yt, horizon, max_horizon=None):
+    """Align global feature windows and targets for a direct horizon step.
+
+    For each series, row ``t`` of ``Xt`` summarizes observations prior to ``t``
+    and pairs with ``yt[t]`` for ``horizon=1``. For ``horizon=h``, ``Xt[t]``
+    must pair with ``yt[t + h - 1]``. When ``max_horizon`` is supplied
+    (``windows_identical=True``), all horizons share the same feature windows
+    trimmed to the maximum horizon offset.
+    """
+    offset = horizon - 1
+    max_offset = (max_horizon - 1) if max_horizon is not None else offset
+    tail_trim_y = max_offset - offset
+
+    if isinstance(Xt.index, pd.MultiIndex):
+        levels = list(range(Xt.index.nlevels - 1))
+        grouped = Xt.iloc[:, 0].groupby(level=levels, sort=False)
+        pos = grouped.cumcount().to_numpy()
+        size = grouped.transform("size").to_numpy()
+        group_id = grouped.ngroup().to_numpy()
+    else:
+        size = len(Xt)
+        pos = np.arange(size)
+        group_id = None
+
+    x_idx = np.flatnonzero(pos < (size - max_offset))
+    y_idx = np.flatnonzero((pos >= offset) & (pos < (size - tail_trim_y)))
+
+    if len(x_idx) == 0:
+        raise ValueError(
+            "The `window_length` and `fh` are incompatible with the length of `y`"
+        )
+
+    if group_id is not None:
+        # Order both selections by (series, within-series position) so interleaved
+        # panel rows never pair features from one series with another's target.
+        x_idx = x_idx[np.lexsort((pos[x_idx], group_id[x_idx]))]
+        y_idx = y_idx[np.lexsort((pos[y_idx], group_id[y_idx]))]
+
+    return Xt.iloc[x_idx], yt.iloc[y_idx]
 
 
 def _cut_df(X, n_obs=1, type="tail"):
