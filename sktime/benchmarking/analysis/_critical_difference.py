@@ -56,6 +56,13 @@ class CriticalDifferenceDiagram(BaseBenchmarkAnalyzer):
         self.reverse = reverse
         super().__init__(metric=metric, lower_is_better=lower_is_better)
 
+    @classmethod
+    def get_test_params(cls, parameter_set="default"):
+        """Return testing parameter settings for the evaluator."""
+        params = super().get_test_params(parameter_set=parameter_set)
+        params[1].update(alpha=0.1, width=8, textspace=2.0, reverse=False)
+        return params
+
     def _evaluate(self, scores):
         """Return the average ranks underlying the diagram.
 
