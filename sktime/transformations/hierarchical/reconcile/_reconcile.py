@@ -296,33 +296,29 @@ def _get_s_matrix(X):
     # get all level indexes
     al_inds = X.droplevel(level=-1).index.unique()
 
-    # set up matrix
-    s_matrix = pd.DataFrame(
-        [[0.0 for i in range(len(bl_inds))] for i in range(len(al_inds))],
-        index=al_inds,
-    )
-    s_matrix.columns = bl_inds
+    # set up matrix of zeros: one row per node, one column per bottom series
+    values = np.zeros((len(al_inds), len(bl_inds)))
+    cols = np.arange(len(bl_inds))
 
-    # now insert indicator for bottom level
-    for i in s_matrix.columns:
-        s_matrix.loc[s_matrix.index == i, i] = 1.0
+    # each bottom level series contributes to itself
+    rows = al_inds.get_indexer(bl_inds)
+    values[rows, cols] = 1.0
 
-    # now for each unique column add aggregate indicator
-    for i in s_matrix.columns:
-        if s_matrix.index.nlevels > 1:
-            # replace index with totals -> ("nodeA", "__total")
-            agg_ind = list(i)[::-1]
-            for j in range(len(agg_ind)):
-                agg_ind[j] = "__total"
-                # insert indicator
-                s_matrix.loc[tuple(agg_ind[::-1]), i] = 1.0
-        else:
-            s_matrix.loc["__total", i] = 1.0
+    # each bottom level series contributes to all of its aggregates
+    if al_inds.nlevels > 1:
+        levels = [bl_inds.get_level_values(k) for k in range(bl_inds.nlevels)]
+        # replace levels by "__total", from the lowest level up to the top
+        for j in reversed(range(bl_inds.nlevels)):
+            levels[j] = ["__total"] * len(bl_inds)
+            parents = pd.MultiIndex.from_arrays(levels)
+            rows = al_inds.get_indexer(parents)
+            # -1 means the aggregate is not present in the hierarchy
+            found = rows >= 0
+            values[rows[found], cols[found]] = 1.0
+    else:
+        values[al_inds.get_loc("__total"), :] = 1.0
 
-    # drop new levels not present in original matrix
-    s_matrix = s_matrix.loc[s_matrix.index.isin(al_inds)]
-
-    return s_matrix
+    return pd.DataFrame(values, index=al_inds, columns=bl_inds)
 
 
 def _get_g_matrix_bu(X):
