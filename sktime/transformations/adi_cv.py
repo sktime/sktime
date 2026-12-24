@@ -33,7 +33,13 @@ class ADICVTransformer(BaseTransformer):
     2. Coefficient of Variation squared (CV^2): CV is calculated on non-zero values
     in the time series. Mathematical definition is:
 
-    .. math:: CV2 = \frac{1}{N}\sum_{t=1}^{T} x_t^2 - \left(\frac{1}{N}\sum_{t=1}^{T} x_t\right)^2
+    .. math:: CV^2 = \frac{\sigma^2}{\mu^2}
+
+    where :math:`\sigma` is the population standard deviation and :math:`\mu` is the
+    mean of the non-zero values:
+
+    .. math:: \mu = \frac{1}{N}\sum_{t: x_t \neq 0} x_t, \quad
+              \sigma^2 = \frac{1}{N}\sum_{t: x_t \neq 0} (x_t - \mu)^2
 
     3. Class: Classification of time series on basis of ADI threshold
     and CV^2 threshold.
