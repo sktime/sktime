@@ -39,29 +39,33 @@ def test_excluded_tests_by_test():
     )
 
 
-def test_run_test_for_class():
+def test_run_test_for_class(monkeypatch):
     """Test that run_test_for_class runs tests for various cases."""
     # estimator on the exception list
     from sktime.classification.hybrid import HIVECOTEV2
 
-    # estimator with soft deps
-    from sktime.forecasting.fbprophet import Prophet
-
     # estimator without soft deps
     from sktime.forecasting.naive import NaiveForecaster
 
+    # estimator with soft deps
+    from sktime.forecasting.trend import STLForecaster
+
     # boolean flag for whether to run tests for all estimators
-    from sktime.tests._config import ONLY_CHANGED_MODULES
+    from sktime.tests import _config
+
+    monkeypatch.setattr(_config, "ONLY_VM_ESTIMATORS", False)
+    only_changed_modules = _config.ONLY_CHANGED_MODULES
 
     # test that assumptions on being on exception list are correct
     assert HIVECOTEV2.get_class_tag("tests:skip_all", False)
     # if this fails, switch the example
     assert not NaiveForecaster.get_class_tag("tests:skip_all", False)  # same here
-    assert not Prophet.get_class_tag("tests:skip_all", False)  # same here
+    assert not STLForecaster.get_class_tag("tests:skip_all", False)  # same here
+    assert not STLForecaster.get_class_tag("tests:vm")
 
     f_on_excl_list = HIVECOTEV2
     f_no_deps = NaiveForecaster
-    f_with_deps = Prophet
+    f_with_deps = STLForecaster
 
     # check result for skipped estimator
     run = run_test_for_class(f_on_excl_list)
@@ -81,7 +85,7 @@ def test_run_test_for_class():
     # check result for estimator without soft deps
     run = run_test_for_class(f_no_deps)
     assert isinstance(run, bool)
-    if not ONLY_CHANGED_MODULES:  # if we run all tests, we should run this one
+    if not only_changed_modules:  # if we run all tests, we should run this one
         assert run
 
     # result depends now on whether there is a change in the classes
@@ -100,14 +104,14 @@ def test_run_test_for_class():
         "True_changed_libs",
     ]
 
-    if not ONLY_CHANGED_MODULES:
+    if not only_changed_modules:
         assert run_nodep
         assert reason_nodep == "True_run_always"
     elif run_nodep:
         # otherwise, if we run, it must be due to changes in class or pyproject
         assert reason_nodep in POS_REASONS
     else:  # not run and only changed modules
-        assert reason_nodep in ["False_no_change", "False_requires_vm"]
+        assert reason_nodep == "False_no_change"
 
     # now check estimator with soft deps
     run_wdep = run_test_for_class(f_with_deps)
@@ -124,14 +128,14 @@ def test_run_test_for_class():
 
     if not dep_present:
         assert not run_wdep
-        assert reason_wdep in ["False_required_deps_missing", "False_requires_vm"]
-    elif not ONLY_CHANGED_MODULES:
+        assert reason_wdep == "False_required_deps_missing"
+    elif not only_changed_modules:
         assert run_wdep
         assert reason_wdep == "True_run_always"
     elif run_wdep:
         assert reason_wdep in POS_REASONS
     else:  # not run and only changed modules
-        assert reason_wdep in ["False_no_change", "False_requires_vm"]
+        assert reason_wdep == "False_no_change"
 
     # now a list of estimator with exception plus one estimator
     run = run_test_for_class([f_on_excl_list, f_no_deps])
@@ -164,8 +168,8 @@ def test_run_test_for_class():
 
     if not dep_present:
         assert not run
-        assert reason in ["False_required_deps_missing", "False_requires_vm"]
-    elif not ONLY_CHANGED_MODULES:
+        assert reason == "False_required_deps_missing"
+    elif not only_changed_modules:
         assert run
         assert reason == "True_run_always"
     elif run:
@@ -173,5 +177,27 @@ def test_run_test_for_class():
         assert reason_wdep == reason or reason_nodep == reason
     else:
         assert reason == "False_no_change"
-        assert reason_wdep in ["False_no_change", "False_requires_vm"]
+        assert reason_wdep == "False_no_change"
         assert reason_nodep == "False_no_change"
+
+
+def test_run_test_for_class_vm(monkeypatch):
+    """Check the VM test gate using an object without soft dependencies."""
+    from sktime.base import BaseObject
+    from sktime.tests import _config
+
+    class VMOnlyObject(BaseObject):
+        _tags = {"tests:vm": True}
+
+    monkeypatch.setattr(_config, "ONLY_CHANGED_MODULES", False)
+    monkeypatch.setattr(_config, "ONLY_VM_ESTIMATORS", False)
+    assert run_test_for_class(VMOnlyObject, return_reason=True) == (
+        False,
+        "False_requires_vm",
+    )
+
+    monkeypatch.setattr(_config, "ONLY_VM_ESTIMATORS", True)
+    assert run_test_for_class(VMOnlyObject, return_reason=True) == (
+        True,
+        "True_run_always",
+    )
