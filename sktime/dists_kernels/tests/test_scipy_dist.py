@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
+from sktime.dists_kernels.compose_tab_to_panel import AggrDist
 from sktime.dists_kernels.scipy_dist import ScipyDist
 from sktime.tests.test_switch import run_test_for_class
 from sktime.utils._testing.panel import make_transformer_problem
@@ -264,6 +265,17 @@ class TestScipyDistColalign:
 
         res = ScipyDist(metric, metric_kwargs=kwargs)(self.X, self.X[["b"]])
         np.testing.assert_array_equal(res, 1.0)
+
+    @pytest.mark.parametrize(
+        "params", [{"var_weights": [1, 4]}, {"metric_kwargs": {"w": [1, 4]}}]
+    )
+    def test_weights_are_not_symmetric(self, params):
+        """Weights follow the columns of X, so AggrDist must compute both directions."""
+        X = pd.DataFrame({"a": [0.0], "b": [0.0]})
+        X2 = pd.DataFrame({"b": [1.0], "a": [0.0]})
+        dist = ScipyDist("cityblock", **params)
+        res = AggrDist(dist)([X, X2])
+        np.testing.assert_allclose(res, [[0.0, 4.0], [1.0, 0.0]])
 
     def test_var_weights_series(self):
         """var_weights can be a pandas Series."""

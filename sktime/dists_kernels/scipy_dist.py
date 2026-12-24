@@ -102,6 +102,12 @@ class ScipyDist(BasePairwiseTransformer):
 
         super().__init__()
 
+        # weights refer to the columns of X, so with columns in another order in X2
+        # the distance depends on which of the two is X
+        by_position = {"w", "V", "VI"}.intersection(metric_kwargs or {})
+        if colalign != "none" and (var_weights is not None or by_position):
+            self.set_tags(**{"symmetric": False})
+
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
 
