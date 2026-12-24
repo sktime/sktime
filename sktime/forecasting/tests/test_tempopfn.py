@@ -137,6 +137,7 @@ def test_tempopfn_context_truncation_and_update():
     f1 = TempoPFNForecaster(model_path=None, max_context_length=20)
     f1.fit(y_init, fh=[1, 2, 3])
     assert len(f1._cur_y) == 20
+    assert not np.shares_memory(f1._cur_y.index.asi8, y_init.index.asi8)
 
     f1.update(y_new)
     assert len(f1._cur_y) == 20

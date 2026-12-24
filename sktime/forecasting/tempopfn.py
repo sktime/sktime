@@ -137,6 +137,13 @@ class TempoPFNForecaster(BaseForecaster):
         key = (self.model_path, self.device, self.revision)
         return _CachedTempoPFN(key, self.model_path, self.device, self.revision).load()
 
+    def _slice_context(self, y):
+        """Copy the latest observations without retaining the full index."""
+        context = y.iloc[-self.max_context_length :].copy()
+        # DataFrame.copy() can still share the original index's underlying array.
+        context.index = context.index.copy(deep=True)
+        return context
+
     def _fit(self, y, X=None, fh=None):
         """Fit the forecaster to training data.
 
@@ -156,7 +163,7 @@ class TempoPFNForecaster(BaseForecaster):
         self
         """
         self._get_model()
-        self._cur_y = y.iloc[-self.max_context_length :].copy()
+        self._cur_y = self._slice_context(y)
         self._freq = getattr(self.cutoff, "freq", None)
         return self
 
@@ -165,7 +172,7 @@ class TempoPFNForecaster(BaseForecaster):
         from sktime.datatypes import update_data
 
         combined = update_data(self._cur_y, y)
-        self._cur_y = combined.iloc[-self.max_context_length :].copy()
+        self._cur_y = self._slice_context(combined)
         # short update chunks can have no frequency, so keep the one known from fit,
         # also on the cutoff, where a new fh in predict takes its frequency from
         cutoff_freq = getattr(self.cutoff, "freq", None)
