@@ -10,11 +10,11 @@ SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ", "df-list", "numpy3D"]
 
 
 def _trafo_diag(fun):
-    """Obtain a function which returns the diagonal from one that returns a matrix."""
+    """Obtain diagonal values from a callable returning a vector or matrix."""
 
     def diag(X):
-        mat = fun(X)
-        return np.diag(mat)
+        values = np.asarray(fun(X))
+        return values if values.ndim == 1 else np.diag(values)
 
     return diag
 
