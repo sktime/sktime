@@ -346,14 +346,37 @@ def test_differencer_unsigned_integer(dtype, lags):
     not run_test_for_class(Differencer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("lags", [1, 2, [1, 2]])
+def test_differencer_unsigned_integer_missing_values(lags):
+    """Test that nullable unsigned integers with missing values behave like floats."""
+    y = pd.Series([10, None, 9, 3, 8, 2], dtype="UInt16")
+    y_float = pd.Series([10, np.nan, 9, 3, 8, 2])
+
+    transformer = Differencer(lags=lags, na_handling="keep_na")
+    yt = transformer.fit_transform(y)
+    y_inv = transformer.inverse_transform(yt)
+
+    transformer_float = Differencer(lags=lags, na_handling="keep_na")
+    yt_expected = transformer_float.fit_transform(y_float)
+    y_inv_expected = transformer_float.inverse_transform(yt_expected)
+
+    np.testing.assert_allclose(yt.astype("float64"), yt_expected)
+    np.testing.assert_allclose(y_inv.astype("float64"), y_inv_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Differencer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", ["uint64", "UInt64"])
 @pytest.mark.parametrize("start", [2**60, 2**63])
-def test_differencer_large_unsigned_integer(start):
+def test_differencer_large_unsigned_integer(start, dtype):
     """Test that differences of large uint64 are exact.
 
     The values are too large to be represented exactly as float64,
     so the inverse is only checked up to float precision.
     """
-    y = pd.Series([start + 4, start + 2, start + 5], dtype="uint64")
+    y = pd.Series([start + 4, start + 2, start + 5], dtype=dtype)
 
     transformer = Differencer()
     yt = transformer.fit_transform(y)

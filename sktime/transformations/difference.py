@@ -44,7 +44,8 @@ def _unsigned_to_signed(X: pd.Series | pd.DataFrame):
     """Convert unsigned integer data to signed integer, leave other data unchanged.
 
     Differences of unsigned integers wrap around if the result is negative.
-    Conversion is to integer and not float, so differences of large integers are exact.
+    Conversion is to integer and not float, so differences of large integers are exact,
+    if they are in the range of int64.
 
     Parameters
     ----------
