@@ -41,8 +41,8 @@ def _run_seeded_binseg_loop(
 ):
     """Run seeded binary segmentation with one ``evaluate`` call per interval.
 
-    Copy of ``_run_seeded_binseg`` from before all intervals were scored in a
-    single ``evaluate`` call, kept as the reference to compare against.
+    Copy of ``_run_seeded_binseg`` from before many intervals were scored in the
+    same ``evaluate`` call, kept as the reference to compare against.
     """
     n_samples = X.shape[0]
     min_size = penalised_score.min_size
@@ -81,7 +81,9 @@ def _run_seeded_binseg_loop(
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")  # from the "nan" series
 @pytest.mark.parametrize("selection_method", ["greedy", "narrowest"])
 @pytest.mark.parametrize(
-    "max_interval_length, growth_factor", [(10, 1.5), (25, 2.0), (200, 1.2)]
+    "max_interval_length, growth_factor, max_chunk_rows",
+    # chunks with a single interval, with a few intervals, and with all intervals
+    [(10, 1.5, 1), (25, 2.0, 30), (200, 1.2, 100_000)],
 )
 @pytest.mark.parametrize(
     "scorer",
@@ -96,14 +98,20 @@ def _run_seeded_binseg_loop(
     "series", ["univariate", "multivariate", "ties", "nan", "short"]
 )
 def test_batched_scores_match_per_interval_loop(
-    series, scorer, max_interval_length, growth_factor, selection_method
+    series,
+    scorer,
+    max_interval_length,
+    growth_factor,
+    max_chunk_rows,
+    selection_method,
 ):
-    """Test that scoring all intervals in one call does not change the result."""
+    """Test that scoring many intervals in one call does not change the result."""
     X = _make_series(series)
     penalised_score = PenalisedScore(to_change_score(scorer), penalty=3.0)
     args = (penalised_score, X, max_interval_length, growth_factor, selection_method)
 
-    cpts, max_scores, argmax_scores, _, _ = _run_seeded_binseg(*args)
+    result = _run_seeded_binseg(*args, max_chunk_rows=max_chunk_rows)
+    cpts, max_scores, argmax_scores, _, _ = result
     expected = _run_seeded_binseg_loop(*args)
     expected_cpts, expected_max_scores, expected_argmax_scores, _, _ = expected
 
@@ -113,3 +121,28 @@ def test_batched_scores_match_per_interval_loop(
     assert max_scores.dtype == expected_max_scores.dtype
     assert argmax_scores.dtype == expected_argmax_scores.dtype
     assert cpts == expected_cpts
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.detection"),
+    reason="Test only runs when detection module has changed",
+)
+def test_chunks_are_filled_up_to_the_row_limit(monkeypatch):
+    """Test that evaluate calls are filled up to the row limit, but not over it."""
+    rows_per_call = []
+    evaluate = PenalisedScore.evaluate
+
+    def evaluate_and_record(self, X, cuts):
+        rows_per_call.append(len(cuts))
+        return evaluate(self, X, cuts)
+
+    monkeypatch.setattr(PenalisedScore, "evaluate", evaluate_and_record)
+
+    penalised_score = PenalisedScore(CUSUM(), penalty=3.0)
+    X = _make_series("multivariate")
+    _run_seeded_binseg(penalised_score, X, 10, 1.5, max_chunk_rows=30)
+
+    # an interval has at most 9 splits, so all chunks but the last have over 30 - 9 rows
+    assert len(rows_per_call) > 1
+    assert max(rows_per_call) <= 30
+    assert min(rows_per_call[:-1]) > 30 - 9
