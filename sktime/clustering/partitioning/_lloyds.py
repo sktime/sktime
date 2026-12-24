@@ -163,10 +163,10 @@ class BaseTimeSeriesLloyds(BaseClusterer):
         The number of clusters to form as well as the number of
         centroids to generate.
     init_algorithm: str, np.ndarray (3d array of shape (n_clusters, n_dimensions,
-        series_length)), defaults = 'forgy'
+        series_length)), defaults = 'random'
         Method for initializing cluster centers or an array of initial cluster centers.
         Any of the following strings are valid: ['kmeans++', 'random', 'forgy']
-    metric: str or Callable, defaults = 'dtw'
+    metric: str or Callable, defaults = 'euclidean'
         Distance metric to compute similarity between time series. Any of the following
         are valid: ['dtw', 'euclidean', 'erp', 'edr', 'lcss', 'squared', 'ddtw', 'wdtw',
         'wddtw']
@@ -174,7 +174,7 @@ class BaseTimeSeriesLloyds(BaseClusterer):
         Number of times the k-means algorithm will be run with different
         centroid seeds. The final result will be the best output of n_init
         consecutive runs in terms of inertia.
-    max_iter: int, defaults = 30
+    max_iter: int, defaults = 300
         Maximum number of iterations of the k-means algorithm for a single
         run.
     tol: float, defaults = 1e-6
