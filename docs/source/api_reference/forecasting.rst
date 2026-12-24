@@ -1173,6 +1173,7 @@ Forecasters that use generative AI and/or agentic reasoning to decide how to for
     :toctree: auto_generated/
     :template: class.rst
 
+    AgenticForecaster
     AutoResearchForecaster
 
 Model Evaluation (Backtesting)
