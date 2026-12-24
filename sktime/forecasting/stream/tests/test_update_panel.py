@@ -144,6 +144,23 @@ def test_refit_window_size_with_timedelta_lag(index_kind, lag, stop, size):
     assert f.forecaster_._y.index.tolist() == index[stop - size : stop].tolist()
 
 
+@pytest.mark.parametrize("index_kind", INDEXES)
+def test_refit_window_size_with_none_lag(index_kind):
+    """A lag of None means no lag."""
+    index = INDEXES[index_kind]
+    y = _series(0, 1, index)
+    f = UpdateRefitsEvery(
+        Croston(smoothing=0.5).set_config(remember_data=True),
+        refit_window_size=3,
+        refit_window_lag=None,
+    )
+    f.fit(y[:N_FIT], fh=1)
+    for i in range(N_FIT, N_TIMES):
+        f.update(y[i : i + 1])
+
+    assert f.forecaster_._y.index.tolist() == index[-3:].tolist()
+
+
 @pytest.mark.parametrize(
     "cls,params",
     [

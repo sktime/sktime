@@ -246,7 +246,7 @@ class UpdateRefitsEvery(_StreamDataPoolMixin, _DelegatedForecaster):
                     span = _to_time_span(_y_lag.index, refit_window_size)
                     # get_window cuts at cutoff - lag, a timedelta lag can put
                     # this later than the last time point of _y_lag
-                    if refit_window_lag != 0:
+                    if refit_window_lag is not None and refit_window_lag != 0:
                         cut = _y.index.get_level_values(-1).max() - refit_window_lag
                         # subtract time points, period offsets cannot be added
                         span = cut - (_y_lag.index.get_level_values(-1).max() - span)
