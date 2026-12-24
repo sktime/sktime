@@ -571,6 +571,25 @@ def test_theilu2_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("multioutput", ["uniform_average", "raw_values"])
+def test_single_horizon_iqr(multioutput):
+    """A single forecast has no leave-one-out sample."""
+    from sktime.performance_metrics.forecasting import RMSEnormalizedByIQR
+
+    y_true = pd.DataFrame({"a": [3.0], "b": [5.0]}, index=[42])
+    y_pred = y_true + [0.0, 1.0]
+    metric = RMSEnormalizedByIQR(eps=0.5, multioutput=multioutput)
+
+    result = metric.evaluate_by_index(y_true, y_pred)
+
+    assert result.index.equals(y_true.index)
+    np.testing.assert_allclose(result.iloc[0], metric.evaluate(y_true, y_pred))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_evaluate_by_index_returns_correct_index():
     """Test that evaluate_by_index returns results with the correct index.
 

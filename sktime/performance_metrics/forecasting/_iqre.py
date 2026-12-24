@@ -196,6 +196,10 @@ class RMSEnormalizedByIQR(BaseForecastingErrorMetric):
         q75 = y_true.quantile(0.75)
         q25 = y_true.quantile(0.25)
         iqr = np.maximum(q75 - q25, eps)
+        if n == 1:
+            # Leaving out the only observation would give an empty sample.
+            return self._handle_multioutput(sqe.pow(0.5) / iqr, multioutput)
+
         full_val = rmse / iqr
 
         # Jackknife leave-one-out: remove each squared error from the sum
