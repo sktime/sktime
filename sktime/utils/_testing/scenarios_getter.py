@@ -62,16 +62,17 @@ def retrieve_scenarios(obj, filter_tags=None):
     -------
     scenarios : list of objects, instances of BaseScenario
     """
-    if not isinstance(obj, (str, BaseObject)) and not issubclass(obj, BaseObject):
+    if not isinstance(obj, (str, list, BaseObject)) and not issubclass(obj, BaseObject):
         raise TypeError("obj must be a str or inherit from BaseObject")
-    if isinstance(obj, str) and obj not in get_obj_scitype_list():
+    strings = obj if isinstance(obj, list) else [obj] if isinstance(obj, str) else []
+    if not set(strings).issubset(get_obj_scitype_list()):
         raise ValueError(
             "if obj is a str, then obj must be a valid scitype string, "
             "run registry.get_obj_scitype_list() for valid scitype strings"
         )
 
     # if class, get scitypes from inference; otherwise, str or list of str
-    if not isinstance(obj, str):
+    if not isinstance(obj, (str, list)):
         estimator_type = scitype(obj)
     else:
         estimator_type = obj
