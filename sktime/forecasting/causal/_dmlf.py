@@ -11,6 +11,7 @@ from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.base import clone
 from sklearn.linear_model import LinearRegression
 
+from sktime.datatypes import update_data
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 
 
@@ -66,6 +67,14 @@ class DoubleMLForecaster(BaseForecaster):
 
     5. Combine both components to obtain the final prediction:
        ``y_pred = y_pred_base + y_pred_res``.
+
+    **Update procedure**
+
+    With ``update_params=True``, all component forecasters are refitted to all
+    data seen so far. With ``update_params=False``, the component forecasters are
+    updated without refitting, and the residual forecaster is passed the residuals
+    of the new data. This requires outcome and treatment forecasters that can
+    predict a different ``fh`` than the one passed in ``fit``.
 
     Parameters
     ----------
@@ -178,6 +187,7 @@ class DoubleMLForecaster(BaseForecaster):
         "capability:missing_values": True,
         "capability:categorical_in_X": True,
         "capability:unequal_length": False,
+        "capability:update": True,
         "y_inner_mtype": ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"],
         "X_inner_mtype": ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"],
         "requires-fh-in-fit": False,
@@ -324,6 +334,10 @@ class DoubleMLForecaster(BaseForecaster):
            to estimate causal effect.
         5. Refit nuisance (outcome/treatment) forecasters with given `fh`.
         """
+        # stored for refitting in _update
+        self._cur_y = y
+        self._cur_X = X
+
         # 1. Split X into exposure and confounder parts
         X_exposure, X_confounder = self._split_exogenous_data(X)
 
@@ -367,6 +381,43 @@ class DoubleMLForecaster(BaseForecaster):
         if X_exposure is not None:
             self.treatment_fcst_ = clone(self.treatment_fcst)
             self.treatment_fcst_.fit(y=X_exposure, X=X_confounder, fh=fh)
+
+    def _update(self, y, X=None, update_params=True):
+        """Update DoubleMLForecaster with new data.
+
+        If ``update_params=True``, refits to all data seen so far.
+        Otherwise, updates the component forecasters without refitting.
+        """
+        # X can have more rows than y, e.g., when called from update_predict
+        if X is not None:
+            X = X.loc[y.index]
+
+        self._cur_y = update_data(self._cur_y, y)
+        self._cur_X = update_data(self._cur_X, X)
+
+        if update_params:
+            self._fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+            return self
+
+        X_exposure, X_confounder = self._split_exogenous_data(X)
+        time_idx = y.index.get_level_values(-1).unique()
+        fh = ForecastingHorizon(time_idx, is_relative=False)
+
+        self.outcome_fcst_.update(y=y, X=X_confounder, update_params=False)
+        y_res = y - self.outcome_fcst_.predict(fh=fh, X=X_confounder)
+
+        if X_exposure is None:
+            X_exposure_res = None
+        else:
+            self.treatment_fcst_.update(
+                y=X_exposure, X=X_confounder, update_params=False
+            )
+            X_exposure_res = self._compute_X_exposure_res(
+                X_exposure=X_exposure, X_confounder=X_confounder, fh=fh
+            )
+
+        self.residual_fcst_.update(y=y_res, X=X_exposure_res, update_params=False)
+        return self
 
     def _compute_X_exposure_res(self, X_exposure=None, X_confounder=None, fh=None):
         if X_exposure is None:
