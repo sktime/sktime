@@ -81,7 +81,7 @@ def _run_seeded_binseg_loop(
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")  # from the "nan" series
 @pytest.mark.parametrize("selection_method", ["greedy", "narrowest"])
 @pytest.mark.parametrize(
-    "max_interval_length, growth_factor, max_chunk_rows",
+    "max_interval_length, growth_factor, max_chunk_size",
     # chunks with a single interval, with a few intervals, and with all intervals
     [(10, 1.5, 1), (25, 2.0, 30), (200, 1.2, 100_000)],
 )
@@ -102,7 +102,7 @@ def test_batched_scores_match_per_interval_loop(
     scorer,
     max_interval_length,
     growth_factor,
-    max_chunk_rows,
+    max_chunk_size,
     selection_method,
 ):
     """Test that scoring many intervals in one call does not change the result."""
@@ -110,7 +110,7 @@ def test_batched_scores_match_per_interval_loop(
     penalised_score = PenalisedScore(to_change_score(scorer), penalty=3.0)
     args = (penalised_score, X, max_interval_length, growth_factor, selection_method)
 
-    result = _run_seeded_binseg(*args, max_chunk_rows=max_chunk_rows)
+    result = _run_seeded_binseg(*args, max_chunk_size=max_chunk_size)
     cpts, max_scores, argmax_scores, _, _ = result
     expected = _run_seeded_binseg_loop(*args)
     expected_cpts, expected_max_scores, expected_argmax_scores, _, _ = expected
@@ -127,8 +127,9 @@ def test_batched_scores_match_per_interval_loop(
     not run_test_module_changed("sktime.detection"),
     reason="Test only runs when detection module has changed",
 )
-def test_chunks_are_filled_up_to_the_row_limit(monkeypatch):
-    """Test that evaluate calls are filled up to the row limit, but not over it."""
+@pytest.mark.parametrize("series", ["univariate", "multivariate"])
+def test_chunks_are_filled_up_to_the_size_limit(monkeypatch, series):
+    """Test that evaluate calls are filled up to the size limit, but not over it."""
     rows_per_call = []
     evaluate = PenalisedScore.evaluate
 
@@ -139,10 +140,12 @@ def test_chunks_are_filled_up_to_the_row_limit(monkeypatch):
     monkeypatch.setattr(PenalisedScore, "evaluate", evaluate_and_record)
 
     penalised_score = PenalisedScore(CUSUM(), penalty=3.0)
-    X = _make_series("multivariate")
-    _run_seeded_binseg(penalised_score, X, 10, 1.5, max_chunk_rows=30)
+    X = _make_series(series)
+    _run_seeded_binseg(penalised_score, X, 10, 1.5, max_chunk_size=60)
 
-    # an interval has at most 9 splits, so all chunks but the last have over 30 - 9 rows
+    # the size of a call is its number of rows times the number of columns of X
+    max_rows = 60 // X.shape[1]
     assert len(rows_per_call) > 1
-    assert max(rows_per_call) <= 30
-    assert min(rows_per_call[:-1]) > 30 - 9
+    assert max(rows_per_call) <= max_rows
+    # an interval has at most 9 splits, so only the last call can have more room left
+    assert min(rows_per_call[:-1]) > max_rows - 9

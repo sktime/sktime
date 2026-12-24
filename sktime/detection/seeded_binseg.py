@@ -157,7 +157,7 @@ def _run_seeded_binseg(
     max_interval_length,
     growth_factor,
     selection_method="greedy",
-    max_chunk_rows=100_000,
+    max_chunk_size=100_000,
 ):
     """Run the seeded binary segmentation algorithm.
 
@@ -173,9 +173,10 @@ def _run_seeded_binseg(
         Geometric growth factor.
     selection_method : str
         ``"greedy"`` or ``"narrowest"``.
-    max_chunk_rows : int, default=100_000
-        Maximum number of candidate splits to score in one ``evaluate`` call, to bound
-        the memory use. An interval with more splits than this is scored on its own.
+    max_chunk_size : int, default=100_000
+        Maximum size of one ``evaluate`` call, to bound the memory use. The size is the
+        number of candidate splits times the number of columns of ``X``. An interval
+        that is larger than this is scored on its own.
 
     Returns
     -------
@@ -198,19 +199,19 @@ def _run_seeded_binseg(
     max_scores = np.zeros(starts.size)
     argmax_scores = np.zeros(starts.size, dtype=np.int64)
 
-    # The memory use of evaluate grows with the number of candidate splits, so score the
-    # intervals in chunks. A chunk takes as many whole intervals as fit into
-    # max_chunk_rows candidates, but at least one interval.
-    total_rows = np.cumsum(ends - starts - 2 * min_size + 1)
-    rows_done = 0
+    # The memory use of evaluate grows with the number of candidate splits times the
+    # number of columns, so score the intervals in chunks. A chunk takes as many whole
+    # intervals as fit into max_chunk_size, but at least one interval.
+    total_size = np.cumsum(ends - starts - 2 * min_size + 1) * X.shape[1]
+    size_done = 0
     first = 0
     while first < starts.size:
-        stop = np.searchsorted(total_rows, rows_done + max_chunk_rows, side="right")
+        stop = np.searchsorted(total_size, size_done + max_chunk_size, side="right")
         stop = max(stop, first + 1)
         max_scores[first:stop], argmax_scores[first:stop] = _score_intervals(
             penalised_score, X, starts[first:stop], ends[first:stop]
         )
-        rows_done = total_rows[stop - 1]
+        size_done = total_size[stop - 1]
         first = stop
 
     if selection_method == "greedy":
