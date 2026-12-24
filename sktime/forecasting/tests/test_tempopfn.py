@@ -128,6 +128,29 @@ def test_tempopfn_minute_frequencies(freq, expected, warns):
     not run_test_for_class(TempoPFNForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_tempopfn_context_truncation_and_update():
+    """Fit and overlapping updates retain only the latest context and match a refit."""
+    y_full = load_airline().iloc[:50].to_frame()
+    y_init = y_full.iloc[:40]
+    y_new = y_full.iloc[35:]  # Five overlapping months and ten new ones.
+
+    f1 = TempoPFNForecaster(model_path=None, max_context_length=20)
+    f1.fit(y_init, fh=[1, 2, 3])
+    assert len(f1._cur_y) == 20
+
+    f1.update(y_new)
+    assert len(f1._cur_y) == 20
+    pd.testing.assert_frame_equal(f1._cur_y, y_full.iloc[-20:])
+
+    f2 = f1.clone()
+    f2.fit(y_full, fh=[1, 2, 3])
+    pd.testing.assert_frame_equal(f1.predict(), f2.predict())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TempoPFNForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_tempopfn_update_without_freq():
     """A one-row update without frequency forecasts like one with frequency."""
     index = pd.date_range("2020-01-01", periods=41, freq="D")

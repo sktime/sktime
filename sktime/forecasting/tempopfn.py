@@ -20,9 +20,9 @@ class TempoPFNForecaster(BaseForecaster):
     nine quantiles from ``0.1`` to ``0.9``. Official code and Apache-2.0
     pretrained weights are hosted at [2]_ and [3]_.
 
-    The model is zero-shot: ``fit`` stores the history and ``update`` appends
-    new observations without retraining. Multivariate ``y`` columns are forecast
-    independently.
+    The model is zero-shot. Both ``fit`` and ``update`` keep the most recent
+    ``max_context_length`` observations without retraining the model.
+    Multivariate ``y`` columns are forecast independently.
 
     The point forecast returned by ``predict`` is the median (``0.5``
     quantile), as TempoPFN has no separate mean output. ``predict_quantiles``
@@ -156,7 +156,7 @@ class TempoPFNForecaster(BaseForecaster):
         self
         """
         self._get_model()
-        self._cur_y = y
+        self._cur_y = y.iloc[-self.max_context_length :].copy()
         self._freq = getattr(self.cutoff, "freq", None)
         return self
 
@@ -164,7 +164,8 @@ class TempoPFNForecaster(BaseForecaster):
         """Append new observations to the stored context."""
         from sktime.datatypes import update_data
 
-        self._cur_y = update_data(self._cur_y, y)
+        combined = update_data(self._cur_y, y)
+        self._cur_y = combined.iloc[-self.max_context_length :].copy()
         # short update chunks can have no frequency, so keep the one known from fit,
         # also on the cutoff, where a new fh in predict takes its frequency from
         cutoff_freq = getattr(self.cutoff, "freq", None)
@@ -183,7 +184,7 @@ class TempoPFNForecaster(BaseForecaster):
         from sktime.libs.tempopfn.frequency import Frequency
 
         model = self._get_model()
-        y = self._cur_y.iloc[-self.max_context_length :]
+        y = self._cur_y
         idx = y.index
 
         if isinstance(idx, (pd.DatetimeIndex, pd.PeriodIndex)):
