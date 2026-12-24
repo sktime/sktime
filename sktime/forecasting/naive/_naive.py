@@ -247,13 +247,13 @@ class NaiveForecaster(_BaseWindowForecaster):
         sp = self.sp or 1
 
         # if last window only contains missing values, return nan
-        if np.all(np.isnan(last_window)) or len(last_window) == 0:
+        if np.all(pd.isna(last_window)) or len(last_window) == 0:
             return self._predict_nan(fh)
 
         elif strategy == "last" or (strategy == "drift" and self.window_length_ == 1):
             if sp == 1:
                 last_valid_value = last_window[
-                    (~np.isnan(last_window))[0::sp].cumsum().argmax()
+                    (~pd.isna(last_window))[0::sp].cumsum().argmax()
                 ]
                 return np.repeat(last_valid_value, len(fh))
 
@@ -286,7 +286,7 @@ class NaiveForecaster(_BaseWindowForecaster):
 
         elif strategy == "drift":
             if self.window_length_ != 1:
-                if np.any(np.isnan(last_window[[0, -1]])):
+                if np.any(pd.isna(last_window[[0, -1]])):
                     raise ValueError(
                         f"For {strategy},"
                         f"first and last elements in the last "
@@ -294,7 +294,7 @@ class NaiveForecaster(_BaseWindowForecaster):
                     )
                 first, last = last_window[0], last_window[-1]
                 steps = self.window_length_ - 1
-                if isinstance(last, np.integer):
+                if isinstance(last, (int, np.integer)):
                     # Use Python integers until the final division to avoid both
                     # fixed-width overflow and rounding large observations.
                     first, last, steps = int(first), int(last), int(steps)
@@ -570,6 +570,11 @@ class NaiveForecaster(_BaseWindowForecaster):
                     y_pred = y.rolling(self.window_length).mean()
             y_res = y - y_pred
         else:
+            if T == 1:
+                # No differences are available to estimate drift or its variance.
+                idx = fh.to_absolute_index(self.cutoff)
+                return pd.DataFrame(np.nan, index=idx, columns=idx if cov else [0])
+
             # Slope equation from:
             # https://otexts.com/fpp3/simple-methods.html#drift-method
             # Fitted value = previous value + slope
@@ -580,8 +585,11 @@ class NaiveForecaster(_BaseWindowForecaster):
                 # The residual numerator is bounded by 2*T*max(abs(y)).
                 # Use Python integers if it may exceed float64's exact range.
                 limit = 2**53 // (2 * T)
-                use_object = y.max() > limit or y.min() < -limit
-                y = y.astype(object if use_object else float)
+                if (y > limit).any() or (y < -limit).any():
+                    # Replace pd.NA so missing residuals can be cast back to float.
+                    y = y.astype(object).where(y.notna(), np.nan)
+                else:
+                    y = y.astype(float)
                 change = y.iloc[-1] - y.iloc[start]
                 y_res = ((y.diff(sp) * steps - change) / steps).astype(float)
             else:

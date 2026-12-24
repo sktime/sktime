@@ -228,6 +228,7 @@ def test_strategy_drift_window_length(fh, window_length):
         ("uint8", [100, 93, 77, 70], [60, 40], [36, 162]),
         ("int8", [-120, -40, 40, 120], [200, 360], [0, 0]),
         ("uint64", [2**53 + i for i in (12, 9, 6, 3)], [2**53, 2**53 - 6], [0, 0]),
+        ("UInt64", [2**53 + i for i in (1, 3, 5, 7)], [2**53 + 8, 2**53 + 12], [0, 0]),
         ("int64", [0, 2**60 + 1, 2**61 - 1, 3 * 2**60], [2**62, 6 * 2**60], [4, 18]),
     ],
 )
@@ -241,6 +242,32 @@ def test_strategy_drift_integer_overflow(dtype, values, expected, variance):
 
     np.testing.assert_array_equal(pred, expected)
     np.testing.assert_allclose(pred_var.iloc[:, 0], variance)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_drift_single_integer():
+    """A single observation gives a point forecast but no variance estimate."""
+    f = NaiveForecaster(strategy="drift").fit(pd.Series([2**60]))
+    np.testing.assert_array_equal(f.predict([1, 3]), [2**60, 2**60])
+    assert f.predict_var([1, 3]).isna().all().all()
+    assert f.predict_quantiles([1, 3], alpha=[0.5]).isna().all().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_drift_nullable_integer_variance():
+    """Missing observations must not enter integer residual arithmetic."""
+    y = pd.Series([2**60, None, 2**60 + 3, 2**60 + 7, 2**60 + 8], dtype="UInt64")
+    f = NaiveForecaster(strategy="drift").fit(y)
+    # Slope 2, observed residuals 2 and -1, one residual degree of freedom.
+    np.testing.assert_allclose(f.predict_var([1, 3]).iloc[:, 0], [6.25, 26.25])
+    f.fit(pd.Series([None] * 4, dtype="UInt64"))
+    np.testing.assert_array_equal(f.predict_var([1, 3]).iloc[:, 0], [0, 0])
 
 
 @pytest.mark.skipif(
