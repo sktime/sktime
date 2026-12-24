@@ -503,13 +503,21 @@ def test_fit_predict_cv_label_types(method, labels, y_container, cv):
     not run_test_module_changed(["sktime.classification", "sktime.base"]),
     reason="test only if anything in classification or base module has changed",
 )
+@pytest.mark.parametrize(
+    "a, b",
+    [
+        ([0, 1, 2], [0, 1]),
+        ([7, 42, 42], [42, 42]),  # single class in the first training fold
+        ([42, 42, 42], [42, 42]),  # single class in y
+    ],
+)
 @pytest.mark.parametrize("native", [True, False])
 @pytest.mark.parametrize("as_numpy", [True, False])
 @pytest.mark.parametrize("method", ["predict", "predict_proba"])
-def test_fit_predict_cv_multioutput(method, as_numpy, native):
+def test_fit_predict_cv_multioutput(method, as_numpy, native, a, b):
     """Test fit_predict with cv for multioutput y, by column or passed to _fit."""
     X = _make_panel(n_instances=12, random_state=42, return_mtype="numpy3D")
-    y = pd.DataFrame({"a": np.repeat([0, 1, 2], 4), "b": np.tile([0, 1], 6)})
+    y = pd.DataFrame({"a": np.repeat(a, 4), "b": np.tile(b, 6)})
     y.index = y.index + 42
     clf = KNeighborsTimeSeriesClassifier()
     clf_multi = _MultioutputClassifier() if native else clf

@@ -31,7 +31,7 @@ import numpy as np
 from skbase.utils.dependencies import _check_estimator_deps
 
 from sktime.base import BasePanelMixin
-from sktime.datatypes import check_is_scitype
+from sktime.datatypes import check_is_scitype, convert
 from sktime.utils.sklearn import is_sklearn_transformer
 
 
@@ -561,9 +561,27 @@ class BaseClassifier(BasePanelMixin):
         )
         n_instances = X_meta["n_instances"]
         if method == "predict":
-            return np.repeat(list(self._class_dictionary.keys()), n_instances)
+            y_pred = np.repeat(list(self._class_dictionary.keys()), n_instances)
         else:  # method == "predict_proba"
-            return np.repeat([[1]], n_instances, axis=0)
+            y_pred = np.repeat([[1]], n_instances, axis=0)
+
+        if self._y_metadata["is_univariate"]:
+            return y_pred
+
+        # multioutput y passed to _fit, all of its columns have the single class label
+        y_cols = self._y_metadata["feature_names"]
+        if method == "predict_proba" and self._y_inner_mtype == "numpy2D":
+            # the names of the columns are not passed to _fit
+            y_cols = range(len(y_cols))
+        y_pred = self._concat_y_cols([y_pred] * len(y_cols), y_cols, method)
+        if method == "predict":
+            y_pred = convert(
+                y_pred,
+                from_type="pd_DataFrame_Table",
+                to_type=self._y_metadata["mtype"],
+                as_scitype="Table",
+            )
+        return y_pred
 
     def score(self, X, y) -> float:
         """Scores predicted labels against ground truth labels on X.
