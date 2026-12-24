@@ -179,7 +179,7 @@ class WindowSegmenter(BaseDetector):
     >>> result
         ilocs  cluster
     0  [0, 4)        1
-    1  [4, 7)        0
+    1  [4, 8)        0
     """
 
     _tags = {
@@ -272,22 +272,21 @@ class WindowSegmenter(BaseDetector):
                 labels = self._clusterer_.predict(win_x)
             flabel = _finalLabels(labels, self._window_size, X)
             flabel = pd.Series(flabel.flatten(), index=X.index)
-        current_label = flabel[0]
+        current_label = flabel.iloc[0]
 
         start_idx = 0
         intervals = []
         labels_out = []
 
-        for i, (idx, label) in enumerate(zip(X.index, flabel)):
-            if label != current_label or i == len(flabel) - 1:
+        for i, label in enumerate(flabel):
+            if label != current_label:
                 intervals.append(pd.Interval(start_idx, i, closed="left"))
                 labels_out.append(current_label)
                 start_idx = i
                 current_label = label
 
-        if start_idx != len(X) - 1:
-            intervals.append(pd.Interval(start_idx, len(X) - 1, closed="left"))
-            labels_out.append(current_label)
+        intervals.append(pd.Interval(start_idx, len(X), closed="left"))
+        labels_out.append(current_label)
 
         result = pd.DataFrame({"cluster": labels_out}, index=intervals)
         return result
