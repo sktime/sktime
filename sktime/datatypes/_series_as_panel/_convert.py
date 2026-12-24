@@ -47,6 +47,8 @@ def convert_Series_to_Panel(obj, store=None, return_to_mtype=False):
     if obj was np.ndarray, returns a panel of mtype numpy3D, by adding one axis at end
     """
     if isinstance(obj, pd.Series):
+        if isinstance(store, dict):
+            store["name"] = obj.name
         obj = pd.DataFrame(obj)
 
     if isinstance(obj, pd.DataFrame):
@@ -150,7 +152,7 @@ def convert_Series_to_Hierarchical(obj, store=None, return_to_mtype=False):
     -------
     returns a data container of mtype pd_multiindex_hier
     """
-    obj_df = convert_to(obj, to_type="pd.DataFrame", as_scitype="Series")
+    obj_df = convert_to(obj, to_type="pd.DataFrame", as_scitype="Series", store=store)
     obj_df = obj_df.copy()
     obj_df["__level1"] = 0
     obj_df["__level2"] = 0
