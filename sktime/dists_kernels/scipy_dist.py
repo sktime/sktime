@@ -152,12 +152,16 @@ class ScipyDist(BasePairwiseTransformer):
                 if "w" in metric_kwargs:
                     w = _select_weights(metric_kwargs["w"], in_X2)
                     metric_kwargs = {**metric_kwargs, "w": w}
+                if isinstance(metric, str) and "V" in metric_kwargs:
+                    V = _select_weights(metric_kwargs["V"], in_X2)
+                    metric_kwargs = {**metric_kwargs, "V": V}
                 VI = metric_kwargs.get("VI")
-                if VI is not None and np.shape(VI) != (X.shape[1], X.shape[1]):
-                    raise ValueError(
-                        "VI must have one row and one column for each column that "
-                        f"occurs in both X and X2, here {X.shape[1]}"
-                    )
+                if isinstance(metric, str) and VI is not None:
+                    if np.shape(VI) != (X.shape[1], X.shape[1]):
+                        raise ValueError(
+                            "VI must have one row and one column for each column that "
+                            f"occurs in both X and X2, here {X.shape[1]}"
+                        )
         if isinstance(X, pd.DataFrame):
             X = X.to_numpy()
 

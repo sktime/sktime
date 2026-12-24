@@ -247,6 +247,24 @@ class TestScipyDistColalign:
         with pytest.raises(ValueError, match="VI must have"):
             dist(self.X, self.X[["b"]])
 
+    @pytest.mark.parametrize("metric", ["seuclidean", "se"])
+    def test_variances_follow_columns(self, metric):
+        """V of seuclidean is selected together with the columns of X."""
+        kwargs = {"V": [1.0, 4.0]}
+        res = ScipyDist(metric, metric_kwargs=kwargs)(self.X, self.X[["b"]])
+        np.testing.assert_allclose(res, ScipyDist()(self.X[["b"]] / 2.0))
+        assert kwargs == {"V": [1.0, 4.0]}
+
+    def test_callable_metric_with_own_arguments(self):
+        """Arguments V and VI of a callable metric are passed on unchanged."""
+        kwargs = {"V": [1.0, 4.0], "VI": [[1.0], [1.0, 2.0]]}
+
+        def metric(u, v, V, VI):
+            return float(V is kwargs["V"] and VI is kwargs["VI"])
+
+        res = ScipyDist(metric, metric_kwargs=kwargs)(self.X, self.X[["b"]])
+        np.testing.assert_array_equal(res, 1.0)
+
     def test_var_weights_series(self):
         """var_weights can be a pandas Series."""
         res = ScipyDist(var_weights=pd.Series([1.0, 2.0]))(self.X)
