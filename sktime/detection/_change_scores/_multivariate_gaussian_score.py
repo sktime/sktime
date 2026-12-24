@@ -42,13 +42,70 @@ def _likelihood_ratio_expected_value(n, k, p):
     return g
 
 
+def _half_integer_digamma_table(max_twice_n):
+    """Precompute ``_half_integer_digamma(m)`` for ``0 <= m <= max_twice_n``."""
+    table = np.empty(max_twice_n + 1, dtype=np.float64)
+
+    # Even indices m = 2 * r: -euler_gamma + sum_{k=1}^{r-1} 1 / k
+    n_even = max_twice_n // 2 + 1
+    even_vals = np.empty(n_even, dtype=np.float64)
+    even_vals[0] = -np.euler_gamma
+    if n_even > 1:
+        even_vals[1] = -np.euler_gamma
+    if n_even > 2:
+        even_vals[2:] = -np.euler_gamma + np.cumsum(
+            1.0 / np.arange(1, n_even - 1, dtype=np.float64)
+        )
+    table[0::2] = even_vals
+
+    # Odd indices m = 2 * r + 1: -2*log(2) - euler_gamma + sum_{k=1}^{r} 2 / (2*k - 1)
+    n_odd = (max_twice_n + 1) // 2
+    if n_odd > 0:
+        odd_base = -2.0 * np.log(2.0) - np.euler_gamma
+        odd_vals = np.empty(n_odd, dtype=np.float64)
+        odd_vals[0] = odd_base
+        if n_odd > 1:
+            odd_vals[1:] = odd_base + np.cumsum(
+                2.0 / (2.0 * np.arange(1, n_odd, dtype=np.float64) - 1.0)
+            )
+        table[1::2] = odd_vals
+
+    return table
+
+
 def _bartlett_corrections(seq_lengths, cut_points, dimension):
     """Compute Bartlett correction factors."""
-    corrections = np.zeros((len(seq_lengths), 1))
-    for i in range(len(seq_lengths)):
-        g = _likelihood_ratio_expected_value(seq_lengths[i], cut_points[i], dimension)
-        corrections[i, 0] = dimension * (dimension + 3.0) / g
-    return corrections
+    n = np.asarray(seq_lengths, dtype=np.intp)
+    k = np.asarray(cut_points, dtype=np.intp)
+    n_cuts = len(n)
+    if n_cuts == 0:
+        return np.zeros((0, 1), dtype=np.float64)
+
+    nk = n - k
+    if dimension > 0 and (np.min(k) < dimension or np.min(nk) < dimension):
+        corrections = np.zeros((n_cuts, 1), dtype=np.float64)
+        for i in range(n_cuts):
+            g = _likelihood_ratio_expected_value(int(n[i]), int(k[i]), dimension)
+            corrections[i, 0] = dimension * (dimension + 3.0) / g
+        return corrections
+
+    max_twice_n = max(int(np.max(n)) - 1, 0)
+    digamma_table = _half_integer_digamma_table(max_twice_n)
+
+    n1 = n - 1.0
+    k1 = k - 1.0
+    nk1 = nk - 1.0
+
+    g = dimension * (
+        np.log(2.0) + n1 * np.log(n1) - nk1 * np.log(nk1) - k1 * np.log(k1)
+    )
+    for j in range(1, dimension + 1):
+        g += (
+            n1 * digamma_table[n - j]
+            - k1 * digamma_table[k - j]
+            - nk1 * digamma_table[nk - j]
+        )
+    return (dimension * (dimension + 3.0) / g).reshape(-1, 1)
 
 
 class MultivariateGaussianScore(BaseIntervalScorer):
