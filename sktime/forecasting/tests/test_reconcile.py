@@ -208,3 +208,62 @@ def test_reconcilerforecaster_singular(alpha):
     if alpha == 0:
         with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
             forecaster.fit(df, fh=1).predict()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ReconcilerForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["bu", "td_share"])
+def test_reconcilerforecaster_update_transforms_y(method):
+    """Test that update passes y to the inner forecaster transformed as in fit."""
+    from sktime.transformations.hierarchical.reconcile import (
+        BottomUpReconciler,
+        TopdownReconciler,
+    )
+
+    y = _bottom_hier_datagen(no_bottom_nodes=3, no_levels=1, random_seed=123)
+    time = y.index.get_level_values(-1)
+    cutoff = time.unique()[-4]
+    y_train, y_new = y[time < cutoff], y[time >= cutoff]
+
+    if method == "bu":
+        reconciler = BottomUpReconciler()
+    else:
+        reconciler = TopdownReconciler(method=method)
+    pipeline = reconciler * NaiveForecaster(strategy="mean")
+    pipeline.fit(Aggregator().fit_transform(y_train))
+    pipeline.update(Aggregator().fit_transform(y_new))
+
+    forecaster = ReconcilerForecaster(NaiveForecaster(strategy="mean"), method=method)
+    forecaster.fit(y_train)
+    forecaster.update(y_new)
+
+    assert_frame_equal(forecaster.predict(fh=[1]), pipeline.predict(fh=[1]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ReconcilerForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("method", ["mint_cov", "mint_shrink", "wls_var"])
+def test_reconcilerforecaster_update_overlap(method):
+    """Test that update replaces the residuals of time points already seen."""
+    y = _bottom_hier_datagen(no_bottom_nodes=3, no_levels=1, random_seed=123)
+    time = y.index.get_level_values(-1)
+    times = time.unique()
+
+    forecaster = ReconcilerForecaster(NaiveForecaster(), method=method)
+    forecaster.fit(y[time < times[-4]])
+
+    # the first two time points of y_new were seen in fit, with other values
+    y_new = Aggregator().fit_transform(2 * y[time >= times[-6]])
+    fh = ForecastingHorizon(times[-6:], is_relative=False)
+    new_residuals = y_new - forecaster.forecaster_.predict(fh=fh)
+    old_residuals = forecaster.residuals_
+    is_kept = old_residuals.index.get_level_values(-1) < times[-6]
+
+    forecaster.update(y_new)
+
+    expected = pd.concat([old_residuals[is_kept], new_residuals]).sort_index()
+    assert_frame_equal(forecaster.residuals_, expected)
