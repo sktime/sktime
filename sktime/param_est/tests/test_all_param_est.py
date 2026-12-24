@@ -3,6 +3,8 @@
 
 __author__ = ["fkiraly"]
 
+import pytest
+
 from sktime.tests.test_all_estimators import BaseFixtureGenerator, QuickTester
 from sktime.utils._testing.forecasting import _make_series
 
@@ -61,3 +63,16 @@ class TestAllParamFitters(ParamFitterFixtureGenerator, QuickTester):
 
         gfp_ret = object_instance.get_fitted_params()
         assert isinstance(gfp_ret, dict)
+
+    def test_fit_none_X_raises_value_error(self, object_instance):
+        """Test that fit(X=None) raises a clear ValueError, not AssertionError.
+
+        Previously this was an assert X is not None in BaseParamFitter.fit,
+        which raises AssertionError with the wrong type, and is silently
+        skipped entirely when Python runs with -O, letting None reach
+        _check_X_y uncaught.
+        """
+        with pytest.raises(ValueError, match="X cannot be None"):
+            object_instance.fit(X=None)
+
+
