@@ -39,6 +39,27 @@ def _check_lags(lags):
     return lags
 
 
+def _ensure_signed_for_diff(X: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
+    """Convert unsigned integer dtypes to int64 so differences cannot wrap around.
+
+    Differences of unsigned data are computed in the original dtype. A decrease
+    therefore wraps to a large positive value, producing silently wrong results
+    and breaking inverse_transform. Signed integers and floating point types are
+    left unchanged.
+    """
+    if isinstance(X, pd.Series):
+        if np.issubdtype(X.dtype, np.unsignedinteger):
+            return X.astype(np.int64)
+        return X
+    # DataFrame: convert only unsigned columns
+    unsigned_cols = [
+        col for col in X.columns if np.issubdtype(X[col].dtype, np.unsignedinteger)
+    ]
+    if not unsigned_cols:
+        return X
+    return X.astype({col: np.int64 for col in unsigned_cols})
+
+
 def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
     """Perform differencing on Series or DataFrame.
 
@@ -58,7 +79,7 @@ def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
-    Xt = X
+    Xt = _ensure_signed_for_diff(X)
 
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
@@ -86,7 +107,7 @@ def _diff_to_seq(X: pd.Series | pd.DataFrame, lags: np.array):
         lags = [lags]
 
     ret = [X]
-    Xd = X
+    Xd = _ensure_signed_for_diff(X)
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
         Xd = Xd.diff(periods=int(lag))

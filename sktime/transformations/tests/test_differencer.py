@@ -314,3 +314,27 @@ def test_dropna_pipeline():
     # Predict
     y_pred = pipe_yX.predict(fh=[1], X=X.iloc[-1:, :])
     assert len(y_pred) == 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Differencer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_differencer_unsigned_integer_no_wraparound():
+    """Differencer must not wrap around on unsigned integer dtypes.
+
+    Fixes #12483. Decreases in uint data previously produced large positive
+    differences because the subtraction was performed in the unsigned dtype.
+    """
+    y_uint = pd.Series([500, 480, 510, 470], dtype="uint16")
+    y_int = pd.Series([500, 480, 510, 470], dtype="int64")
+
+    transformer = Differencer()
+    yt_uint = transformer.fit_transform(y_uint)
+    yt_int = transformer.fit_transform(y_int)
+
+    assert np.allclose(yt_uint.to_numpy(), yt_int.to_numpy())
+
+    # inverse should recover the original values
+    recovered = transformer.inverse_transform(yt_uint)
+    assert np.allclose(recovered.to_numpy(), y_uint.astype(float).to_numpy())
