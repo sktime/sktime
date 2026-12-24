@@ -97,6 +97,31 @@ def _make_hierarchical(
     return df
 
 
+def _make_hierarchical_n_instances(n_instances, n_timepoints, **kwargs):
+    """Generate hierarchical data with exactly ``n_instances`` series, in two groups.
+
+    Parameters
+    ----------
+    n_instances : int
+        number of series, if odd, the second group has one series less than the first
+    n_timepoints : int
+        number of time points of each series
+    kwargs : passed to ``_make_hierarchical``
+
+    Returns
+    -------
+    pd.DataFrame
+        hierarchical mtype dataframe
+    """
+    df = _make_hierarchical(
+        hierarchy_levels=(min(n_instances, 2), (n_instances + 1) // 2),
+        min_timepoints=n_timepoints,
+        max_timepoints=n_timepoints,
+        **kwargs,
+    )
+    return df.iloc[: n_instances * n_timepoints]
+
+
 def _bottom_hier_datagen(
     no_levels=3,
     no_bottom_nodes=6,
