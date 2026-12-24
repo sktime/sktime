@@ -38,7 +38,7 @@ from sktime.utils._testing.scenarios_transformers import (
     TransformerFitTransformSeriesMultivariate,
     TransformerFitTransformSeriesUnivariate,
 )
-from sktime.utils._testing.series import _make_series
+from sktime.utils._testing.series import _make_index, _make_series
 from sktime.utils.parallel import _get_parallel_test_fixtures
 
 # other scenarios that might be needed later in development:
@@ -896,3 +896,70 @@ def test_functrafo_and_default_capability_categorical_in_X():
     transformer = TabularToSeriesAdaptor(OneHotEncoder(), input_type="pandas")
     X = pd.DataFrame([["A", "B"], ["A", "B"]])
     transformer.fit_transform(X)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "enforce_index_type, expected_index_cls",
+    [
+        (None, pd.RangeIndex),
+        (pd.RangeIndex, pd.RangeIndex),
+        ([pd.RangeIndex], pd.RangeIndex),
+        (pd.DatetimeIndex, pd.DatetimeIndex),
+        ([pd.DatetimeIndex], pd.DatetimeIndex),
+        ([pd.PeriodIndex, pd.DatetimeIndex], pd.DatetimeIndex),
+        (pd.PeriodIndex, pd.PeriodIndex),
+        ([pd.PeriodIndex], pd.PeriodIndex),
+        (pd.Index, type(_make_index(17, index_type="int"))),
+        ([pd.Index], type(_make_index(17, index_type="int"))),
+    ],
+)
+def test_categorical_tests_respect_enforce_index_type(
+    enforce_index_type, expected_index_cls
+):
+    """Test that TestAllTransformers categorical tests respect enforce_index_type."""
+    from sktime.transformations.base import BaseTransformer
+    from sktime.transformations.tests.test_all_transformers import TestAllTransformers
+
+    class _IndexCheckTransformer(BaseTransformer):
+        _tags = {
+            "object_type": "transformer",
+            "scitype:transform-input": "Series",
+            "scitype:transform-output": "Series",
+            "scitype:transform-labels": "None",
+            "scitype:instancewise": True,
+            "capability:multivariate": True,
+            "X_inner_mtype": "pd.DataFrame",
+            "y_inner_mtype": "pd.DataFrame",
+            "requires_y": False,
+            "X-y-must-have-same-index": True,
+            "capability:categorical_in_X": True,
+            "capability:categorical_in_y": True,
+            "enforce_index_type": enforce_index_type,
+        }
+
+        def _transform(self, X, y=None):
+            assert type(X.index) is expected_index_cls
+            if y is not None:
+                assert type(y.index) is expected_index_cls
+            return X
+
+    class _NoYIndexCheckTransformer(_IndexCheckTransformer):
+        _tags = {"y_inner_mtype": "None"}
+
+    class _NoCatXIndexCheckTransformer(_IndexCheckTransformer):
+        _tags = {"capability:categorical_in_X": False}
+
+        def fit_transform(self, X, y=None):
+            assert type(X.index) is expected_index_cls
+            if y is not None:
+                assert type(y.index) is expected_index_cls
+            return super().fit_transform(X, y)
+
+    tester = TestAllTransformers()
+    tester.test_categorical_X_passes(_IndexCheckTransformer())
+    tester.test_categorical_y_raises_error(_NoYIndexCheckTransformer())
+    tester.test_categorical_X_raises_error(_NoCatXIndexCheckTransformer())
