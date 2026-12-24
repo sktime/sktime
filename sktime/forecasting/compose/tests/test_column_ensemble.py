@@ -169,3 +169,22 @@ def test_column_ensemble_proba_keeps_y_column_order():
     assert list(pred_dist.mean().columns) == ["sales", "cost"]
     np.testing.assert_allclose(pred_dist.mean().to_numpy(), [[2.0, 20.0]])
     np.testing.assert_allclose(pred_dist.var().to_numpy(), [[1.0, 100.0]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "selectors",
+    [["c", "b", "a"], [2, 0, 1], [["c", "a"], ["b"]], [["c", "b", "a"]], [[2, 0], [1]]],
+)
+def test_column_ensemble_proba_aligned_for_selectors(selectors):
+    """Means and variances stay aligned for scalar, integer and list selectors."""
+    y = pd.DataFrame({"a": [0.0, 1, 2], "b": [0.0, 10, 20], "c": [0.0, 100, 200]})
+    fcs = [(str(i), NaiveForecaster(), sel) for i, sel in enumerate(selectors)]
+    pred_dist = ColumnEnsembleForecaster(fcs).fit(y, fh=[1]).predict_proba()
+
+    assert list(pred_dist.mean().columns) == ["a", "b", "c"]
+    np.testing.assert_allclose(pred_dist.mean().to_numpy(), [[2.0, 20.0, 200.0]])
+    np.testing.assert_allclose(pred_dist.var().to_numpy(), [[1.0, 100.0, 10000.0]])

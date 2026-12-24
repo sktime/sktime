@@ -5,6 +5,8 @@
 __author__ = ["GuzalBulatova", "mloning", "fkiraly"]
 __all__ = ["ColumnEnsembleForecaster"]
 
+import pandas as pd
+
 from sktime.base._meta import _ColumnEstimator
 from sktime.forecasting.base._base import BaseForecaster
 from sktime.forecasting.base._meta import _HeterogenousEnsembleForecaster
@@ -269,18 +271,30 @@ class ColumnEnsembleForecaster(_HeterogenousEnsembleForecaster, _ColumnEstimator
         Parameters
         ----------
         df : pd.DataFrame
-            columns, or first column level if MultiIndex, are variable names
+            output of ``_by_column``. Variable names are the columns, or in the first
+            column level if MultiIndex. If a forecaster was applied to a list of
+            columns, the first level is that list, and names are in the second level.
 
         Returns
         -------
         pd.DataFrame
             df with columns reordered; order within each variable is unchanged
         """
-        names = df.columns.get_level_values(0)
-        if set(names) != set(self.y_columns):
-            return df
         rank = {name: i for i, name in enumerate(self.y_columns)}
-        return df.iloc[:, sorted(range(len(names)), key=lambda i: rank[names[i]])]
+
+        def _rank(col):
+            labels = col[:2] if df.columns.nlevels > 1 else [col]
+            for label in labels:
+                if isinstance(label, (list, pd.Index)) and len(label) == 1:
+                    label = label[0]
+                if pd.api.types.is_hashable(label) and label in rank:
+                    return rank[label]
+            return None
+
+        ranks = [_rank(col) for col in df.columns]
+        if None in ranks:
+            return df
+        return df.iloc[:, sorted(range(len(ranks)), key=ranks.__getitem__)]
 
     def _predict_quantiles(self, fh=None, X=None, alpha=None):
         """Compute/return prediction quantiles for a forecast.
