@@ -40,13 +40,16 @@ def _weighted_percentile(array, sample_weight, percentile=50):
         Weighted percentile.
     """
     array = np.asarray(array)
+    # minimum and maximum: nothing to average
+    if percentile in (0, 100):
+        return _lower_weighted_percentile(array, sample_weight, percentile)
     # The upper percentile negates the values, which wraps around for
     # unsigned and smallest signed integers.
-    if np.issubdtype(array.dtype, np.integer):
+    if np.issubdtype(array.dtype, np.integer) or array.dtype == bool:
         array = array.astype(np.float64)
     lower = _lower_weighted_percentile(array, sample_weight, percentile)
     upper = -_lower_weighted_percentile(-array, sample_weight, 100 - percentile)
-    return (lower + upper) / 2
+    return lower / 2 + upper / 2
 
 
 def _lower_weighted_percentile(array, sample_weight, percentile=50):
@@ -96,8 +99,9 @@ def _lower_weighted_percentile(array, sample_weight, percentile=50):
     # The cumulative sum carries rounding error, so a weight that should land
     # exactly on the percentile can end up just below it; treat values that
     # close as equal, so equal non-integer weights average like equal ones.
-    tol = weight_cdf.shape[0] * np.finfo(np.float64).eps * weight_cdf[-1]
-    adjusted_percentile[~mask] -= tol[~mask]
+    if percentile < 100:
+        tol = weight_cdf.shape[0] * np.finfo(np.float64).eps * weight_cdf[-1]
+        adjusted_percentile[~mask] -= tol[~mask]
 
     percentile_idx = np.array(
         [

@@ -60,3 +60,21 @@ def test_weighted_percentile_integer_dtypes(dtype):
     values = [0, 5, 9, 2] if dtype != np.int8 else [-128, 5, 9, 2]
     x = np.array(values, dtype=dtype)
     assert np.isclose(_weighted_percentile(x, np.ones(4)), np.median(values))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.utils"]),
+    reason="Run if utils module has changed.",
+)
+def test_weighted_percentile_edge_values():
+    """Test that extrema stay exact, and boolean and large values work."""
+    x = np.array([0.0, 1.0])
+    assert _weighted_percentile(x, [1.0, 5e-16], 100) == 1.0
+    assert _weighted_percentile(x, [5e-16, 1.0], 0) == 0.0
+
+    big = 2**53 + 1
+    assert _weighted_percentile(np.array([big]), [1.0], 0) == big
+    assert _weighted_percentile(np.array([big]), [1.0], 100) == big
+
+    assert _weighted_percentile(np.array([False, True]), [1, 1]) == 0.5
+    assert _weighted_percentile(np.array([1e308, 1e308]), [1, 1]) == 1e308
