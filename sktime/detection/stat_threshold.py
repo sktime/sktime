@@ -8,7 +8,7 @@ __all__ = ["StatThresholdAnomaliser"]
 import numpy as np
 import pandas as pd
 
-from sktime.detection._formatters import format_segments
+from sktime.detection._formatters import changepoints_to_segments, format_segments
 from sktime.detection.base import BaseDetector
 
 
@@ -92,17 +92,27 @@ class StatThresholdAnomaliser(BaseDetector):
             ``"ilocs"`` column with ``pd.Interval`` objects representing
             anomalous segments (left-closed).
         """
+        if len(X) == 0:
+            return format_segments(np.array([]), np.array([]))
+
         detector = self.change_detector.clone()
         detector.fit(X)
-        segments = detector.predict_segments(X)["ilocs"]
+        pred = detector.predict(X)
 
-        if len(segments) == 0 and len(X) > 0:
-            segments = [pd.Interval(0, len(X), closed="left")]
+        if detector.get_tag("task") == "segmentation":
+            bounds = [
+                (int(segment.left), int(segment.right)) for segment in pred["ilocs"]
+            ]
+            if not bounds:
+                bounds = [(0, len(X))]
+        else:
+            changepoints = np.unique(pred["ilocs"].to_numpy(dtype=int))
+            changepoints = changepoints[(changepoints > 0) & (changepoints < len(X))]
+            starts, ends = changepoints_to_segments(changepoints, len(X))
+            bounds = [(int(start), int(end)) for start, end in zip(starts, ends)]
 
         anomalies = []
-        for segment in segments:
-            start = int(segment.left)
-            end = int(segment.right)
+        for start, end in bounds:
             segment_stat = self.stat(X.iloc[start:end, 0].to_numpy())
             if segment_stat < self.stat_lower or segment_stat > self.stat_upper:
                 anomalies.append((start, end))
