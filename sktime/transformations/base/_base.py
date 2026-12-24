@@ -1246,7 +1246,11 @@ class BaseTransformer(BaseEstimator):
             else:
                 as_scitype = "Hierarchical"
             X, X_mtype = convert_to_scitype(
-                X, to_scitype=as_scitype, from_scitype=X_scitype, return_to_mtype=True
+                X,
+                to_scitype=as_scitype,
+                from_scitype=X_scitype,
+                store=metadata["_converter_store_X"],
+                return_to_mtype=True,
             )
             X_scitype = as_scitype
             # then pass to case 1, which we've reduced to, X now has inner scitype
@@ -1255,13 +1259,13 @@ class BaseTransformer(BaseEstimator):
         # case in ["case 1: scitype supported", "case 2: higher scitype supported"]
         #   and does not require vectorization because of cols (multivariate)
         if not requires_vectorization:
-            # converts X
+            # Keep metadata from the upcast, e.g. a pd.Series name.
             X_inner = convert(
                 X,
                 from_type=X_mtype,
                 to_type=X_inner_mtype,
                 store=metadata["_converter_store_X"],
-                store_behaviour="reset",
+                store_behaviour="update",
             )
 
             # converts y, returns None if y is None
