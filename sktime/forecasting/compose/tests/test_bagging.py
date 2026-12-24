@@ -98,3 +98,48 @@ def test_calculate_data_quantiles():
 
     calc_output = f._calculate_data_quantiles(df, alpha)
     pd.testing.assert_frame_equal(calc_output, output_df)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(BaggingForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_bagging_forecaster_missing_values_tag():
+    """Test capability:missing_values reflects inner estimators (#12262)."""
+    from sktime.forecasting.naive import NaiveForecaster
+    from sktime.transformations.bootstrap import STLBootstrapTransformer
+
+    f_default = BaggingForecaster(forecaster=NaiveForecaster())
+    assert f_default.get_tag("capability:missing_values") is False
+
+    f_stl = BaggingForecaster(
+        bootstrap_transformer=STLBootstrapTransformer(),
+        forecaster=NaiveForecaster(),
+    )
+    assert f_stl.get_tag("capability:missing_values") is False
+
+    t_allow = STLBootstrapTransformer()
+    t_allow.set_tags(**{"capability:missing_values": True})
+    assert (
+        BaggingForecaster(bootstrap_transformer=t_allow).get_tag(
+            "capability:missing_values"
+        )
+        is True
+    )
+    fc_allow = NaiveForecaster()
+    fc_allow.set_tags(**{"capability:missing_values": True})
+    assert (
+        BaggingForecaster(
+            bootstrap_transformer=t_allow, forecaster=fc_allow
+        ).get_tag("capability:missing_values")
+        is True
+    )
+
+    fc_deny = NaiveForecaster()
+    fc_deny.set_tags(**{"capability:missing_values": False})
+    assert (
+        BaggingForecaster(
+            bootstrap_transformer=t_allow, forecaster=fc_deny
+        ).get_tag("capability:missing_values")
+        is False
+    )
