@@ -232,18 +232,27 @@ class UpdateRefitsEvery(_StreamDataPoolMixin, _DelegatedForecaster):
         #   in that case, interpret any integers as iloc index differences
         #   and replace integers with timedelta quantities before proceeding
         if _is_time_difference(time_since_last_fit):
-            # refit_window_lag=0 must stay 0: _y.index[-0] is _y.index[0] in Python
+            # refit_window_lag=0 stays 0, so that no windowing is applied below
             if isinstance(refit_window_lag, int) and refit_window_lag != 0:
-                lag = min(refit_window_lag, len(_y))
-                refit_window_lag = self.cutoff[0] - _y.index[-lag]
+                refit_window_lag = _to_time_span(_y.index, refit_window_lag)
             if isinstance(refit_window_size, int):
                 # get_window treats lag=None as "no lag"; int 0 breaks Timestamp - 0
                 _y_lag = get_window(_y, lag=_lag_arg(refit_window_lag))
-                window_size = min(refit_window_size + 1, len(_y_lag))
-                refit_window_size = self.cutoff[0] - _y_lag.index[-window_size]
+                # a window covering the whole history has no size limit,
+                # a span from the first time point would drop that point
+                if refit_window_size >= _y_lag.index.get_level_values(-1).nunique():
+                    refit_window_size = None
+                else:
+                    span = _to_time_span(_y_lag.index, refit_window_size)
+                    # get_window cuts at cutoff - lag, a timedelta lag can put
+                    # this later than the last time point of _y_lag
+                    if refit_window_lag is not None and refit_window_lag != 0:
+                        cut = _y.index.get_level_values(-1).max() - refit_window_lag
+                        # subtract time points, period offsets cannot be added
+                        span = cut - (_y_lag.index.get_level_values(-1).max() - span)
+                    refit_window_size = span
             if isinstance(refit_interval, int):
-                index = min(refit_interval + 1, len(_y))
-                refit_interval = self.cutoff[0] - _y.index[-index]
+                refit_interval = _to_time_span(_y.index, refit_interval)
         # case distinction based on whether the refit_interval period has elapsed
         #   if yes: call fit, on the specified window sub-set of all observed data
         if _geq(time_since_last_fit, refit_interval) and update_params:
@@ -463,8 +472,7 @@ class UpdateEvery(_StreamDataPoolMixin, _DelegatedForecaster):
         #   and replace integers with timedelta quantities before proceeding
         if _is_time_difference(time_since_last_update):
             if isinstance(update_interval, int):
-                index = min(update_interval, len(_y))
-                update_interval = self.cutoff[0] - _y.index[-index]
+                update_interval = _to_time_span(_y.index, update_interval)
         # case distinction based on whether the update_interval period has elapsed
         # (None update_interval means infinite update_interval)
         #   if yes: call inner update with update_params=True, aka "true" update
@@ -646,6 +654,25 @@ def _is_time_offset(obj):
     bool : whether obj is a pd.DateOffset
     """
     return hasattr(pd, "DateOffset") and isinstance(obj, pd.DateOffset)
+
+
+def _to_time_span(index, n):
+    """Convert a count of time points into a time span.
+
+    Parameters
+    ----------
+    index : pd.Index or pd.MultiIndex
+        time index, or panel/hierarchical index with time as the last level
+    n : int
+        number of time points to go back from the last time point of ``index``
+
+    Returns
+    -------
+    difference between the last time point and the one ``n`` time points before it,
+    or the first time point if there are fewer than ``n`` time points before it
+    """
+    times = index.get_level_values(-1).unique().sort_values()
+    return times[-1] - times[-min(n + 1, len(times))]
 
 
 def _is_time_difference(obj):
