@@ -53,10 +53,11 @@ class WindowedF1Score(BaseDetectionMetric):
         float
             F1 score, i.e., 2 * precision * recall / (precision + recall).
         """
-        # Convert breakpoints to sorted Python lists
+        # Convert breakpoints to sorted Python lists so integer positions are
+        # arbitrary-precision Python ints (avoiding unsigned integer wraparound)
         # We assume the DataFrame has a column 'ilocs' with integer or float index positions  # noqa: E501
-        gt = sorted(y_true["ilocs"].values)
-        pred = sorted(y_pred["ilocs"].values)
+        gt = sorted(y_true["ilocs"].tolist())
+        pred = sorted(y_pred["ilocs"].tolist())
 
         # Handle edge cases
         if len(gt) == 0 and len(pred) == 0:
@@ -74,13 +75,13 @@ class WindowedF1Score(BaseDetectionMetric):
 
         for true_bkpt in gt:
             # Advance pred_index while predicted < (true - margin)
-            while pred_index < len(pred) and pred[pred_index] <= true_bkpt - margin:
+            while pred_index < len(pred) and pred[pred_index] < true_bkpt - margin:
                 pred_index += 1
 
             # If current predicted is within margin, count it as matched
             if pred_index < len(pred) and abs(pred[pred_index] - true_bkpt) <= margin:
                 matched_count += 1
-                # optional: pred_index += 1 to avoid double-matching the same prediction
+                pred_index += 1
 
         # Compute precision and recall
         precision = matched_count / len(pred)
