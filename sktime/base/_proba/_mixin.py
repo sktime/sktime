@@ -326,7 +326,8 @@ class _PredictProbaMixin:
         else:
             from sktime.base._proba._normal import Normal
 
-        index = pred_mean.index
+        # pred_mean has no time index if y was numpy, pred_var is indexed by fh
+        index = pred_var.index
         columns = pred_mean.columns
         pred_dist = Normal(mu=pred_mean, sigma=pred_std, index=index, columns=columns)
 
