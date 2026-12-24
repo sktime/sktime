@@ -56,11 +56,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 from sktime.libs.vmdpy import VMD
 
-# Time Domain 0 to T
+# Sample one second at 1000 Hz
 T = 1000
-fs = 1 / T
-t = np.arange(1, T + 1) / T
-freqs = 2 * np.pi * (t - 0.5 - fs) / (fs)
+sampling_rate_hz = 1000
+t = np.arange(1, T + 1) / sampling_rate_hz
 
 # center frequencies of components
 f_1 = 2
@@ -84,6 +83,10 @@ tol = 1e-7
 
 # Run VMD
 u, u_hat, omega = VMD(f, alpha, tau, K, DC, init, tol)
+
+# Each row records one set of estimates in cycles per sample.
+center_frequencies_hz = omega[-1] * sampling_rate_hz
+print(center_frequencies_hz)  # one frequency per mode, in the same order as u
 
 # Visualize decomposed modes
 plt.figure()
