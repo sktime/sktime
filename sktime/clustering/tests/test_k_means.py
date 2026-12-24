@@ -179,3 +179,26 @@ def test_kmeans_dba():
 
     for val in proba:
         assert np.count_nonzero(val == 1.0) == 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSeriesKMeans),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_dba_initial_medoids_for_interleaved_clusters():
+    """DBA selects each medoid from the matching rows and columns of the cache."""
+    values = np.array([5.0, 11.0, 2.0, 13.0, 8.0, 19.0, 4.0])
+    X = np.repeat(values[:, None, None], 3, axis=2)
+    labels = np.array([0, 1, 0, 1, 0, 1, 2])
+    # Stop before the first DBA update to observe the initial medoids.
+    model = TimeSeriesKMeans(
+        n_clusters=4, averaging_method="dba", average_params={"max_iters": 0}
+    )
+    model._precomputed_pairwise = np.abs(values[:, None] - values[None, :])
+
+    centers = model._compute_new_cluster_centers(X, labels)
+
+    # The two interleaved groups have medians 5 and 13. The final groups
+    # contain one series and no series, respectively.
+    np.testing.assert_array_equal(centers[:3], X[[0, 3, 6]])
+    np.testing.assert_array_equal(centers[3], np.zeros_like(X[0]))
