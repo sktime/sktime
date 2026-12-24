@@ -33,6 +33,19 @@ class TransformerFixtureGenerator(BaseFixtureGenerator):
     object_type_filter = "transformer"
 
 
+def _make_supported_index(estimator, n_timepoints=17):
+    """Make a time index that estimator supports, see tag enforce_index_type."""
+    index_types = estimator.get_tag("enforce_index_type", None, raise_error=False)
+    if not isinstance(index_types, (list, tuple)):
+        index_types = [index_types]
+
+    if pd.DatetimeIndex in index_types:
+        return pd.date_range("2000-01-01", periods=n_timepoints, freq="D")
+    if pd.PeriodIndex in index_types:
+        return pd.period_range("2000-01-01", periods=n_timepoints, freq="D")
+    return pd.RangeIndex(n_timepoints)
+
+
 class TestAllTransformers(TransformerFixtureGenerator, QuickTester):
     """Module level tests for all sktime transformers."""
 
@@ -201,8 +214,9 @@ class TestAllTransformers(TransformerFixtureGenerator, QuickTester):
 
     def test_categorical_X_raises_error(self, object_instance):
         """Test that error is raised when categorical is not supported in X."""
-        X = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]})
-        y = pd.DataFrame({"var_0": [i + 3 for i in range(17)]})
+        index = _make_supported_index(object_instance)
+        X = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]}, index=index)
+        y = pd.DataFrame({"var_0": [i + 3 for i in range(17)]}, index=index)
 
         # SFAFast transformer requires nested dataframe for X.
         # so testing all transformers apart from it.
@@ -212,8 +226,9 @@ class TestAllTransformers(TransformerFixtureGenerator, QuickTester):
 
     def test_categorical_y_raises_error(self, object_instance):
         """Test that error is raised when categorical data is passed in y."""
-        X = pd.DataFrame({"var_0": [i + 3 for i in range(17)]})
-        y = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]})
+        index = _make_supported_index(object_instance)
+        X = pd.DataFrame({"var_0": [i + 3 for i in range(17)]}, index=index)
+        y = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]}, index=index)
 
         requires_y = object_instance.get_tag("requires_y")
         uses_y = object_instance.get_tag("y_inner_mtype") not in ["None", None]
@@ -232,8 +247,9 @@ class TestAllTransformers(TransformerFixtureGenerator, QuickTester):
         Not testing composites such as pipelines as they may raise error if estimators
         used within do not support categorical.
         """
-        X = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]})
-        y = pd.DataFrame({"var_1": [*range(17)]})
+        index = _make_supported_index(object_instance)
+        X = pd.DataFrame({"var_0": [str(i % 3) for i in range(17)]}, index=index)
+        y = pd.DataFrame({"var_1": [*range(17)]}, index=index)
 
         if (
             object_instance.get_tag("capability:categorical_in_X")
