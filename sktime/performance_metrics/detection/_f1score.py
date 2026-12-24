@@ -19,6 +19,16 @@ class WindowedF1Score(BaseDetectionMetric):
     ----------
     margin : int, optional (default=0)
         Margin of error to consider a detected event as matched.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.performance_metrics.detection import WindowedF1Score
+    >>> y_true = pd.DataFrame({"ilocs": [2, 5]})
+    >>> y_pred = pd.DataFrame({"ilocs": [2, 6]})
+    >>> metric = WindowedF1Score(margin=1)
+    >>> metric.evaluate(y_true, y_pred)
+    1.0
     """
 
     _tags = {
@@ -27,9 +37,6 @@ class WindowedF1Score(BaseDetectionMetric):
         "requires_X": False,  # not using X by default
         "requires_y_true": True,  # supervised metric
         "lower_is_better": False,  # higher F1 is better
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(self, margin=0):
