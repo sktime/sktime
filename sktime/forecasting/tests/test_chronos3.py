@@ -9,6 +9,7 @@ verify probabilistic consistency across ``predict``, ``predict_quantiles``,
 extends context without reloading the pretrained pipeline.
 """
 
+import pickle
 import warnings
 
 import numpy as np
@@ -588,3 +589,78 @@ def test_chronos3_missing_values_match_upstream():
     np.testing.assert_allclose(
         y_pred["target"].to_numpy(), expected.numpy(), rtol=1e-5, atol=1e-5
     )
+
+
+@pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
+@pytest.mark.parametrize("categorical", [False, True])
+def test_chronos3_stored_history_is_capped(categorical):
+    """fit and update cap the history, forecasts match upstream on all of it, #11245.
+
+    Upstream encodes categorical X over the full history, so then all of it is kept.
+    """
+    rng = np.random.default_rng(13)
+    n_fit, n_hist, horizon, context_length = 60, 90, 3, 24
+
+    # only steps outside the context are negative and non-integer, so that forecasts
+    # change if upstream starts to clip or round based on the full history
+    target = rng.integers(0, 9, n_hist).astype(np.float32)
+    target[:50] -= 5.5
+    y = pd.DataFrame({"target": target})
+    X = pd.DataFrame({"num": rng.standard_normal(n_hist + horizon).astype(np.float32)})
+    if categorical:
+        X["cat"] = rng.choice(["a", "b", "c"], len(X)).astype(object)
+    X_past, X_future = X.iloc[:n_hist], X.iloc[n_hist:]
+
+    kwargs = {
+        "context_length": context_length,
+        "symmetric_averaging": False,
+        "context_upsampling": False,
+    }
+    forecaster = Chronos3Forecaster(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        model_kwargs=_base_model_kwargs(),
+        **kwargs,
+    )
+    forecaster.fit(y.iloc[:n_fit], X=X_past.iloc[:n_fit])
+    assert len(forecaster._cur_y) == (n_fit if categorical else context_length)
+
+    # pickling drops the pipeline, update still has to know the context length
+    forecaster = pickle.loads(pickle.dumps(forecaster))
+    for new in [slice(n_fit, 75), slice(75, n_hist)]:
+        forecaster.update(y.iloc[new], X=X_past.iloc[new])
+
+    n_stored = n_hist if categorical else context_length
+    pd.testing.assert_frame_equal(forecaster._cur_y, y.tail(n_stored))
+    pd.testing.assert_index_equal(forecaster._cur_X.index, y.tail(n_stored).index)
+
+    y_pred = forecaster.predict(fh=np.arange(1, horizon + 1), X=X_future)
+
+    pipeline = forecaster.model_pipeline
+    inputs = {
+        "target": target,
+        "past_covariates": {col: X_past[col].to_numpy() for col in X},
+        "future_covariates": {col: X_future[col].to_numpy() for col in X},
+    }
+    expected = pipeline.predict([inputs], prediction_length=horizon, **kwargs)[0]
+    np.testing.assert_allclose(
+        y_pred["target"].to_numpy(),
+        expected[0, pipeline.quantiles.index(0.5)].numpy(),
+        rtol=1e-5,
+        atol=1e-5,
+    )
+
+
+@pytest.mark.skipif(not run_test_for_class(Chronos3Forecaster), reason=_SKIP_REASON)
+@pytest.mark.parametrize("context_length", [None, 40_000])
+def test_chronos3_stored_history_is_capped_to_model_limit(context_length):
+    """The model's own limit applies if context_length is None or larger."""
+    forecaster = Chronos3Forecaster(
+        model_path=_CHRONOS3_TINY_MODEL,
+        device_map="cpu",
+        context_length=context_length,
+        model_kwargs=_base_model_kwargs(),
+    )
+    forecaster.fit(pd.DataFrame({"target": np.zeros(33_000)}))
+    limit = forecaster.model_pipeline.model_context_length
+    assert len(forecaster._cur_y) == limit == 32_768

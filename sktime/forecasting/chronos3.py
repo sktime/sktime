@@ -52,7 +52,9 @@ class Chronos3Forecaster(BaseForecaster):
     ``X`` must cover every step from 1 through ``max(fh)``, not only the
     timestamps in ``fh``. Missing values in ``y`` and ``X`` are passed to the
     model as NaN, without imputation. Calling ``update`` extends the stored
-    context without reloading pretrained weights.
+    context without reloading pretrained weights. Only the last
+    ``context_length`` steps are stored, unless ``X`` has categorical columns:
+    these are encoded over the full history, so all of it is kept.
 
     Probabilistic forecasts via ``predict_quantiles``, ``predict_interval``,
     and ``predict_proba`` (returning an ``skpro`` ``HistogramQPD`` with
@@ -280,19 +282,38 @@ class Chronos3Forecaster(BaseForecaster):
         self
         """
         self.model_pipeline = self._load_pipeline()
-        self._cur_y = y
-        self._cur_X = _cast_non_numeric_to_object(X)
+        # stored, as update cannot ask the pipeline, which is dropped on pickling
+        self._max_context = self.model_pipeline.model_context_length
+        if self.context_length is not None:
+            self._max_context = min(self._max_context, self.context_length)
+
+        self._cur_y, self._cur_X = self._trim_history(y, _cast_non_numeric_to_object(X))
         self._y_index_names = y.index.names
         return self
+
+    def _trim_history(self, y, X):
+        """Drop the steps of y and X that are too old for the model to read."""
+        # categoricals are encoded over all of y and X before upstream truncates,
+        # so dropping old steps would change the forecasts
+        has_categorical = X is not None and not all(
+            _is_numeric_series(X[col]) for col in X.columns
+        )
+        if has_categorical or len(y) <= self._max_context:
+            return y, X
+
+        y = y.tail(self._max_context).copy()
+        # DataFrame.copy leaves the index a view, which keeps the full one in memory
+        y.index = y.index.copy(deep=True)
+        return y, None if X is None else X.loc[y.index]
 
     def _update(self, y, X=None, update_params=True):
         """Update forecaster with new observations by extending stored context.
 
         Appends new observations to the stored target and exogenous history
-        without reloading the pretrained pipeline. Because Chronos-3 is
-        zero-shot and has no trainable parameters, ``update_params`` has no
-        effect: the stored context is always extended so it stays aligned with
-        ``self.cutoff``.
+        without reloading the pretrained pipeline, and drops steps that are too
+        old for the model to read. Because Chronos-3 is zero-shot and has no
+        trainable parameters, ``update_params`` has no effect: the stored context
+        is always extended so it stays aligned with ``self.cutoff``.
 
         Parameters
         ----------
@@ -322,9 +343,10 @@ class Chronos3Forecaster(BaseForecaster):
             )
 
         # combine_first sorts columns on pandas < 3 when orders differ
-        self._cur_y = update_data(self._cur_y, y).reindex(columns=self._get_varnames())
+        y = update_data(self._cur_y, y).reindex(columns=self._get_varnames())
         if X is not None:
-            self._cur_X = update_data(self._cur_X, _cast_non_numeric_to_object(X))
+            X = update_data(self._cur_X, _cast_non_numeric_to_object(X))
+        self._cur_y, self._cur_X = self._trim_history(y, X)
 
         return self
 
