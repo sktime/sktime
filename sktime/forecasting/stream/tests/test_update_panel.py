@@ -124,6 +124,26 @@ def test_refit_window_time_points_with_exogenous(index_kind, size, lag):
     assert f.forecaster_._y.index.tolist() == index[start:stop].tolist()
 
 
+@pytest.mark.parametrize("size", [1, 3])
+@pytest.mark.parametrize(
+    "index_kind,lag,stop", [("daily", "36h", 14), ("month-end", "1D", 15)]
+)
+def test_refit_window_size_with_timedelta_lag(index_kind, lag, stop, size):
+    """A timedelta lag between time points does not shorten the refit window."""
+    index = INDEXES[index_kind]
+    y = _series(0, 1, index)
+    f = UpdateRefitsEvery(
+        Croston(smoothing=0.5).set_config(remember_data=True),
+        refit_window_size=size,
+        refit_window_lag=pd.Timedelta(lag),
+    )
+    f.fit(y[:N_FIT], fh=1)
+    for i in range(N_FIT, N_TIMES):
+        f.update(y[i : i + 1])
+
+    assert f.forecaster_._y.index.tolist() == index[stop - size : stop].tolist()
+
+
 @pytest.mark.parametrize(
     "cls,params",
     [

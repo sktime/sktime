@@ -243,7 +243,14 @@ class UpdateRefitsEvery(_StreamDataPoolMixin, _DelegatedForecaster):
                 if refit_window_size >= _y_lag.index.get_level_values(-1).nunique():
                     refit_window_size = None
                 else:
-                    refit_window_size = _to_time_span(_y_lag.index, refit_window_size)
+                    span = _to_time_span(_y_lag.index, refit_window_size)
+                    # get_window cuts at cutoff - lag, a timedelta lag can put
+                    # this later than the last time point of _y_lag
+                    if refit_window_lag != 0:
+                        cut = _y.index.get_level_values(-1).max() - refit_window_lag
+                        # subtract time points, period offsets cannot be added
+                        span = cut - (_y_lag.index.get_level_values(-1).max() - span)
+                    refit_window_size = span
             if isinstance(refit_interval, int):
                 refit_interval = _to_time_span(_y.index, refit_interval)
         # case distinction based on whether the refit_interval period has elapsed
