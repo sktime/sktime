@@ -14,6 +14,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from scipy.optimize import curve_fit
+from scipy.special import exprel
 
 from sktime.forecasting.base import BaseForecaster
 
@@ -637,8 +638,10 @@ class ArpsHyperbolic(_ArpsDcaBase):
 
     @staticmethod
     def _cum_func(t, qi, Di, b):
-        u = 1.0 + b * Di * t
-        return (qi / (Di * (b - 1.0))) * (np.power(u, (b - 1.0) / b) - 1.0)
+        # Factor out b - 1 to avoid cancellation near the harmonic limit.
+        # exprel(x) = (exp(x) - 1) / x, with exprel(0) = 1.
+        log_term = np.log1p(b * Di * t) / b
+        return (qi / Di) * log_term * exprel((b - 1.0) * log_term)
 
     def _get_p0(self, q, t):
         return [self._get_qi_init(q), self._get_di_init(q, t), self.b_init]
