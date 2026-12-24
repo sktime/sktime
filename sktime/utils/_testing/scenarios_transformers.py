@@ -169,7 +169,13 @@ class TransformerTestScenario(TestScenario, BaseObject):
 
 
 class TransformerFitTransformSeriesUnivariate(TransformerTestScenario):
-    """Fit/transform, univariate Series X."""
+    """Fit/transform, univariate Series X.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=11
+        number of time points per series
+    """
 
     _tags = {
         "X_scitype": "Series",
@@ -178,7 +184,9 @@ class TransformerFitTransformSeriesUnivariate(TransformerTestScenario):
         "is_enabled": True,
     }
 
-    n_timepoints = N_T + 1
+    def __init__(self, n_timepoints=N_T + 1):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -194,7 +202,13 @@ class TransformerFitTransformSeriesUnivariate(TransformerTestScenario):
 
 
 class TransformerFitTransformSeriesMultivariate(TransformerTestScenario):
-    """Fit/transform, multivariate Series X."""
+    """Fit/transform, multivariate Series X.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    """
 
     _tags = {
         "X_scitype": "Series",
@@ -203,7 +217,9 @@ class TransformerFitTransformSeriesMultivariate(TransformerTestScenario):
         "is_enabled": True,
     }
 
-    n_timepoints = N_T
+    def __init__(self, n_timepoints=N_T):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -219,7 +235,13 @@ class TransformerFitTransformSeriesMultivariate(TransformerTestScenario):
 
 
 class TransformerFitTransformSeriesUnivariateWithY(TransformerTestScenario):
-    """Fit/transform, univariate Series X and univariate Series y."""
+    """Fit/transform, univariate Series X and univariate Series y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    """
 
     _tags = {
         "X_scitype": "Series",
@@ -229,7 +251,9 @@ class TransformerFitTransformSeriesUnivariateWithY(TransformerTestScenario):
         "y_scitype": "Series",
     }
 
-    n_timepoints = N_T
+    def __init__(self, n_timepoints=N_T):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -256,7 +280,15 @@ class TransformerFitTransformSeriesUnivariateWithY(TransformerTestScenario):
 class TransformerFitTransformPanelUnivariateNumpyWithClassYOnlyFit(
     TransformerTestScenario
 ):
-    """Fit/predict with univariate panel X, numpy3D mtype, and labels y."""
+    """Fit/predict with univariate panel X, numpy3D mtype, and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    n_instances : int, default=9
+        number of series in fit, must be larger than the number of classes (3)
+    """
 
     _tags = {
         "X_scitype": "Panel",
@@ -266,8 +298,10 @@ class TransformerFitTransformPanelUnivariateNumpyWithClassYOnlyFit(
         "y_scitype": "Table",
     }
 
-    n_timepoints = N_T
-    n_instances = 9
+    def __init__(self, n_timepoints=N_T, n_instances=9):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -300,7 +334,15 @@ class TransformerFitTransformPanelUnivariateNumpyWithClassYOnlyFit(
 
 
 class TransformerFitTransformPanelUnivariate(TransformerTestScenario):
-    """Fit/transform, univariate Panel X."""
+    """Fit/transform, univariate Panel X.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    n_instances : int, default=7
+        number of series in fit
+    """
 
     _tags = {
         "X_scitype": "Panel",
@@ -309,8 +351,10 @@ class TransformerFitTransformPanelUnivariate(TransformerTestScenario):
         "is_enabled": False,
     }
 
-    n_timepoints = N_T
-    n_instances = 7
+    def __init__(self, n_timepoints=N_T, n_instances=7):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -337,7 +381,15 @@ class TransformerFitTransformPanelUnivariate(TransformerTestScenario):
 
 
 class TransformerFitTransformPanelMultivariate(TransformerTestScenario):
-    """Fit/transform, multivariate Panel X."""
+    """Fit/transform, multivariate Panel X.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    n_instances : int, default=7
+        number of series in fit
+    """
 
     _tags = {
         "X_scitype": "Panel",
@@ -346,8 +398,10 @@ class TransformerFitTransformPanelMultivariate(TransformerTestScenario):
         "is_enabled": False,
     }
 
-    n_timepoints = N_T
-    n_instances = 7
+    def __init__(self, n_timepoints=N_T, n_instances=7):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -374,7 +428,15 @@ class TransformerFitTransformPanelMultivariate(TransformerTestScenario):
 
 
 class TransformerFitTransformPanelUnivariateWithClassY(TransformerTestScenario):
-    """Fit/transform, multivariate Panel X, with y in fit and transform."""
+    """Fit/transform, multivariate Panel X, with y in fit and transform.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=11
+        number of time points per series
+    n_instances : int, default=7
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_scitype": "Panel",
@@ -384,8 +446,10 @@ class TransformerFitTransformPanelUnivariateWithClassY(TransformerTestScenario):
         "y_scitype": "Table",
     }
 
-    n_timepoints = N_T + 1
-    n_instances = 7
+    def __init__(self, n_timepoints=N_T + 1, n_instances=7):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -424,7 +488,15 @@ class TransformerFitTransformPanelUnivariateWithClassY(TransformerTestScenario):
 
 
 class TransformerFitTransformPanelUnivariateWithClassYOnlyFit(TransformerTestScenario):
-    """Fit/transform, multivariate Panel X, with y in fit but not in transform."""
+    """Fit/transform, multivariate Panel X, with y in fit but not in transform.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    n_instances : int, default=7
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_scitype": "Panel",
@@ -434,8 +506,10 @@ class TransformerFitTransformPanelUnivariateWithClassYOnlyFit(TransformerTestSce
         "y_scitype": "Table",
     }
 
-    n_timepoints = N_T
-    n_instances = 7
+    def __init__(self, n_timepoints=N_T, n_instances=7):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -464,7 +538,15 @@ class TransformerFitTransformPanelUnivariateWithClassYOnlyFit(TransformerTestSce
 
 
 class TransformerFitTransformHierarchicalUnivariate(TransformerTestScenario):
-    """Fit/transform, univariate Hierarchical X."""
+    """Fit/transform, univariate Hierarchical X.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=12
+        number of time points per series
+    n_instances : int, default=4
+        number of series in fit
+    """
 
     _tags = {
         "X_scitype": "Hierarchical",
@@ -473,8 +555,10 @@ class TransformerFitTransformHierarchicalUnivariate(TransformerTestScenario):
         "has_y": False,
     }
 
-    n_timepoints = 12
-    n_instances = 4
+    def __init__(self, n_timepoints=12, n_instances=4):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -499,7 +583,15 @@ class TransformerFitTransformHierarchicalUnivariate(TransformerTestScenario):
 
 
 class TransformerFitTransformHierarchicalMultivariate(TransformerTestScenario):
-    """Fit/transform, multivariate Hierarchical X."""
+    """Fit/transform, multivariate Hierarchical X.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=12
+        number of time points per series
+    n_instances : int, default=4
+        number of series in fit
+    """
 
     _tags = {
         "X_scitype": "Hierarchical",
@@ -508,8 +600,10 @@ class TransformerFitTransformHierarchicalMultivariate(TransformerTestScenario):
         "has_y": False,
     }
 
-    n_timepoints = 12
-    n_instances = 4
+    def __init__(self, n_timepoints=12, n_instances=4):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):

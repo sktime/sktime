@@ -100,11 +100,19 @@ class ForecasterTestScenario(TestScenario, BaseObject):
 
 
 class ForecasterFitPredictUnivariateNoX(ForecasterTestScenario):
-    """Fit/predict only, univariate y, no X, fh passed late in predict."""
+    """Fit/predict only, univariate y, no X, fh passed late in predict.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True, "is_enabled": False}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -122,11 +130,19 @@ class ForecasterFitPredictUnivariateNoX(ForecasterTestScenario):
 
 
 class ForecasterFitPredictUnivariateNoXEarlyFh(ForecasterTestScenario):
-    """Fit/predict only, univariate y, no X, fh passed late in predict."""
+    """Fit/predict only, univariate y, no X, fh passed late in predict.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -144,11 +160,19 @@ class ForecasterFitPredictUnivariateNoXEarlyFh(ForecasterTestScenario):
 
 
 class ForecasterFitPredictUnivariateNoXLateFh(ForecasterTestScenario):
-    """Fit/predict only, univariate y, no X, fh passed late in predict."""
+    """Fit/predict only, univariate y, no X, fh passed late in predict.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": False}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -165,11 +189,19 @@ class ForecasterFitPredictUnivariateNoXLateFh(ForecasterTestScenario):
 
 
 class ForecasterFitPredictUnivariateNoXLongFh(ForecasterTestScenario):
-    """Fit/predict only, univariate y, no X, longer fh, passed early in fit."""
+    """Fit/predict only, univariate y, no X, longer fh, passed early in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True, "is_enabled": True}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -186,11 +218,19 @@ class ForecasterFitPredictUnivariateNoXLongFh(ForecasterTestScenario):
 
 
 class ForecasterFitPredictUnivariateWithX(ForecasterTestScenario):
-    """Fit/predict only, univariate y, with X, fh passed early in fit."""
+    """Fit/predict only, univariate y, with X, fh passed early in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True, "is_enabled": True}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -208,11 +248,19 @@ class ForecasterFitPredictUnivariateWithX(ForecasterTestScenario):
 
 
 class ForecasterFitPredictUnivariateWithXLongFh(ForecasterTestScenario):
-    """Fit/predict only, univariate y, with X, and longer fh, passed early in fit."""
+    """Fit/predict only, univariate y, with X, and longer fh, passed early in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": True, "fh_passed_in_fit": True}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -229,11 +277,19 @@ class ForecasterFitPredictUnivariateWithXLongFh(ForecasterTestScenario):
 
 
 class ForecasterFitPredictMultivariateNoX(ForecasterTestScenario):
-    """Fit/predict only, multivariate y, no X, fh passed early in fit."""
+    """Fit/predict only, multivariate y, no X, fh passed early in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": False, "fh_passed_in_fit": True, "is_enabled": True}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -251,11 +307,19 @@ class ForecasterFitPredictMultivariateNoX(ForecasterTestScenario):
 
 
 class ForecasterFitPredictMultivariateWithX(ForecasterTestScenario):
-    """Fit/predict only, multivariate y, with X, and longer fh, passed early in fit."""
+    """Fit/predict only, multivariate y, with X, and longer fh, passed early in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    """
 
     _tags = {"univariate_y": False, "fh_passed_in_fit": True}
 
-    n_timepoints = 20
+    def __init__(self, n_timepoints=20):
+        self.n_timepoints = n_timepoints
+        super().__init__()
 
     @property
     def args(self):
@@ -279,7 +343,15 @@ class ForecasterFitPredictMultivariateWithX(ForecasterTestScenario):
 
 
 class ForecasterFitPredictPanelSimple(ForecasterTestScenario):
-    """Fit/predict only, univariate Panel y, no X, and longer fh passed early in fit."""
+    """Fit/predict only, univariate Panel y, no X, and longer fh passed early in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=10
+        number of time points per series
+    n_instances : int, default=3
+        number of series in fit
+    """
 
     _tags = {
         "univariate_y": True,
@@ -288,8 +360,10 @@ class ForecasterFitPredictPanelSimple(ForecasterTestScenario):
         "is_enabled": True,
     }
 
-    n_timepoints = 10
-    n_instances = 3
+    def __init__(self, n_timepoints=10, n_instances=3):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
@@ -306,7 +380,15 @@ class ForecasterFitPredictPanelSimple(ForecasterTestScenario):
 
 
 class ForecasterFitPredictHierarchicalSimple(ForecasterTestScenario):
-    """Fit/predict only, univariate Hierarchical y, no X, and longer fh in fit."""
+    """Fit/predict only, univariate Hierarchical y, no X, and longer fh in fit.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=12
+        number of time points per series
+    n_instances : int, default=4
+        number of series in fit
+    """
 
     _tags = {
         "univariate_y": True,
@@ -315,8 +397,10 @@ class ForecasterFitPredictHierarchicalSimple(ForecasterTestScenario):
         "is_enabled": True,
     }
 
-    n_timepoints = 12
-    n_instances = 4
+    def __init__(self, n_timepoints=12, n_instances=4):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
 
     @property
     def args(self):
