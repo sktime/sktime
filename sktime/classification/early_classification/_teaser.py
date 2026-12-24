@@ -410,7 +410,7 @@ class TEASER(BaseEarlyClassifier):
             _, counts = np.unique(y, return_counts=True)
             min_class = np.min(counts)
             if min_class < cv_size:
-                cv_size = min_class
+                cv_size = int(min_class)
 
             if isinstance(estimator, BaseClassifier):
                 train_probas = estimator.fit_predict_proba(
