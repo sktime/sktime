@@ -375,10 +375,12 @@ class _Reducer(_BaseWindowForecaster):
             return X_df
 
         Xt = X_df.to_numpy()
-        if self.transformers is None and not self._fit_with_X:
-            # Default WindowSummarizer outputs [t-1, ..., t-W]; reverse to
-            # chronological order [t-W, ..., t-1] to match local pooling.
-            Xt = Xt[:, ::-1]
+        if self.transformers is None:
+            # Default WindowSummarizer outputs lags [t-1, ..., t-W] first;
+            # reverse only the lag block to chronological order [t-W, ..., t-1]
+            # so exogenous columns appended after the lags stay in place.
+            n_lag = self.window_length_
+            Xt = np.concatenate([Xt[:, :n_lag][:, ::-1], Xt[:, n_lag:]], axis=1)
         return np.expand_dims(Xt, axis=1)
 
     def _is_predictable(self, last_window):

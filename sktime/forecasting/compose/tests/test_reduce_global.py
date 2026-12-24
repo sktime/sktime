@@ -755,3 +755,27 @@ def test_reducer_invalid_pooling_raises(forecaster_cls):
     )
     with pytest.raises(ValueError, match="pooling in"):
         forecaster_cls(estimator=est, window_length=2, pooling="invalid")
+
+
+def test_format_global_regressor_input_reverses_only_lags():
+    """With default lags and X, reverse only the lag block, keeping X in place."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
+    forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="recursive",
+        pooling="global",
+    )
+    forecaster.window_length_ = 3
+
+    X_df = pd.DataFrame(
+        [[30.0, 20.0, 10.0, 100.0, 200.0]],
+        columns=["lag_1", "lag_2", "lag_3", "exog_a", "exog_b"],
+    )
+    formatted = forecaster._format_global_regressor_input(X_df)
+    expected = np.array([[[10.0, 20.0, 30.0, 100.0, 200.0]]])
+    np.testing.assert_array_equal(formatted, expected)
+
+    no_exog = forecaster._format_global_regressor_input(X_df.iloc[:, :3])
+    np.testing.assert_array_equal(no_exog, np.array([[[10.0, 20.0, 30.0]]]))
