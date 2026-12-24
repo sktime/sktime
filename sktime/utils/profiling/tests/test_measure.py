@@ -23,7 +23,7 @@ SERIES = "ForecasterFitPredictUnivariateNoXEarlyFh"
 
 
 class _SlowForecaster(NaiveForecaster):
-    def _predict(self, fh, X):
+    def _predict(self, fh=None, X=None):
         time.sleep(0.05)
         self._block = bytearray(5 * 2**20)
         return super()._predict(fh, X)
