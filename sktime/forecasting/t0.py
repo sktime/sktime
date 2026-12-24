@@ -28,7 +28,7 @@ _RANDOM_MODEL_CONFIG = {
     "patch_size": 8,
     "group_every_n": 1,
     "dropout": 0.0,
-    "quantile_levels": [0.1, 0.5, 0.9],
+    "quantile_levels": [0.1, 0.25, 0.5, 0.75, 0.9],
 }
 
 
@@ -49,9 +49,16 @@ class T0Forecaster(BaseForecaster):
 
     * **Multivariate** - a multi-column ``y`` is forecast column-by-column, each as
       an independent series (``capability:multivariate=True``).
-    * **Probabilistic** - T0 returns quantiles natively, so ``predict_quantiles``,
-      ``predict_interval`` and (by default) ``predict_var`` are available
-      (``capability:pred_int=True``); ``predict`` returns the median (0.5 quantile).
+    * **Probabilistic** - T0 returns quantiles on a native grid (for ``t0-alpha``,
+      ``(0.1, 0.25, 0.5, 0.75, 0.9)``). ``predict_proba`` returns a ``skpro``
+      ``HistogramQPD`` (requiring ``skpro>=2.14``) with ``tails="mass"`` built on
+      that native grid, so ``predict_quantiles``, ``predict_interval``,
+      ``predict_var``, and ``predict_proba`` are mutually consistent
+      (``capability:pred_int=True``): quantiles between native levels are
+      linearly interpolated, and levels outside the grid are clamped to the
+      outer native quantiles. ``predict`` returns the median (0.5 quantile).
+      ``predict_quantiles``, ``predict_interval``, and ``predict_var`` do not
+      require ``skpro``.
     * **Exogenous** - known-future covariates are conditioned on, but must cover
       every step ``1..max(fh)``, so a non-contiguous ``fh`` requires contiguous
       ``X`` (``capability:non_contiguous_X=False``).
@@ -336,11 +343,18 @@ class T0Forecaster(BaseForecaster):
 
         # T0 expects context as (n_series, n_timesteps); each y column is a series
         self.context_ = context.values.T
+        self._context_index = context.index
         self._y_index_names = y.index.names
 
         # store past covariates for _build_future_covariates; the base class
         # only maintains self._X when the "remember_data" config is True
         self._X_fit = X
+        if (
+            X is not None
+            and self.context_length is not None
+            and type(X.index) is type(context.index)
+        ):
+            self._X_fit = X.loc[context.index[0] :]
         return self
 
     def _predict(self, fh, X):
@@ -370,10 +384,15 @@ class T0Forecaster(BaseForecaster):
             should be of the same type as seen in _fit, as in "y_inner_mtype" tag
             Point predictions
         """
-        out, index, pred_out = self._run_forecast(fh, X, quantiles=[0.5])
+        q_values, levels, index, pred_out = self._run_forecast(fh, X)
 
-        # median point forecast, shape (n_series, horizon)
-        point_forecast = np.asarray(out.median.detach().cpu().numpy())
+        if 0.5 in levels:
+            point_forecast = q_values[:, :, levels.index(0.5)]
+        else:
+            levels_arr = np.asarray(levels, dtype=float)
+            point_forecast = np.apply_along_axis(
+                lambda row: np.interp(0.5, levels_arr, row), 2, q_values
+            )
 
         pred_df = pd.DataFrame(
             point_forecast.T,
@@ -389,6 +408,11 @@ class T0Forecaster(BaseForecaster):
 
         private _predict_quantiles containing the core logic,
             called from predict_quantiles and possibly predict_interval
+
+        Requested levels are linearly interpolated onto the model's native
+        quantile grid and clamped outside the grid via ``np.interp``, matching
+        the ``HistogramQPD(..., tails="mass")`` returned by ``_predict_proba``
+        while remaining ``skpro``-free.
 
         State required:
             Requires state to be "fitted".
@@ -417,36 +441,153 @@ class T0Forecaster(BaseForecaster):
             Entries are quantile forecasts, for var in col index,
                 at quantile probability in second col index, for the row index.
         """
-        # T0 requires quantile levels strictly in (0, 1), sorted and unique
-        quantile_levels = sorted(set(alpha))
-        out, index, pred_out = self._run_forecast(fh, X, quantiles=quantile_levels)
+        q_values, levels, index, pred_out = self._run_forecast(fh, X)
 
-        # quantiles array shape (n_series, horizon, n_quantile_levels)
-        q_values = np.asarray(out.quantiles.detach().cpu().numpy())
+        levels_arr = np.asarray(levels, dtype=float)
+        interpolated = np.apply_along_axis(
+            lambda row: np.interp(alpha, levels_arr, row), 2, q_values
+        )
+
         var_names = self._get_varnames()
-
         columns = pd.MultiIndex.from_product([var_names, alpha])
-        data = {}
-        for s, var in enumerate(var_names):
-            for a in alpha:
-                level_idx = quantile_levels.index(a)
-                data[(var, a)] = q_values[s, :, level_idx]
-
-        pred_df = pd.DataFrame(data, index=index, columns=columns)
+        values = interpolated.transpose(1, 0, 2).reshape(len(index), -1)
+        pred_df = pd.DataFrame(values, index=index, columns=columns)
         pred_df.index.names = self._y_index_names
 
         return pred_df.loc[pred_df.index.isin(pred_out)]
 
-    def _run_forecast(self, fh, X, quantiles):
-        """Run the T0 model for ``fh`` and return the forecast plus index helpers.
+    def _predict_var(self, fh, X=None, cov=False):
+        """Compute marginal predictive variance from the native quantile grid.
 
-        Shared by ``_predict`` and ``_predict_quantiles``: loads the model, builds
-        the context and (optional) covariate tensors, and calls ``model.predict``.
+        Computes the exact variance of the mass-tailed piecewise-uniform
+        distribution (matching ``HistogramQPD(..., tails="mass").var()``) using
+        NumPy, so ``predict_var`` stays ``skpro``-free and consistent with
+        ``predict_proba``.
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : sktime time series object, optional (default=None)
+            guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
+            Exogenous time series for the forecast.
+        cov : bool, optional (default=False)
+            If True, warns and returns marginal variances (covariance across
+            horizon steps is not supported).
 
         Returns
         -------
-        out : t0.model.model.Forecast
-            The raw T0 forecast (``out.median``, ``out.quantiles``).
+        pred_var : pd.DataFrame
+            Marginal predictive variances with columns matching ``y`` and row
+            index matching ``fh``.
+        """
+        if cov:
+            from sktime.utils.warnings import warn
+
+            warn(
+                f"cov={cov} is not supported in T0Forecaster. "
+                "Defaulting to cov=False instead.",
+                obj=self,
+            )
+
+        q_values, levels, index, pred_out = self._run_forecast(fh, X)
+
+        wanted = np.asarray(index.isin(pred_out), dtype=bool)
+        sel_index = pd.Index(index[wanted])
+        sel_index.names = self._y_index_names
+        selected = q_values[:, wanted, :]  # (n_series, n_fh, n_levels)
+
+        # Exact moments of HistogramQPD(..., tails="mass"), shifted by q[..., :1]
+        # before squaring to avoid cancellation on large offsets.
+        p = np.asarray(levels, dtype=float)
+        q_shift = selected - selected[:, :, :1]
+        q_lo = q_shift[:, :, :-1]
+        q_hi = q_shift[:, :, 1:]
+        bin_mass = np.diff(p)
+        upper_mass = 1.0 - p[-1]
+
+        mean_shift = (
+            np.sum(bin_mass * 0.5 * (q_lo + q_hi), axis=-1)
+            + upper_mass * q_shift[:, :, -1]
+        )
+        second_moment_shift = np.sum(
+            bin_mass * (q_lo**2 + q_lo * q_hi + q_hi**2) / 3.0, axis=-1
+        ) + upper_mass * (q_shift[:, :, -1] ** 2)
+        variances = np.maximum(second_moment_shift - mean_shift**2, 0.0)
+
+        return pd.DataFrame(variances.T, index=sel_index, columns=self._get_varnames())
+
+    def _predict_proba(self, fh, X=None, marginal=True):
+        """Compute/return fully probabilistic forecasts.
+
+        private _predict_proba containing the core logic, called from predict_proba
+
+        Returns a ``skpro`` ``HistogramQPD`` with ``tails="mass"`` built on the
+        model's native quantile grid, placing any tail mass outside the outer
+        native quantiles as point masses at those boundaries.
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : sktime time series object, optional (default=None)
+            guaranteed to be of an mtype in self.get_tag("X_inner_mtype")
+            Exogenous time series for the forecast.
+        marginal : bool, optional (default=True)
+            Whether returned distribution is marginal by time index.
+
+        Returns
+        -------
+        pred_dist : skpro.distributions.HistogramQPD
+            Quantile-parameterized predictive distribution over ``fh``.
+        """
+        from skbase.utils.dependencies import _check_soft_dependencies
+
+        _check_soft_dependencies("skpro>=2.14", obj=self)
+        from skpro.distributions import HistogramQPD
+
+        q_values, levels, index, pred_out = self._run_forecast(fh, X)
+
+        wanted = np.asarray(index.isin(pred_out), dtype=bool)
+        sel_index = pd.Index(index[wanted])
+        sel_index.names = self._y_index_names
+        selected = q_values[:, wanted, :]  # (n_series, n_fh, n_levels)
+
+        var_names = self._get_varnames()
+        row_index = pd.MultiIndex.from_product([levels, sel_index])
+        stacked = np.transpose(selected, (2, 1, 0)).reshape(
+            len(row_index), len(var_names)
+        )
+        quantile_df = pd.DataFrame(stacked, index=row_index, columns=var_names)
+
+        return HistogramQPD(
+            quantile_df, tails="mass", index=sel_index, columns=var_names
+        )
+
+    def _get_native_quantile_levels(self):
+        """Return the sorted native quantile levels of the loaded T0 model."""
+        config = getattr(self.model_, "config", None)
+        if config is not None and hasattr(config, "quantile_levels"):
+            return sorted(float(q) for q in config.quantile_levels)
+        head = getattr(self.model_, "head", None)
+        if head is not None and hasattr(head, "quantile_levels"):
+            return sorted(round(float(q), 6) for q in head.quantile_levels.tolist())
+        return [0.1, 0.25, 0.5, 0.75, 0.9]
+
+    def _run_forecast(self, fh, X):
+        """Run the T0 model for ``fh`` on its native quantile grid.
+
+        Shared by ``_predict``, ``_predict_quantiles``, and ``_predict_proba``:
+        loads the model, builds the context and (optional) covariate tensors,
+        and calls ``model.predict`` on the native grid so short- and
+        long-horizon rollouts stay consistent across all prediction methods.
+
+        Returns
+        -------
+        quantiles : np.ndarray of shape (n_series, horizon, n_levels)
+            Sorted quantile predictions on ``levels``.
+        levels : list of float
+            Native quantile levels of the loaded T0 model.
         index : pd.Index
             The absolute time index spanning steps 1..horizon from the cutoff.
         pred_out : pd.Index
@@ -455,6 +596,7 @@ class T0Forecaster(BaseForecaster):
         import torch
 
         self._ensure_model_loaded()
+        levels = self._get_native_quantile_levels()
 
         horizon = int(max(fh.to_relative(self.cutoff)))
 
@@ -475,20 +617,47 @@ class T0Forecaster(BaseForecaster):
 
         sig = inspect.signature(self.model_.predict)
         if "quantile_levels" in sig.parameters:
-            predict_kwargs["quantile_levels"] = quantiles
+            predict_kwargs["quantile_levels"] = levels
         else:
-            predict_kwargs["quantiles"] = quantiles
+            predict_kwargs["quantiles"] = levels
 
         with rng_context:
             if self._random_state is not None:
                 torch.manual_seed(self._random_state)
             out = self.model_.predict(context, horizon=horizon, **predict_kwargs)
 
+        q_raw = out.quantiles
+        if hasattr(q_raw, "detach"):
+            q_raw = q_raw.detach().cpu().numpy()
+        q_values = np.sort(np.asarray(q_raw, dtype=np.float64), axis=-1)
+
         index = (
             ForecastingHorizon(range(1, horizon + 1)).to_absolute(self._cutoff)._values
         )
         pred_out = fh.to_absolute(self.cutoff)._values
-        return out, index, pred_out
+        return q_values, levels, index, pred_out
+
+    def _check_update_covariates(self, X):
+        """Validate that update covariates match the fitted covariate schema."""
+        fit_has_covariates = getattr(self, "_X_fit", None) is not None
+        if fit_has_covariates != (X is not None):
+            raise ValueError(
+                "Inconsistent exogenous data: fit and update must either "
+                "both provide X or both omit it. T0 conditions forecasts "
+                "on covariates spanning the full context window, so "
+                "covariate presence must match between fit and update."
+            )
+
+        if X is not None:
+            # select fitted columns so a missing column raises KeyError
+            return X[self._X_fit.columns]
+        return None
+
+    def _update_y_X(self, y=None, X=None):
+        """Validate update covariates before the base class advances cutoff."""
+        if self.is_fitted and not self._is_vectorized and y is not None:
+            self._check_update_covariates(X)
+        super()._update_y_X(y=y, X=X)
 
     def _update(self, y, X=None, update_params=True):
         """Update forecaster with new observations, extending the context series.
@@ -515,27 +684,27 @@ class T0Forecaster(BaseForecaster):
         -------
         self : reference to self
         """
-        fit_has_covariates = getattr(self, "_X_fit", None) is not None
-        if fit_has_covariates != (X is not None):
-            raise ValueError(
-                "Inconsistent exogenous data: fit and update must either "
-                "both provide X or both omit it. T0 conditions forecasts "
-                "on covariates spanning the full context window, so "
-                "covariate presence must match between fit and update."
-            )
+        X = self._check_update_covariates(X)
 
         new_vals = y.values.T  # shape (n_series, n_new_timesteps)
         self.context_ = np.concatenate([self.context_, new_vals], axis=1)
+        self._context_index = self._context_index.append(y.index)
 
         if (
             self.context_length is not None
             and self.context_.shape[1] > self.context_length
         ):
             self.context_ = self.context_[:, -self.context_length :]
+            self._context_index = self._context_index[-self.context_length :]
 
         # keep the stored past covariates aligned with the extended context
         if X is not None:
-            self._X_fit = update_data(getattr(self, "_X_fit", None), X)
+            self._X_fit = update_data(self._X_fit, X)
+            if self.context_length is not None and type(self._X_fit.index) is type(
+                self._context_index
+            ):
+                # drop rows older than the context window while keeping future rows
+                self._X_fit = self._X_fit.loc[self._context_index[0] :]
 
         return self
 
@@ -561,8 +730,34 @@ class T0Forecaster(BaseForecaster):
                 "in fit as well."
             )
 
-        past = self._X_fit.values[-context_len:]  # (context_len, n_covariates)
-        future = X.values[:horizon]  # (horizon, n_covariates)
+        context_index = self._context_index[-context_len:]
+        if context_index.isin(self._X_fit.index).all():
+            past = self._X_fit.loc[context_index].values
+        elif type(context_index) is type(self._X_fit.index):
+            missing = context_index.difference(self._X_fit.index)
+            raise ValueError(
+                "Covariate data X is missing timestamps required for the "
+                f"context window: {list(missing)}."
+            )
+        else:
+            past = self._X_fit.values[-context_len:]
+
+        # match columns by name, the order may differ from fit
+        future_X = X[self._X_fit.columns]
+        horizon_index = (
+            ForecastingHorizon(range(1, horizon + 1)).to_absolute(self.cutoff)._values
+        )
+        if horizon_index.isin(future_X.index).all():
+            future = future_X.loc[horizon_index].values
+        elif type(horizon_index) is type(future_X.index):
+            missing = horizon_index.difference(future_X.index)
+            raise ValueError(
+                "Covariate data X is missing timestamps required for the "
+                f"forecast horizon: {list(missing)}."
+            )
+        else:
+            future = future_X.values[:horizon]
+
         covariates = np.concatenate([past, future], axis=0)  # (ctx+horizon, n_cov)
 
         # to (n_covariates, ctx+horizon), then broadcast across the series batch
