@@ -37,7 +37,8 @@ class ScipyDist(BasePairwiseTransformer):
         columns between X and X2 are aligned via column names.
 
         if ``intersect``, distance is computed on columns occurring both in X and X2,
-            other columns are discarded; column ordering in X2 is copied from X
+            other columns are discarded; column ordering in X2 is copied from X;
+            if no column occurs in both, columns are matched by position
         if ``force-align``, raises an error if the set of columns in X, X2 differs;
             column ordering in X2 is copied from X
         if ``none``, X and X2 are passed through unmodified (no columns are aligned)
@@ -55,6 +56,8 @@ class ScipyDist(BasePairwiseTransformer):
     _tags = {
         "authors": "fkiraly",
         "symmetric": True,  # all the distances are symmetric
+        # data frames are passed on unconverted, colalign needs the column names
+        "X_inner_mtype": ["pd_DataFrame_Table", "numpy2D"],
     }
 
     def __init__(
@@ -81,8 +84,7 @@ class ScipyDist(BasePairwiseTransformer):
         Behaviour: returns pairwise distance/kernel matrix
             between samples in X and X2
                 if X2 is not passed, is equal to X
-                if X/X2 is a pd.DataFrame and contains non-numeric columns,
-                    these are removed before computation
+                if X and X2 are pd.DataFrame, columns are aligned as per colalign
 
         Parameters
         ----------
@@ -101,15 +103,15 @@ class ScipyDist(BasePairwiseTransformer):
         metric_kwargs = self.metric_kwargs
         if metric_kwargs is None:
             metric_kwargs = {}
-        if isinstance(X, pd.DataFrame) and isinstance(X2, pd.DataFrame):
+        both_df = isinstance(X, pd.DataFrame) and isinstance(X2, pd.DataFrame)
+        if both_df and not X.columns.equals(X2.columns):
             if self.colalign == "intersect":
                 common_cols = X.columns.intersection(X2.columns)
-                X = X[common_cols]
-                X2 = X2[common_cols]
-                # reordering X2 columns to match X
-                X2 = X2[X.columns]
+                if len(common_cols) > 0:
+                    X = X[common_cols]
+                    X2 = X2[common_cols]
             elif self.colalign == "force-align":
-                if not X.columns.equals(X2.columns):
+                if set(X.columns) != set(X2.columns):
                     raise ValueError("X and X2 have different columns")
                 X2 = X2[X.columns]
             elif self.colalign == "none":
@@ -117,10 +119,10 @@ class ScipyDist(BasePairwiseTransformer):
             else:
                 raise ValueError("colalign must be one of intersect, force-align, none")
         if isinstance(X, pd.DataFrame):
-            X = X.select_dtypes("number").to_numpy(dtype="float")
+            X = X.to_numpy()
 
         if isinstance(X2, pd.DataFrame):
-            X2 = X2.select_dtypes("number").to_numpy(dtype="float")
+            X2 = X2.to_numpy()
 
         if np.ndim(var_weights) == 1:
             if len(var_weights) == len(X.columns) == len(X2.columns):
