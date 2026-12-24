@@ -853,3 +853,46 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("method", ["evaluate", "evaluate_by_index"])
+def test_theilu2_integer_overflow(method):
+    """TheilU2 should give the same result for int32 and float64 inputs."""
+    from sktime.performance_metrics.forecasting import TheilU2
+
+    y_train = np.array([58_000, 59_000, 60_000], dtype="int32")
+    y_true = np.array([60_000, 61_000, 62_000, 63_000], dtype="int32")
+    y_pred = np.zeros(4, dtype="int32")
+
+    metric = getattr(TheilU2(), method)
+    result = metric(y_true, y_pred, y_train=y_train)
+    expected = metric(
+        y_true.astype("float64"),
+        y_pred.astype("float64"),
+        y_train=y_train.astype("float64"),
+    )
+
+    assert np.allclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_theilu2_large_integers():
+    """TheilU2 should keep small differences between very large integers."""
+    from sktime.performance_metrics.forecasting import TheilU2
+
+    # float64 cannot represent 2**53 + 1 exactly
+    base = 2**53
+    y_train = np.array([base - 1], dtype="int64")
+    y_true = np.array([base + 1, base + 1], dtype="int64")
+    y_pred = np.array([base, base], dtype="int64")
+
+    # squared forecast errors are 1, 1 and squared naive errors are 4, 0
+    result = TheilU2()(y_true, y_pred, y_train=y_train)
+    assert np.isclose(result, np.sqrt(0.5))

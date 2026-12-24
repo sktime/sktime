@@ -13,6 +13,18 @@ from sktime.performance_metrics.forecasting._base import (
 )
 
 
+def _squared_difference(actual, predicted):
+    """Square differences in float64, so that integer inputs do not overflow.
+
+    Integers are subtracted as int64 first, so that small differences between
+    very large values are not lost by rounding to float64.
+    """
+    if np.result_type(actual, predicted).kind in "iu":
+        difference = actual.astype("int64") - predicted.astype("int64")
+        return difference.astype("float64") ** 2
+    return (actual - predicted) ** 2
+
+
 class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
     r"""Theil's U2 statistic comparing forecast to naive (random walk) forecast.
 
@@ -207,7 +219,7 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
         y_naive = self._build_naive_pred(y_true, y_train)
 
         # MSE of forecast
-        sqe_forecast = (y_true_vals - y_pred_vals) ** 2
+        sqe_forecast = _squared_difference(y_true_vals, y_pred_vals)
         sqe_forecast_df = pd.DataFrame(
             sqe_forecast, index=y_true.index, columns=y_true.columns
         )
@@ -215,7 +227,7 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
         mse_forecast = sqe_forecast_df.mean()
 
         # MSE of naive forecast
-        sqe_naive = (y_true_vals - y_naive) ** 2
+        sqe_naive = _squared_difference(y_true_vals, y_naive)
         sqe_naive_df = pd.DataFrame(
             sqe_naive, index=y_true.index, columns=y_true.columns
         )
@@ -260,13 +272,13 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
         y_pred_vals = y_pred.values
         y_naive = self._build_naive_pred(y_true, y_train)
 
-        sqe_forecast = (y_true_vals - y_pred_vals) ** 2
+        sqe_forecast = _squared_difference(y_true_vals, y_pred_vals)
         sqe_forecast_df = pd.DataFrame(
             sqe_forecast, index=y_true.index, columns=y_true.columns
         )
         sqe_forecast_df = self._get_weighted_df(sqe_forecast_df, **kwargs)
 
-        sqe_naive = (y_true_vals - y_naive) ** 2
+        sqe_naive = _squared_difference(y_true_vals, y_naive)
         sqe_naive_df = pd.DataFrame(
             sqe_naive, index=y_true.index, columns=y_true.columns
         )
