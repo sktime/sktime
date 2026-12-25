@@ -121,8 +121,26 @@ class BaseIntervalScorer(BaseEstimator):
         Returns
         -------
         int or None
+            ``None`` if the minimum size depends on the number of variables in the
+            data, see ``get_min_size``.
         """
         return 1
+
+    def get_min_size(self, p):
+        """Get the minimum valid size of an interval, given the number of variables.
+
+        Scorers where ``min_size`` is ``None`` must override this method.
+
+        Parameters
+        ----------
+        p : int
+            Number of variables in the data.
+
+        Returns
+        -------
+        int
+        """
+        return self.min_size
 
     def get_model_size(self, p):
         """Get the number of model parameters per interval.

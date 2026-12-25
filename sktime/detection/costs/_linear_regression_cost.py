@@ -139,6 +139,12 @@ class LinearRegressionCost(BaseCost):
     def min_size(self):
         return None
 
+    def get_min_size(self, p):
+        # one sample per regression coefficient
+        if self.covariate_cols is not None:
+            return len(self.covariate_cols)
+        return max(p - 1, 1)
+
     def get_model_size(self, p):
         return p - 1
 

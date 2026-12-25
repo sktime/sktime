@@ -38,6 +38,9 @@ class ChangeScore(BaseIntervalScorer):
     def min_size(self):
         return self.cost.min_size
 
+    def get_min_size(self, p):
+        return self.cost.get_min_size(p)
+
     def get_model_size(self, p):
         """Get the number of parameters per segment."""
         return self.cost.get_model_size(p)
