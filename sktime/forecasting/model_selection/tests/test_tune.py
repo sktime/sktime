@@ -41,11 +41,16 @@ from sktime.performance_metrics.forecasting import (
     MeanSquaredError,
 )
 from sktime.performance_metrics.forecasting.probabilistic import CRPS, PinballLoss
-from sktime.split import SingleWindowSplitter, SlidingWindowSplitter
+from sktime.split import (
+    ExpandingWindowSplitter,
+    SingleWindowSplitter,
+    SlidingWindowSplitter,
+)
 from sktime.tests.test_switch import run_test_for_class
 from sktime.transformations.detrend import Detrender
 from sktime.transformations.impute import Imputer
 from sktime.utils._testing.hierarchical import _make_hierarchical
+from sktime.utils.deep_equals import deep_equals
 from sktime.utils.parallel import _get_parallel_test_fixtures
 
 TEST_METRICS = [MeanAbsolutePercentageError(symmetric=True), MeanSquaredError()]
@@ -664,6 +669,61 @@ def test_update_full_refit_uses_numpy_data_once(remember_data):
 
     assert gscv.best_score_ == expected.best_score_
     assert gscv.best_forecaster_.mean_ == expected.best_forecaster_.mean_
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("case", ["to_frame", "to_series", "rename", "numpy", "past"])
+def test_update_full_refit_if_y_does_not_continue_data(case):
+    """Test that update only updates the best forecaster if data cannot be pooled."""
+    y = load_airline()
+    y_first, y_second = y[:30], y[30:40]
+    if case == "to_frame":
+        y_second = y_second.to_frame()
+    elif case == "to_series":
+        y_first = y_first.to_frame()
+    elif case == "rename":
+        y_first, y_second = y_first.to_frame("a"), y_second.to_frame("b")
+    elif case == "numpy":
+        y_first, y_second = y_first.to_numpy(), y_second.to_numpy()
+    elif case == "past":
+        y_second = y[10:20]
+    gscv = _naive_tuner().fit(y_first, fh=1)
+    expected = NaiveForecaster().fit(y_first, fh=1).update(y_second).predict()
+
+    with pytest.warns(UserWarning, match="did not tune again"):
+        gscv.update(y_second)
+
+    assert deep_equals(gscv.predict(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("remember_data", [True, False])
+def test_update_predict_full_refit_on_data_of_fit(remember_data):
+    """Test that update_predict does not use data after the cutoff of each window."""
+    y = load_airline()[:40]
+    cv = ExpandingWindowSplitter(fh=1, initial_window=20, step_length=6)
+    gscv = _naive_tuner().set_config(remember_data=remember_data)
+
+    y_pred = gscv.fit(y, fh=1).update_predict(y, cv=cv)
+
+    expected = NaiveForecaster().fit(y, fh=1).update_predict(y, cv=cv)
+    pd.testing.assert_series_equal(y_pred, expected)
+
+
+def _naive_tuner():
+    """Return a tuner that always selects the default NaiveForecaster."""
+    return ForecastingGridSearchCV(
+        NaiveForecaster(),
+        cv=SlidingWindowSplitter(fh=1, window_length=10),
+        param_grid={"strategy": ["last"]},
+        update_behaviour="full_refit",
+    )
 
 
 def _exogenous_tuner():

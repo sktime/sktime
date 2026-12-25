@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import check_cv
 
-from sktime.datatypes import mtype_to_scitype
+from sktime.datatypes import get_cutoff, mtype_to_scitype
 from sktime.exceptions import NotFittedError
 from sktime.forecasting.base._delegate import _DelegatedForecaster
 from sktime.forecasting.model_evaluation import evaluate
@@ -319,14 +319,20 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         """Update cutoff, and pool all data seen if ``update`` re-tunes on it."""
         remember_data = self.get_config()["remember_data"]
         is_pooled = remember_data or self.update_behaviour == "full_refit"
-        # to tune again, X must have been passed every time or never
-        self._pool_is_complete = is_pooled and (
-            not self.is_fitted
-            or (self._pool_is_complete and (X is None) == (self._X is None))
+        # numpy data has no time index, after conversion to pandas it always starts at 0
+        has_index = isinstance(y, np.ndarray) or (
+            self._y_mtype_last_seen not in ["np.ndarray", "numpy3D", "numpyflat"]
         )
+        # to tune again, all data seen must fit together in one pool
+        fits_in_pool = not self.is_fitted or (
+            self._pool_is_complete
+            and _has_same_format(y, self._y)
+            and _has_same_format(X, self._X)
+        )
+        self._pool_is_complete = is_pooled and has_index and fits_in_pool
         super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
         # with remember_data, the call above has already added y and X to the pool
-        if is_pooled and not remember_data:
+        if self._pool_is_complete and not remember_data:
             self._update_stream_data_pool(y, X)
 
     def _update(self, y, X=None, update_params=True):
@@ -356,7 +362,8 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         update_behaviour = self.update_behaviour
 
         tune_again = update_behaviour == "full_refit" and update_params
-        if tune_again and self._pool_is_complete:
+        # in a backtest, y can end before data seen earlier, which must not be used
+        if tune_again and self._pool_is_complete and _ends_with(self._y, y):
             y, X = self._y, self._X
             if isinstance(X, pd.DataFrame) and isinstance(y, (pd.Series, pd.DataFrame)):
                 # X can have more rows than y, such as those of the horizon
@@ -365,9 +372,11 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         elif update_behaviour in ["full_refit", "inner_only"]:
             if tune_again:
                 warn(
-                    f"X was passed to {self.__class__.__name__} for only a part of the "
-                    "data, or update_behaviour was changed after fit, so update did "
-                    "not tune again. It only updated the best forecaster.",
+                    f"update of {self.__class__.__name__} did not tune again, it only "
+                    "updated the best forecaster. To tune again on all data seen, y "
+                    "and X must have a time index and the same type and columns as in "
+                    "fit, X must be passed every time or never, y must not end before "
+                    "data seen earlier, and update_behaviour must not change.",
                     obj=self,
                 )
             self.best_forecaster_.update(y=y, X=X, update_params=update_params)
@@ -384,6 +393,18 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         """Update as set by ``update_behaviour``, then make forecasts."""
         self._update(y=y, X=X, update_params=update_params)
         return self._predict(fh=fh, X=X)
+
+
+def _has_same_format(data, pool):
+    """Check that data has the type and columns of pool, or that both are None."""
+    if isinstance(data, pd.DataFrame) and isinstance(pool, pd.DataFrame):
+        return data.columns.equals(pool.columns)
+    return type(data) is type(pool)
+
+
+def _ends_with(pool, y):
+    """Check that y ends at the last time point of pool, always true for numpy."""
+    return isinstance(pool, np.ndarray) or get_cutoff(y) == get_cutoff(pool)
 
 
 def _fit_and_score(params, meta):
