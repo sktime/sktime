@@ -4,10 +4,12 @@
 
 __author__ = ["magittan"]
 
+from functools import partial
+
 import numpy as np
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
-from sklearn.metrics import mean_squared_error
+from sklearn.metrics import mean_pinball_loss, mean_squared_error
 
 from sktime.datasets import load_airline
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
@@ -178,3 +180,13 @@ def test_online_ensemble_normal_hedge_identical_forecasters():
 
     assert not y_pred.isna().any()
     np.testing.assert_allclose(forecaster.weights, [0.5, 0.5])
+
+
+def test_normal_hedge_asymmetric_loss():
+    """At the 90th percentile, underprediction costs more than overprediction."""
+    loss = partial(mean_pinball_loss, alpha=0.9)
+    ensemble = NormalHedgeEnsemble(n_estimators=2, loss_func=loss)
+
+    ensemble.update(np.array([[9.0], [11.0]]), np.array([10.0]))
+
+    assert ensemble.weights[1] > ensemble.weights[0]
