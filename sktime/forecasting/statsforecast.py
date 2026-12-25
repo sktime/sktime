@@ -11,6 +11,7 @@ __all__ = [
     "StatsForecastAutoTheta",
     "StatsForecastMSTL",
     "StatsForecastADIDA",
+    "StatsForecastCrostonOptimized",
 ]
 
 import numpy as np
@@ -1263,3 +1264,73 @@ class StatsForecastADIDA(_GeneralisedStatsForecastAdapter):
             return params
         else:
             return [{}, {}]
+
+
+class StatsForecastCrostonOptimized(_GeneralisedStatsForecastAdapter):
+    """Croston's method with optimized smoothing for intermittent demand.
+
+    Interfaces with Nixtla's ``statsforecast.models.CrostonOptimized`` [1]_.
+    The model estimates the size of nonzero demands and the time between them
+    using separate smoothing parameters. The forecast is the ratio of these
+    two estimates.
+
+    Parameters
+    ----------
+    prediction_intervals : statsforecast.utils.ConformalIntervals, optional
+        Settings for conformal prediction intervals. By default, the forecaster
+        returns point forecasts only. For out-of-sample interval predictions, set
+        ``prediction_intervals.h`` to the largest relative step ahead in ``fh``.
+
+    See Also
+    --------
+    sktime.forecasting.croston.Croston : Croston's method with fixed smoothing.
+
+    References
+    ----------
+    .. [1] https://nixtlaverse.nixtla.io/statsforecast/docs/models/crostonoptimized.html
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.forecasting.statsforecast import StatsForecastCrostonOptimized
+    >>> y = pd.Series([0, 3, 0, 0, 6, 1, 0, 4, 0, 0, 0, 2], dtype=float)
+    >>> model = StatsForecastCrostonOptimized()
+    >>> y_pred = model.fit(y).predict(fh=[1, 3, 6])  # doctest: +SKIP
+    """
+
+    _tags = {
+        "authors": ["AzulGarza", "snoopuppy582"],
+        "maintainers": ["snoopuppy582"],
+        "python_dependencies": ["statsforecast>=1.7.3"],
+        "category": ["statistical"],
+        "capability:exogenous": False,
+        "capability:pred_int": True,
+        "capability:pred_int:insample": True,
+    }
+
+    def __init__(self, prediction_intervals=None):
+        self.prediction_intervals = prediction_intervals
+        super().__init__()
+
+        # StatsForecast accepts level but needs calibration data for intervals.
+        if prediction_intervals is None:
+            self.set_tags(
+                **{"capability:pred_int": False, "capability:pred_int:insample": False}
+            )
+
+    def _get_statsforecast_class(self):
+        """Get the class of the statsforecast forecaster."""
+        from statsforecast.models import CrostonOptimized
+
+        return CrostonOptimized
+
+    @classmethod
+    def get_test_params(cls, parameter_set="default"):
+        """Return test parameters for point and interval forecasts."""
+        requirements = cls.get_class_tag("python_dependencies")
+        if not _check_soft_dependencies(*requirements, severity="none"):
+            return {}
+
+        from statsforecast.utils import ConformalIntervals
+
+        return [{}, {"prediction_intervals": ConformalIntervals()}]
