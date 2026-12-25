@@ -1112,10 +1112,10 @@ class TinyTimeMixerForecaster(BaseForecaster):
                 # weights whose shape depends on that number cannot be used
                 weights = self.model_.state_dict()
                 for name, weight in pretrained_model.state_dict().items():
-                    if weight.shape == weights[name].shape:
+                    if name in weights and weight.shape == weights[name].shape:
                         weights[name].copy_(weight)
             self._y_scaler = StandardScaler().fit(y.values)
-            self._X_scaler = StandardScaler().fit(X.values)
+            self._X_scaler = StandardScaler().fit(X.loc[y.index].values)
             y, X = self._to_channels(y, X)
 
         if not any(param.requires_grad for param in self.model_.parameters()):

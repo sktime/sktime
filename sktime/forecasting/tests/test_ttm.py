@@ -262,7 +262,8 @@ def test_exogenous_data_is_matched_by_index_and_columns(tmp_path, monkeypatch):
     monkeypatch.setattr("transformers.Trainer.train", lambda self: None)
     y = y.iloc[4:]
     y_pred = forecaster.fit(y, X=X.iloc[4:]).predict(fh, X=X_future)
-    y_pred_more_rows = forecaster.fit(y, X=X).predict(fh, X=X_future)
+    X_more_rows = pd.concat([X.iloc[:4] + 1e9, X.iloc[4:]])
+    y_pred_more_rows = forecaster.fit(y, X=X_more_rows).predict(fh, X=X_future)
     np.testing.assert_allclose(y_pred_more_rows, y_pred, rtol=1e-4)
 
 
@@ -387,3 +388,10 @@ def test_exogenous_data_after_pretrain(tmp_path, monkeypatch):
     weights = forecaster.model_.state_dict()
     same_shape = [k for k, v in pretrained.items() if v.shape == weights[k].shape]
     assert any((weights[k] != pretrained[k]).any() for k in same_shape)
+
+    # weights that the new model does not have are skipped
+    config["use_decoder"] = False
+    path = tmp_path / "no_decoder"
+    forecaster.model_path = _make_tiny_forecaster(path, config).model_path
+    forecaster.fit(y, X=X, fh=[1, 2, 3, 4])
+    assert not forecaster.model_.config.use_decoder
