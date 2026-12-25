@@ -217,17 +217,29 @@ class AutoREG(_StatsModelsAdapter):
         # statsmodels requires zero-based indexing starting at the
         # beginning of the training series when passing integers
 
-        start, end = fh.to_absolute_int(self._y_index0, self.cutoff)[[0, -1]]
+        fh_int = fh.to_absolute_int(self._y_index0, self.cutoff).to_pandas()
+        start, end = fh_int[[0, -1]]
+        if start < 0:  # statsmodels would count these from the end of the data
+            raise ValueError("`fh` must not contain points before the training data.")
         # statsmodels forecasts all periods from start to end of forecasting
         # horizon, but only return given time points in forecasting horizon
         valid_indices = fh.to_absolute_index(self.cutoff)
 
-        y_pred = self._fitted_forecaster.predict(
-            start=start, end=end, exog=self._cur_X, exog_oos=X, dynamic=self.dynamic
+        # predict via the model, not the results object: the latter aligns predictions
+        # by label, and is wrong for integer indices that do not start at zero
+        y_pred = self._fitted_forecaster.model.predict(
+            self._fitted_forecaster.params,
+            start=start,
+            end=end,
+            exog=self._cur_X,
+            exog_oos=X,
+            dynamic=self.dynamic,
         )
+        y_pred = y_pred.iloc[fh_int - start]
+        y_pred.index = valid_indices
         y_pred.name = self._y_name
 
-        return y_pred.loc[valid_indices]
+        return y_pred
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
