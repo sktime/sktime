@@ -836,7 +836,8 @@ class NaiveVariance(BaseForecaster):
                 initial_window=self.initial_window,
             )
 
-        fh_relative = fh.to_relative(self.cutoff)
+        # The first held-out observation is on the main diagonal.
+        offsets = fh.to_indexer(self.cutoff)
         fh_absolute = fh.to_absolute(self.cutoff)
         fh_absolute_ix = fh_absolute.to_pandas()
 
@@ -844,9 +845,9 @@ class NaiveVariance(BaseForecaster):
             fh_size = len(fh)
             covariance = np.zeros(shape=(len(fh), fh_size))
             for i in range(fh_size):
-                i_residuals = np.diagonal(residuals_matrix, offset=fh_relative[i])
+                i_residuals = np.diagonal(residuals_matrix, offset=offsets[i])
                 for j in range(i, fh_size):  # since the matrix is symmetric
-                    j_residuals = np.diagonal(residuals_matrix, offset=fh_relative[j])
+                    j_residuals = np.diagonal(residuals_matrix, offset=offsets[j])
                     max_residuals = min(len(j_residuals), len(i_residuals))
                     covariance[i, j] = covariance[j, i] = np.nanmean(
                         i_residuals[:max_residuals] * j_residuals[:max_residuals]
@@ -859,7 +860,7 @@ class NaiveVariance(BaseForecaster):
         else:
             variance = [
                 np.nanmean(np.diagonal(residuals_matrix, offset=offset) ** 2)
-                for offset in fh_relative
+                for offset in offsets
             ]
             if hasattr(self._cur_y, "columns"):
                 columns = self._cur_y.columns
@@ -886,8 +887,8 @@ class NaiveVariance(BaseForecaster):
         Returns
         -------
         residuals_matrix : pd.DataFrame, row and column index = y.index[initial_window:]
-            [i,j]-th entry is signed residual of forecasting y.loc[j] from y.loc[:i],
-            using a clone of the forecaster passed through the forecaster arg
+            Entry (i, j) is the signed residual for y.loc[j] from a clone
+            of the forecaster fitted on observations strictly before i.
         """
         y = convert_to(y, "pd.Series")
 

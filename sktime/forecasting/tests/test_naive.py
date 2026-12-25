@@ -11,7 +11,7 @@ from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.datatypes._utilities import get_cutoff
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.naive import NaiveForecaster
+from sktime.forecasting.naive import NaiveForecaster, NaiveVariance
 from sktime.forecasting.tests._config import (
     TEST_OOS_FHS,
     TEST_SPS,
@@ -488,3 +488,25 @@ def test_insample_with_numpy_input():
     forecaster.fit(y)
     y_pred = forecaster.predict(np.arange(0, 10))
     assert len(y_pred) == 10
+
+
+@pytest.mark.skipif(not run_test_for_class(NaiveVariance), reason="Run if class changed.")
+@pytest.mark.parametrize("relative", [True, False])
+@pytest.mark.parametrize("cov", [True, False])
+def test_naive_variance_horizon_alignment(relative, cov):
+    """On a unit ramp the last-value forecast has error h at horizon h."""
+    y = pd.Series(np.arange(7.0), index=pd.RangeIndex(10, 17))
+    steps = np.array([1, 2, 5])
+    dates = y.index[-1] + steps
+    fh = ForecastingHorizon(steps if relative else dates, is_relative=relative)
+    model = NaiveVariance(NaiveForecaster(), initial_window=2)
+    model.fit(y, fh=fh if relative else None)
+
+    result = model.predict_var(fh=fh, cov=cov)
+
+    np.testing.assert_array_equal(result.index, dates)
+    if cov:
+        np.testing.assert_array_equal(result.columns, dates)
+        np.testing.assert_allclose(result, np.outer(steps, steps))
+    else:
+        np.testing.assert_allclose(result.iloc[:, 0], steps**2)
