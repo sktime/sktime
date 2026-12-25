@@ -171,7 +171,6 @@ class JohansenCointegration(BaseParamFitter):
             X = pd.DataFrame(X)
             X2 = pd.DataFrame(X).shift(1).bfill()
             df = pd.concat([X, X2], axis=1)
-            print(df)
         else:
             df = X.copy()
 
