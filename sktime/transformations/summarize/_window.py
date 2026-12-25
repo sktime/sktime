@@ -273,7 +273,7 @@ class WindowSummarizer(BaseTransformer):
                 )
 
         if self.target_cols is None:
-            self._target_cols = [X_name[0]]
+            self._target_cols = [X.columns[0]]
         else:
             self._target_cols = self.target_cols
 
@@ -328,7 +328,23 @@ class WindowSummarizer(BaseTransformer):
         func_dict = self._func_dict
         target_cols = self._target_cols
 
-        X.columns = X.columns.map(str)
+        string_columns = X.columns.map(str)
+        if string_columns.is_unique:
+            X.columns = string_columns
+            target_cols = [str(label) for label in target_cols]
+        elif self.target_cols is not None:
+            # Prefer the original label when string conversion would merge columns.
+            target_cols = []
+            for label in self._target_cols:
+                if label in X.columns:
+                    target_cols.append(label)
+                else:
+                    matches = X.columns[string_columns == label]
+                    if len(matches) != 1:
+                        raise ValueError(
+                            f"target_cols label {label!r} does not identify one column."
+                        )
+                    target_cols.append(matches[0])
         Xt_out = []
         if self.truncate == "bfill":
             bfill = True
@@ -337,7 +353,7 @@ class WindowSummarizer(BaseTransformer):
         for cols in target_cols:
             if isinstance(X.index, pd.MultiIndex):
                 hier_levels = list(range(X.index.nlevels - 1))
-                X_grouped = X.groupby(level=hier_levels)[cols]
+                X_grouped = X[cols].groupby(level=hier_levels)
                 df = Parallel(n_jobs=self.n_jobs)(
                     delayed(_window_feature)(X_grouped, **kwargs, bfill=bfill)
                     for index, kwargs in func_dict.iterrows()
@@ -353,8 +369,9 @@ class WindowSummarizer(BaseTransformer):
         Xt_out_df = pd.concat(Xt_out, axis=1)
         Xt_return = pd.concat([Xt_out_df, X.drop(target_cols, axis=1)], axis=1)
 
-        Xt_return = Xt_return.loc[idx]
-        return Xt_return
+        if idx.empty:
+            return Xt_return.iloc[:0].set_axis(idx)
+        return Xt_return.loc[idx]
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
@@ -495,18 +512,8 @@ def _window_feature(Z, summarizer=None, window=None, bfill=False):
     else:
         name = summarizer
 
-    if name == "lag":
-        feat.rename(
-            columns={feat.columns[0]: name + "_" + str(window[0])},
-            inplace=True,
-        )
-    else:
-        feat.rename(
-            columns={
-                feat.columns[0]: name + "_" + "_".join([str(item) for item in window])
-            },
-            inplace=True,
-        )
+    window_label = str(lag) if name == "lag" else "_".join(map(str, window))
+    feat.columns = [f"{name}_{window_label}"]
     return feat
 
 
