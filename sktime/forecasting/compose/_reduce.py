@@ -2690,6 +2690,15 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         # lag is 1, since we want to do recursive forecasting with 1 step ahead
         lag_plus = Lag(lags=1, index_out="extend")
         Xtt = lag_plus.fit_transform(Xt)
+        # Imputation separates the two shifts, but the regressor should see
+        # their combined lag relative to the target. Avoid shadowing X columns.
+        self._lag_names = {
+            f"lag_1__lag_{lag}__{col}": f"lag_{lag + 1}__{col}"
+            for lag in self._lags
+            for col in y.columns
+            if X is None or f"lag_{lag + 1}__{col}" not in X.columns
+        }
+        Xtt.rename(columns=self._lag_names, inplace=True)
         Xtt_notna_idx = _get_notna_idx(Xtt)
         notna_idx = Xtt_notna_idx.intersection(y.index)
 
@@ -2797,6 +2806,7 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
                 lag_plus = lag_plus * self._impute_method.clone()
 
             Xtt = lag_plus.fit_transform(Xt)
+            Xtt.rename(columns=self._lag_names, inplace=True)
             y_plus_one = lag_plus.fit_transform(y_plus_preds)
             predict_idx = y_plus_one.iloc[[-1]].index.get_level_values(-1)[0]
             Xtt_predrow = slice_at_ix(Xtt, predict_idx)
@@ -2851,6 +2861,7 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
             lag_plus = lag_plus * self._impute_method.clone()
 
         Xtt = lag_plus.fit_transform(Xt)
+        Xtt.rename(columns=self._lag_names, inplace=True)
 
         Xtt_predrows = slice_at_ix(Xtt, fh_abs)
         if X_pool is not None:
