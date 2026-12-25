@@ -179,3 +179,21 @@ def test_moving_window_smallest_bandwidth(bandwidth):
     )
     # the first and last 6 rows can't be split points
     assert np.isfinite(scores[6:-6]).all()
+
+
+def test_circular_binary_segmentation_max_interval_length():
+    """Test that max_interval_length must fit three segments."""
+    # with 6 columns, the minimum interval size is 7
+    X = _make_data("mean", start=25, end=32, p=6)
+    kwargs = {"min_segment_length": 2, "penalty": 1.0}
+    cost = MultivariateGaussianCost()
+
+    detector = CircularBinarySegmentation(cost, max_interval_length=20, **kwargs)
+    with pytest.raises(ValueError, match="max_interval_length must be at least 21"):
+        detector.fit_predict(X)
+
+    detector = CircularBinarySegmentation(cost, max_interval_length=21, **kwargs)
+    assert len(detector.fit_predict(X)) > 0
+
+    with pytest.raises(ValueError, match="max_interval_length must be at least 15"):
+        CircularBinarySegmentation(min_segment_length=5, max_interval_length=14)

@@ -224,7 +224,8 @@ class CircularBinarySegmentation(BaseDetector):
         ``anomaly_score``.
     max_interval_length : int, default=1000
         The maximum length of an interval to estimate a changepoint in. Must
-        be greater than or equal to ``2 * min_segment_length``.
+        be greater than or equal to ``3 * min_segment_length``, for the anomaly
+        and the data on both sides of it.
     growth_factor : float, default=1.5
         The growth factor for the seeded intervals. Intervals grow in size
         according to
@@ -307,7 +308,7 @@ class CircularBinarySegmentation(BaseDetector):
 
         check_larger_than(1.0, self.min_segment_length, "min_segment_length")
         check_larger_than(
-            2 * self.min_segment_length,
+            3 * self.min_segment_length,
             self.max_interval_length,
             "max_interval_length",
         )
@@ -344,7 +345,8 @@ class CircularBinarySegmentation(BaseDetector):
         X_arr = as_2d_array(X_checked)
 
         min_seg = max(self.min_segment_length, min_size)
-        check_larger_than(2 * min_seg, self.max_interval_length, "max_interval_length")
+        # one segment before the anomaly, the anomaly, and one segment after it
+        check_larger_than(3 * min_seg, self.max_interval_length, "max_interval_length")
 
         anomalies, scores, starts, ends = _run_circular_binseg(
             penalised_score=self._penalised_score,
