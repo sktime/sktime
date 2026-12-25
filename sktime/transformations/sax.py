@@ -2,7 +2,8 @@
 
 __author__ = ["steenrotsman"]
 import numpy as np
-from scipy.stats import norm, zscore
+from scipy.special import ndtri
+from scipy.stats import zscore
 
 from sktime.transformations.base import BaseTransformer
 from sktime.transformations.paa import PAA
@@ -106,7 +107,7 @@ class SAX(BaseTransformer):
         return X_transformed
 
     def _get_breakpoints(self):
-        return norm.ppf(np.arange(1, self.alphabet_size) / self.alphabet_size, loc=0)
+        return ndtri(np.arange(1, self.alphabet_size) / self.alphabet_size)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
