@@ -119,6 +119,17 @@ class TimeSeriesSVCTslearn(_TslearnAdapter, BaseClassifier):
 
     svm_estimator_ : sklearn.svm.SVC
         The underlying sklearn estimator
+
+    Examples
+    --------
+    >>> from sktime.classification.kernel_based import TimeSeriesSVCTslearn
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, y_train = load_unit_test(split="train")
+    >>> X_test, _ = load_unit_test(split="test")
+    >>> clf = TimeSeriesSVCTslearn()
+    >>> clf.fit(X_train, y_train)
+    TimeSeriesSVCTslearn(...)
+    >>> y_pred = clf.predict(X_test)
     """
 
     _tags = {

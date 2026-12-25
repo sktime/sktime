@@ -46,6 +46,17 @@ class TimeSeriesKShapes(_TslearnAdapter, BaseClusterer):
         the sample weights if provided.
     n_iter_: int
         Number of iterations run.
+
+    Examples
+    --------
+    >>> from sktime.clustering.k_shapes import TimeSeriesKShapes
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, _ = load_unit_test(split="train")
+    >>> X_test, _ = load_unit_test(split="test")
+    >>> clusterer = TimeSeriesKShapes(n_clusters=2)
+    >>> clusterer.fit(X_train)
+    TimeSeriesKShapes(...)
+    >>> y_pred = clusterer.predict(X_test)
     """
 
     _tags = {
@@ -62,6 +73,9 @@ class TimeSeriesKShapes(_TslearnAdapter, BaseClusterer):
         "capability:predict_proba": False,
         "capability:random_state": True,
         "property:randomness": "derandomized",
+        # CI and test flags
+        # -----------------
+        "tests:specific": ["sktime.clustering.tests.test_k_shapes"],
     }
 
     # defines the name of the attribute containing the tslearn estimator
