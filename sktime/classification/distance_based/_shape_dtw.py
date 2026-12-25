@@ -7,13 +7,14 @@ import numpy as np
 import pandas as pd
 
 # Tuning
-from sklearn.model_selection import GridSearchCV, KFold
+from sklearn.model_selection import KFold
 
 # Classifiers
 from sktime.classification.base import BaseClassifier
 from sktime.classification.distance_based._time_series_neighbors import (
     KNeighborsTimeSeriesClassifier,
 )
+from sktime.classification.model_selection import TSCGridSearchCV
 from sktime.datatypes import convert
 from sktime.transformations.dictionary_based._paa import PAAlegacy as PAA
 from sktime.transformations.dwt import DWTTransformer
@@ -270,7 +271,7 @@ class ShapeDTW(BaseClassifier):
                 )
             mp = self.metric_params
 
-            grid = GridSearchCV(
+            grid = TSCGridSearchCV(
                 estimator=ShapeDTW(
                     n_neighbors=n,
                     subsequence_length=sl,
@@ -281,6 +282,7 @@ class ShapeDTW(BaseClassifier):
                 param_grid=self._param_matrix,
                 cv=KFold(n_splits=self.n_splits, shuffle=True),
                 scoring="accuracy",
+                refit=False,  # The outer classifier fits with the selected weight.
             )
             grid.fit(X, y)
             self.weighting_factor = grid.best_params_["metric_params"][

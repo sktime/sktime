@@ -4579,6 +4579,24 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "kr1shhna",
+      "name": "Krish",
+      "avatar_url": "https://avatars.githubusercontent.com/u/177461688?v=4",
+      "profile": "https://github.com/kr1shhna",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "PrNamnnn",
+      "name": "Naman Prabhakar",
+      "avatar_url": "https://avatars.githubusercontent.com/u/228249854?v=4",
+      "profile": "https://github.com/PrNamnnn",
+      "contributions": [
+        "bug"
+      ]
     }
   ]
 }
