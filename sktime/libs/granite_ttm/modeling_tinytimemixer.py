@@ -3704,9 +3704,11 @@ class TinyTimeMixerForPrediction(TinyTimeMixerPreTrainedModel):
         if self.prediction_channel_indices is not None:
             loc = model_output.loc[..., self.prediction_channel_indices]
             scale = model_output.scale[..., self.prediction_channel_indices]
+            quantile_context = decoder_output[:, self.prediction_channel_indices]
         else:
             loc = model_output.loc
             scale = model_output.scale
+            quantile_context = decoder_output
         # loc/scale: batch_size x 1 x prediction_channel_indices or num_targets
 
         y_hat_quantiles = None  # torch.zeros(1, device=y_hat.device)
@@ -3740,7 +3742,7 @@ class TinyTimeMixerForPrediction(TinyTimeMixerPreTrainedModel):
             num_quantiles = self.multi_quantile_head_block.num_quantiles
             median_index = num_quantiles // 2
             y_hat_quantiles = self.multi_quantile_head_block(
-                y_hat, decoder_hidden_state=decoder_output
+                y_hat, decoder_hidden_state=quantile_context
             )
             y_hat = y_hat_quantiles[:, median_index, ...]
             # y_hat_unscaled = y_hat
