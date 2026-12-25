@@ -92,6 +92,7 @@ class TimeSeriesKernelKMeans(_TslearnAdapter, BaseClusterer):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
+        "tests:specific": ["sktime.clustering.tests.test_kernel_k_means"],
     }
 
     # defines the name of the attribute containing the tslearn estimator

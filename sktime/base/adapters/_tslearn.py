@@ -16,6 +16,7 @@ class _TslearnAdapter:
         "X_inner_mtype": "numpy3D",
         "python_dependencies": ["tslearn"],
         "tests:vm": True,  # tslearn based estimators are tested in their own VM
+        "tests:specific": ["sktime.base.adapters.tests.test_tslearn"],
     }
 
     # defines the name of the attribute containing the tslearn estimator
@@ -67,6 +68,9 @@ class _TslearnAdapter:
         """
         tslearn_est = self._init_tslearn_object()
 
+        # tslearn expects (n_instances, series_length, n_dimensions)
+        X = X.transpose(0, 2, 1)
+
         # check if tslearn_est fit has y parameter
         # if yes, call with y, otherwise without
         tslearn_has_y = "y" in signature(tslearn_est.fit).parameters
@@ -97,6 +101,9 @@ class _TslearnAdapter:
             Index of the cluster each time series in X belongs to.
         """
         tslearn_est = getattr(self, self._estimator_attr)
+
+        # tslearn expects (n_instances, series_length, n_dimensions)
+        X = X.transpose(0, 2, 1)
 
         # check if tslearn_est fit has y parameter
         # if yes, call with y, otherwise without
