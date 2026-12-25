@@ -475,6 +475,27 @@ def test_klde2_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+def test_klde_unsigned_errors():
+    """KL-DE losses handle over- and underpredictions on unsigned data."""
+    from sktime.performance_metrics.forecasting import (
+        KLDivergenceDoubleExponential,
+        KLDivergenceSingleExponential,
+    )
+
+    y_true = np.array([[8, 100], [10, 102], [8, 100]], dtype=np.uint8)
+    y_pred = np.array([[8, 100], [10, 102], [9, 99]], dtype=np.uint8)
+    # Both columns have past standard deviation and mean absolute deviation 1.
+    expected = np.array([[0.0, 0.0], [0.0, 0.0], [np.exp(-1), np.exp(-1)]])
+    for metric_cls in [KLDivergenceSingleExponential, KLDivergenceDoubleExponential]:
+        metric = metric_cls(multioutput="raw_values")
+        np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+        np.testing.assert_allclose(metric(y_true, y_pred), expected.mean(axis=0))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_klde1_class():
     """Test KLDivergenceSingleExponential (KL-DE1).
 

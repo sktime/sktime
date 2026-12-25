@@ -96,9 +96,13 @@ class _KLDivergenceLaplaceBase(BaseForecastingErrorMetric):
         if eps is None:
             eps = np.finfo(np.float64).eps
 
-        sigma = self._compute_rolling_scale(y_true.values, eps)
+        # Integer inputs can overflow when squaring past values or subtracting
+        # a larger unsigned prediction from the observed value.
+        y_true_vals = y_true.to_numpy(dtype=np.float64)
+        y_pred_vals = y_pred.to_numpy(dtype=np.float64)
+        sigma = self._compute_rolling_scale(y_true_vals, eps)
 
-        abs_error = np.abs(y_true.values - y_pred.values)
+        abs_error = np.abs(y_true_vals - y_pred_vals)
         ratio = abs_error / sigma
 
         per_index = np.exp(-ratio) + ratio - 1.0
