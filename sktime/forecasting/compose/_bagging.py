@@ -292,6 +292,18 @@ class BaggingForecaster(BaseForecaster):
         # bootstrap instance index ends up at level -2
         inst_ix = y_bs_ix.get_level_values(-2).unique()
 
+        if X.empty:
+            levels = [
+                X.index.get_level_values(i)[:0] for i in range(X.index.nlevels - 1)
+            ]
+            levels.append(inst_ix[:0])
+            levels.append(X.index.get_level_values(-1)[:0])
+            names = [*X.index.names[:-1], y_bs_ix.names[-2], X.index.names[-1]]
+            return pd.DataFrame(
+                columns=X.columns,
+                index=pd.MultiIndex.from_arrays(levels, names=names),
+            ).astype(X.dtypes)
+
         if X.index.nlevels == 1:
             X_repl = [X] * len(inst_ix)
             X_bootstraps = pd.concat(X_repl, keys=inst_ix)
@@ -300,10 +312,12 @@ class BaggingForecaster(BaseForecaster):
         inst_levels = list(range(X.index.nlevels - 1))
         groupby_levels = inst_levels[0] if len(inst_levels) == 1 else inst_levels
 
+        outer_keys = y_bs_ix.droplevel([-1, -2]).unique()
         groups = []
         keys = []
-        for key, group in X.groupby(level=groupby_levels, sort=False):
-            group_series = group.droplevel(inst_levels)
+        for key in outer_keys:
+            group_series = X.xs(key, level=groupby_levels, drop_level=False)
+            group_series = group_series.droplevel(inst_levels)
             groups.append(pd.concat([group_series] * len(inst_ix), keys=inst_ix))
             keys.append(key)
 

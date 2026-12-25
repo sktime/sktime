@@ -187,3 +187,59 @@ def test_bagging_forecaster_panel_exogenous_no_cross_wiring():
         assert np.isclose(est.estimator_.coef_[0], expected_slope)
 
     assert np.allclose(y_pred["y"].to_numpy(), y_test["y"].to_numpy(), atol=1e-6)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(BaggingForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("bootstrap", ["repeat", "mbb"])
+def test_bagging_forecaster_panel_empty_exogenous_predict(bootstrap):
+    """Test empty Panel X keeps the bootstrap MultiIndex structure."""
+    from sktime.forecasting.naive import NaiveForecaster
+    from sktime.transformations.bootstrap import (
+        MovingBlockBootstrapTransformer,
+        RepeatBootstrapTransformer,
+    )
+
+    if bootstrap == "repeat":
+        bootstrap_transformer = RepeatBootstrapTransformer(n_series=2)
+    else:
+        bootstrap_transformer = MovingBlockBootstrapTransformer(
+            block_length=4, n_series=2, random_state=42
+        )
+
+    dates = pd.date_range("2024-01-01", periods=10, freq="D")
+    idx = pd.MultiIndex.from_product(
+        [["store_A", "store_B"], dates], names=["store", "time"]
+    )
+    y = pd.DataFrame({"y": np.arange(len(idx), dtype=float)}, index=idx)
+    X = pd.DataFrame(
+        {
+            "x_float": np.arange(len(idx), dtype=float),
+            "x_int": np.arange(len(idx), dtype="int64"),
+        },
+        index=idx,
+    )
+    X_empty = X.iloc[:0]
+
+    f = BaggingForecaster(
+        bootstrap_transformer=bootstrap_transformer,
+        forecaster=NaiveForecaster(),
+    )
+    f.fit(y, X=X, fh=[1, 2])
+
+    X_bootstraps = f._gen_X_bootstraps(X_empty)
+    assert X_bootstraps.empty
+    assert isinstance(X_bootstraps.index, pd.MultiIndex)
+    assert X_bootstraps.index.names == [
+        *X.index.names[:-1],
+        f._y_bs_ix.names[-2],
+        X.index.names[-1],
+    ]
+    assert list(X_bootstraps.columns) == list(X.columns)
+    assert X_bootstraps.dtypes.equals(X.dtypes)
+
+    y_pred = f.predict(fh=[1, 2], X=X_empty)
+    assert y_pred.shape == (4, 1)
+    assert y_pred.index.names == ["store", "time"]
