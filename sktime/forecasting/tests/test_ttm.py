@@ -348,6 +348,21 @@ def test_exogenous_data_is_ignored_in_zero_shot(tmp_path):
     pd.testing.assert_frame_equal(y_pred_X, y_pred)
 
 
+def test_fit_with_X_does_not_change_other_forecasters(tmp_path):
+    """Forecasters of the same checkpoint do not share the weights trained with X."""
+    y, X, X_future = _make_exogenous_data()
+    forecaster = _make_tiny_forecaster(tmp_path, max_steps=5)
+    other = forecaster.clone()
+    y_pred = forecaster.fit(y, X=X, fh=[1, 2, 3, 4]).predict(X=X_future)
+
+    other.fit(-y, X=X, fh=[1, 2, 3, 4])
+    pd.testing.assert_frame_equal(forecaster.predict(X=X_future), y_pred)
+
+    # each fit starts from the checkpoint, not from the weights of an earlier fit
+    other.fit(y, X=X, fh=[1, 2, 3, 4])
+    pd.testing.assert_frame_equal(other.predict(X=X_future), y_pred)
+
+
 def test_exogenous_data_after_pretrain(tmp_path, monkeypatch):
     """Weights from pretrain, which does not use X, are kept in fit with X."""
     y, X, _ = _make_exogenous_data()

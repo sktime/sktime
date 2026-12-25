@@ -5,6 +5,7 @@ __author__ = ["ajati", "wgifford", "vijaye12", "geetu040"]
 # ajati, wgifford, vijaye12 for ibm-granite code
 
 import warnings
+from copy import deepcopy
 from operator import attrgetter
 
 import numpy as np
@@ -1102,6 +1103,8 @@ class TinyTimeMixerForecaster(BaseForecaster):
             self._freq_token = None
 
         if X is not None:
+            # the cached model is shared with other forecasters, so train a copy of it
+            self.model_ = deepcopy(self.model_)
             lengths = attrgetter("config.context_length", "config.prediction_length")
             # models of other lengths come from another checkpoint: do not mix them
             if pretrained_model and lengths(pretrained_model) == lengths(self.model_):
