@@ -10,7 +10,7 @@ from sktime.transformations.interpolate import TSInterpolator
 
 def cut_X_ts(X):
     """Cut X values to different lengths across variables."""
-    arr = X.values
+    arr = X.to_numpy(copy=True)
     for row_i in range(X.shape[0]):
         for dim_i in range(X.shape[1]):
             ts = X.iloc[row_i, dim_i]
