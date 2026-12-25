@@ -330,8 +330,13 @@ def test_skoptcv_multiple_forecaster():
         n_points=2,
         n_iter=2,
     )
-    sscv.fit(y, X)
+    sscv.fit(y[:-1], X[:-1])
     assert len(sscv.cv_results_) == 5
+
+    # update searches the same candidates again
+    sscv.update(y[-1:], X=X[-1:])
+    assert len(sscv.cv_results_) == 5
+    assert sscv.best_forecaster_.cutoff == y.index[-1:]
 
 
 @pytest.fixture(scope="module")
@@ -586,12 +591,7 @@ def test_update_predict_single_uses_update_behaviour(behaviour):
 def test_update_full_refit_with_incomplete_X(remember_data):
     """Test that update warns and does not fail if X is passed only sometimes."""
     y, X = load_longley()
-    gscv = ForecastingGridSearchCV(
-        make_reduction(LinearRegression(), window_length=3),
-        cv=SlidingWindowSplitter(fh=1, window_length=8),
-        param_grid={"window_length": [2, 3]},
-        update_behaviour="full_refit",
-    ).set_config(remember_data=remember_data)
+    gscv = _exogenous_tuner().set_config(remember_data=remember_data)
 
     # X is passed to update, but not to fit
     gscv.fit(y[:12], fh=1)
@@ -609,6 +609,24 @@ def test_update_full_refit_with_incomplete_X(remember_data):
 
     assert gscv.best_score_ == score
     assert gscv.predict(X=X[14:15]).index[0] == y.index[14]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("remember_data", [True, False])
+def test_update_full_refit_with_X_of_horizon(remember_data):
+    """Test that update tunes again if X also has the rows of the horizon."""
+    y, X = load_longley()
+    gscv = _exogenous_tuner().set_config(remember_data=remember_data)
+    expected = gscv.clone().fit(y[:13], X=X[:13], fh=1)
+
+    gscv.fit(y[:12], X=X[:12], fh=1)
+    y_pred = gscv.update_predict_single(y[12:13], X=X[12:14])
+
+    assert gscv.best_score_ == expected.best_score_
+    pd.testing.assert_series_equal(y_pred, expected.predict(X=X[13:14]))
 
 
 @pytest.mark.skipif(
@@ -646,6 +664,16 @@ def test_update_full_refit_uses_numpy_data_once(remember_data):
 
     assert gscv.best_score_ == expected.best_score_
     assert gscv.best_forecaster_.mean_ == expected.best_forecaster_.mean_
+
+
+def _exogenous_tuner():
+    """Return a tuner of a forecaster that needs as many rows of X as of y."""
+    return ForecastingGridSearchCV(
+        make_reduction(LinearRegression(), window_length=3),
+        cv=SlidingWindowSplitter(fh=1, window_length=8),
+        param_grid={"window_length": [2, 3]},
+        update_behaviour="full_refit",
+    )
 
 
 def _tuner_and_changing_series(update_behaviour):

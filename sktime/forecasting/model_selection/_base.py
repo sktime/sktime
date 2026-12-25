@@ -317,15 +317,16 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
 
     def _update_y_X(self, y, X=None, enforce_index_type=None):
         """Update cutoff, and pool all data seen if ``update`` re-tunes on it."""
-        full_refit = self.update_behaviour == "full_refit"
-        if full_refit:
-            # to tune again, X must have been passed every time or never
-            self._X_is_complete = not self.is_fitted or (
-                self._X_is_complete and (X is None) == (self._X is None)
-            )
+        remember_data = self.get_config()["remember_data"]
+        is_pooled = remember_data or self.update_behaviour == "full_refit"
+        # to tune again, X must have been passed every time or never
+        self._pool_is_complete = is_pooled and (
+            not self.is_fitted
+            or (self._pool_is_complete and (X is None) == (self._X is None))
+        )
         super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
         # with remember_data, the call above has already added y and X to the pool
-        if full_refit and not self.get_config()["remember_data"]:
+        if is_pooled and not remember_data:
             self._update_stream_data_pool(y, X)
 
     def _update(self, y, X=None, update_params=True):
@@ -354,14 +355,19 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         """
         update_behaviour = self.update_behaviour
 
-        if update_behaviour == "full_refit" and update_params and self._X_is_complete:
-            self._fit(y=self._y, X=self._X, fh=self._fh)
+        tune_again = update_behaviour == "full_refit" and update_params
+        if tune_again and self._pool_is_complete:
+            y, X = self._y, self._X
+            if isinstance(X, pd.DataFrame) and isinstance(y, (pd.Series, pd.DataFrame)):
+                # X can have more rows than y, such as those of the horizon
+                X = X.loc[y.index]
+            self._fit(y=y, X=X, fh=self._fh)
         elif update_behaviour in ["full_refit", "inner_only"]:
-            if update_behaviour == "full_refit" and update_params:
+            if tune_again:
                 warn(
                     f"X was passed to {self.__class__.__name__} for only a part of the "
-                    "data, so update did not tune again. It only updated the best "
-                    "forecaster.",
+                    "data, or update_behaviour was changed after fit, so update did "
+                    "not tune again. It only updated the best forecaster.",
                     obj=self,
                 )
             self.best_forecaster_.update(y=y, X=X, update_params=update_params)

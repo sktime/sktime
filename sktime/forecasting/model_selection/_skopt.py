@@ -393,7 +393,8 @@ class ForecastingSkoptSearchCV(BaseGridSearch):
             if "forecaster" in search_space:
                 forecasters = search_space.get("forecaster")
                 mapping = {num: estimator for num, estimator in enumerate(forecasters)}
-                search_space["forecaster"] = list(mapping.keys())
+                # do not change param_distributions, fit and update search it again
+                search_space = {**search_space, "forecaster": list(mapping.keys())}
                 mappings.append(mapping)
             else:
                 mappings.append(None)
