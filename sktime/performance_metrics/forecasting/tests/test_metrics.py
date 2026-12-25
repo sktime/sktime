@@ -491,6 +491,11 @@ def test_klde_unsigned_errors():
         np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
         np.testing.assert_allclose(metric(y_true, y_pred), expected.mean(axis=0))
 
+        # Subtract before rounding: float64 cannot distinguish these integers.
+        large = np.array([2**53 + 1], dtype=np.uint64)
+        adjacent = np.array([2**53], dtype=np.uint64)
+        np.testing.assert_allclose(metric_cls(eps=1.0)(large, adjacent), np.exp(-1))
+
 
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
