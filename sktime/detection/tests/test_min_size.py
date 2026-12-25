@@ -143,3 +143,13 @@ def test_capa(cost, kind):
     detector = CAPA(segment_saving=cost, segment_penalty=50.0, point_penalty=1e6)
     segments = detector.fit_predict(X)["ilocs"]
     assert (25, 35) in [(s.left, s.right) for s in segments]
+
+
+def test_linear_regression_cost_negative_response_col():
+    """Test that a negative response column isn't also used as a predictor."""
+    X = np.random.default_rng(0).normal(size=(30, 3))
+    intervals = [[0, 15], [10, 30]]
+    expected = LinearRegressionCost(response_col=2).evaluate(X, intervals)
+    actual = LinearRegressionCost(response_col=-1).evaluate(X, intervals)
+    np.testing.assert_allclose(actual, expected)
+    assert (actual > 1).all()

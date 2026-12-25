@@ -51,7 +51,8 @@ class LinearRegressionCost(BaseCost):
     Parameters
     ----------
     response_col : int
-        Index of column in X to use as the response variable.
+        Index of column in X to use as the response variable. Negative indices
+        count from the last column.
     covariate_cols : list of int, optional (default=None)
         Indices of columns in X to use as predictors. If None, all columns
         except the response column are used as predictors.
@@ -103,6 +104,9 @@ class LinearRegressionCost(BaseCost):
         if n_cols <= 1:
             raise ValueError("X must have at least 2 columns for linear regression.")
         resp_idx = self.response_col
+        if resp_idx < 0:
+            # count from the end, so that the response is left out of the predictors
+            resp_idx += n_cols
         if self.covariate_cols is not None:
             cov_indices = list(self.covariate_cols)
         else:
