@@ -39,6 +39,7 @@ pytestmark = pytest.mark.skipif(
         (MultivariateGaussianScore(), 5),
         (LinearRegressionCost(), 3),
         (LinearRegressionCost(covariate_cols=[1, 3]), 2),
+        (LinearRegressionCost(covariate_cols=[]), 1),
     ],
 )
 def test_get_min_size(scorer, expected):
