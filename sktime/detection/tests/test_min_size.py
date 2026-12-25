@@ -19,7 +19,10 @@ from sktime.detection.costs import (
     MultivariateGaussianCost,
     MultivariateTCost,
 )
-from sktime.detection.moving_window import MovingWindow
+from sktime.detection.moving_window import (
+    MovingWindow,
+    _transform_multiple_moving_window,
+)
 from sktime.detection.seeded_binseg import SeededBinarySegmentation
 from sktime.tests.test_switch import run_test_module_changed
 
@@ -153,3 +156,26 @@ def test_linear_regression_cost_negative_response_col():
     actual = LinearRegressionCost(response_col=-1).evaluate(X, intervals)
     np.testing.assert_allclose(actual, expected)
     assert (actual > 1).all()
+
+
+@pytest.mark.parametrize("bandwidth", [5, [5, 10]])
+def test_moving_window_raises_if_bandwidth_is_too_small(bandwidth):
+    """Test that all bandwidths must be as large as the scorer needs."""
+    X = _make_data("mean", start=30, end=60, p=5)
+    detector = MovingWindow(MultivariateGaussianCost(), bandwidth=bandwidth)
+    with pytest.raises(ValueError, match="bandwidth must be at least 6"):
+        detector.fit_predict(X)
+
+
+@pytest.mark.parametrize("bandwidth", [6, [6, 10]])
+def test_moving_window_smallest_bandwidth(bandwidth):
+    """Test that a bandwidth equal to the minimum interval size can be used."""
+    X = _make_data("mean", start=30, end=60, p=5)
+    detector = MovingWindow(MultivariateGaussianCost(), bandwidth=bandwidth)
+    assert "ilocs" in detector.fit_predict(X).columns
+
+    scores = _transform_multiple_moving_window(
+        detector._penalised_score, X, detector._bandwidth
+    )
+    # the first and last 6 rows can't be split points
+    assert np.isfinite(scores[6:-6]).all()
