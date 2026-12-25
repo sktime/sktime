@@ -266,8 +266,8 @@ class CAPA(BaseDetector):
         for ``segment_penalty`` for details. For ``None`` input, the default
         is set using the ``make_linear_chi2_penalty`` function.
     min_segment_length : int, optional, default=2
-        Minimum length of a segment. This may be overridden by the ``min_size``
-        of the fitted ``segment_saving``.
+        Minimum length of a segment. This may be overridden by the minimum
+        interval size of ``segment_saving``.
     max_segment_length : int, optional, default=1000
         Maximum length of a segment.
     ignore_point_anomalies : bool, optional, default=False
@@ -417,7 +417,7 @@ class CAPA(BaseDetector):
 
         min_seg = max(
             self.min_segment_length,
-            self._segment_penalised_saving.min_size,
+            self._segment_penalised_saving.get_min_size(p),
         )
         check_smaller_than(self.max_segment_length, min_seg, "min_segment_length")
         check_larger_than(min_seg, n, "X.shape[0]")

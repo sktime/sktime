@@ -10,6 +10,8 @@ from sktime.detection._change_scores._multivariate_gaussian_score import (
     MultivariateGaussianScore,
 )
 from sktime.detection._compose import PenalisedScore
+from sktime.detection.capa import CAPA
+from sktime.detection.circular_binseg import CircularBinarySegmentation
 from sktime.detection.costs import (
     GaussianCost,
     L2Cost,
@@ -17,6 +19,8 @@ from sktime.detection.costs import (
     MultivariateGaussianCost,
     MultivariateTCost,
 )
+from sktime.detection.moving_window import MovingWindow
+from sktime.detection.seeded_binseg import SeededBinarySegmentation
 from sktime.tests.test_switch import run_test_module_changed
 
 pytestmark = pytest.mark.skipif(
@@ -62,3 +66,79 @@ def test_costs_are_finite_at_min_size(cost, p):
     X = np.random.default_rng(0).normal(size=(30, p))
     min_size = cost.get_min_size(p)
     assert np.isfinite(cost.evaluate(X, [[0, min_size]])).all()
+
+
+def _make_data(kind, start, end, p=3, n=60):
+    """Make a series where the rows from start to end differ from the others."""
+    X = np.random.default_rng(42).normal(size=(n, p))
+    if kind == "mean":
+        X[start:end] += 8
+    else:
+        # the first column is a linear function of the others, with other coefficients
+        # between start and end
+        X[:, 0] = 0.1 * X[:, 0] + X[:, 1:].sum(axis=1)
+        X[start:end, 0] += 8 * X[start:end, 1]
+    return X
+
+
+COSTS = [
+    (MultivariateGaussianCost(), "mean"),
+    (MultivariateTCost(fixed_dof=5), "mean"),
+    (LinearRegressionCost(), "regression"),
+]
+
+
+@pytest.mark.parametrize("cost, kind", COSTS)
+@pytest.mark.parametrize("detector", [SeededBinarySegmentation, MovingWindow])
+def test_change_point_detectors(detector, cost, kind):
+    """Test that a change point is found with costs that have no fixed min_size."""
+    X = _make_data(kind, start=30, end=60)
+    change_points = detector(change_score=cost).fit_predict(X)["ilocs"]
+    # the noise can move the best split by a row
+    assert (change_points - 30).abs().min() <= 1
+
+
+@pytest.mark.parametrize("detector", [SeededBinarySegmentation, MovingWindow])
+def test_change_point_detectors_multivariate_gaussian_score(detector):
+    """Test that a change score without a fixed min_size can be used."""
+    X = _make_data("mean", start=30, end=60)
+    score = MultivariateGaussianScore(apply_bartlett_correction=False)
+    change_points = detector(change_score=score).fit_predict(X)["ilocs"]
+    assert 30 in change_points.to_list()
+
+
+@pytest.mark.parametrize("cost, kind", COSTS)
+def test_circular_binary_segmentation(cost, kind):
+    """Test that a segment is found with costs that have no fixed min_size."""
+    X = _make_data(kind, start=25, end=35)
+    detector = CircularBinarySegmentation(cost, max_interval_length=40)
+    segments = detector.fit_predict(X)["ilocs"]
+    assert [(s.left, s.right) for s in segments] == [(25, 35)]
+
+
+def test_circular_binary_segmentation_raises_min_segment_length():
+    """Test that segments are at least as long as the scorer needs."""
+    X = _make_data("mean", start=25, end=38, p=6)
+    detector = CircularBinarySegmentation(
+        MultivariateGaussianCost(), min_segment_length=2, max_interval_length=40
+    )
+    segments = detector.fit_predict(X)["ilocs"]
+    assert (25, 38) in [(s.left, s.right) for s in segments]
+    assert all(s.length >= 7 for s in segments)
+
+
+@pytest.mark.parametrize(
+    "cost, kind",
+    [
+        (MultivariateGaussianCost(param=(0.0, 1.0)), "mean"),
+        (MultivariateTCost(param=(0.0, 1.0), fixed_dof=5), "mean"),
+        (LinearRegressionCost(param=[1.0, 1.0]), "regression"),
+    ],
+)
+def test_capa(cost, kind):
+    """Test that a segment is found with savings that have no fixed min_size."""
+    X = _make_data(kind, start=25, end=35)
+    # a high point_penalty, so that the segment isn't split into point anomalies
+    detector = CAPA(segment_saving=cost, segment_penalty=50.0, point_penalty=1e6)
+    segments = detector.fit_predict(X)["ilocs"]
+    assert (25, 35) in [(s.left, s.right) for s in segments]

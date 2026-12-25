@@ -137,7 +137,7 @@ def _run_seeded_binseg(
     ends : np.ndarray
     """
     n_samples = X.shape[0]
-    min_size = penalised_score.min_size
+    min_size = penalised_score.get_min_size(X.shape[1])
 
     starts, ends = make_seeded_intervals(
         n_samples,
@@ -264,7 +264,7 @@ class SeededBinarySegmentation(BaseDetector):
         X_arr = as_2d_array(X_df)
 
         check_larger_than(
-            2 * self._penalised_score.min_size,
+            2 * self._penalised_score.get_min_size(X_arr.shape[1]),
             self.max_interval_length,
             "max_interval_length",
         )
