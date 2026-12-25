@@ -102,13 +102,16 @@ def _initial_scale_matrix_estimate(centered_samples, dof, loo_index=-1):
         scale_est /= n
 
     # Estimate trace from log-norm distribution
-    log_sq_norms = np.log(sq_norms[nonzero])
-    z_bar = log_sq_norms.mean()
-    log_alpha = z_bar - np.log(dof) + _digamma(0.5 * dof) - _digamma(p / 2.0)
-    trace_est = p * np.exp(log_alpha)
-
     current_trace = np.trace(scale_est)
-    if current_trace > 0:
+    if current_trace <= 0:
+        raise RuntimeError(
+            "Scale matrix is not positive definite (samples are constant)."
+        )
+    if np.any(nonzero):
+        log_sq_norms = np.log(sq_norms[nonzero])
+        z_bar = log_sq_norms.mean()
+        log_alpha = z_bar - np.log(dof) + _digamma(0.5 * dof) - _digamma(p / 2.0)
+        trace_est = p * np.exp(log_alpha)
         scale_est *= trace_est / current_trace
 
     return scale_est
@@ -196,7 +199,10 @@ def _isotropic_dof_estimate(centered_samples, infinite_dof_threshold):
     """Isotropic DOF estimate from log-norm variance."""
     p = centered_samples.shape[1]
     sq_norms = np.sum(centered_samples * centered_samples, axis=1)
-    log_sq_var = np.log(sq_norms[sq_norms > 1e-12]).var()
+    nonzero_sq_norms = sq_norms[sq_norms > 1e-12]
+    if nonzero_sq_norms.size == 0:
+        return np.inf
+    log_sq_var = np.log(nonzero_sq_norms).var()
     b = log_sq_var - _trigamma(p / 2.0)
     inf_threshold = (2 * infinite_dof_threshold + 4) / (infinite_dof_threshold**2)
     if b < inf_threshold:
@@ -338,6 +344,7 @@ class MultivariateTCost(BaseCost):
         Below this sample count, DOF is refined with a leave-one-out method.
     infinite_dof_threshold : float, optional (default=50.0)
         Above this DOF value, the T is approximated by a Gaussian.
+        Must be strictly greater than 4.0 and finite.
     mle_scale_abs_tol : float, optional (default=1e-2)
         Absolute tolerance for MLE scale matrix convergence.
     mle_scale_rel_tol : float, optional (default=1e-2)
@@ -403,8 +410,8 @@ class MultivariateTCost(BaseCost):
             name="fixed_dof",
             allow_none=True,
         )
-        check_larger_than(
-            min_value=0.0,
+        check_in_interval(
+            interval=pd.Interval(4.0, np.inf, closed="neither"),
             value=self.infinite_dof_threshold,
             name="infinite_dof_threshold",
         )
