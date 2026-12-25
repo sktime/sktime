@@ -131,8 +131,6 @@ class SplitterBootstrapTransformer(BaseTransformer):
 
         super().__init__()
 
-        self._rng = check_random_state(random_state)
-
         # if split == "both":
         #     self.set_tags(**{"scitype:transform-output": "Hierarchical"})
 
@@ -158,7 +156,7 @@ class SplitterBootstrapTransformer(BaseTransformer):
         shuffle = self.shuffle
         subsample = self.subsample
         replace = self.replace
-        rng = self._rng
+        rng = check_random_state(self.random_state)
 
         if splitter is None:
             from sktime.split import SlidingWindowSplitter

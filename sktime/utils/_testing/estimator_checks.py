@@ -9,6 +9,7 @@ from inspect import isclass, signature
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_numeric_dtype
 from pandas.testing import assert_frame_equal
 from sklearn.utils.validation import check_random_state
 
@@ -87,8 +88,8 @@ def _make_tabular_X(n_instances=20, n_columns=1, return_numpy=True, random_state
         return pd.DataFrame(X)
 
 
-def _compare_nested_frame(func, x, y, **kwargs):
-    """Compare two nested pd.DataFrames.
+def _compare_frame(func, x, y, **kwargs):
+    """Compare the values of two pd.DataFrames, nested or not nested.
 
     Parameters
     ----------
@@ -130,11 +131,23 @@ def _compare_nested_frame(func, x, y, **kwargs):
             for xci, yci in zip(xc, yc):
                 func(xci, yci, **kwargs)
 
+    else:
+        # np.testing functions broadcast, so shapes need to be checked separately
+        assert x.shape == y.shape, f"Found different shapes: {x.shape}, {y.shape}"
+
+        for i in range(x.shape[1]):
+            xc = x.iloc[:, i]
+            yc = y.iloc[:, i]
+            if is_numeric_dtype(xc) and is_numeric_dtype(yc):
+                func(xc.to_numpy(), yc.to_numpy(), **kwargs)
+            else:
+                np.testing.assert_array_equal(xc.to_numpy(), yc.to_numpy())
+
 
 def _assert_array_almost_equal(x, y, decimal=6, err_msg=""):
     func = np.testing.assert_array_almost_equal
     if isinstance(x, pd.DataFrame):
-        _compare_nested_frame(func, x, y, decimal=decimal, err_msg=err_msg)
+        _compare_frame(func, x, y, decimal=decimal, err_msg=err_msg)
     else:
         func(x, y, decimal=decimal, err_msg=err_msg)
 
@@ -142,7 +155,7 @@ def _assert_array_almost_equal(x, y, decimal=6, err_msg=""):
 def _assert_array_equal(x, y, err_msg=""):
     func = np.testing.assert_array_equal
     if isinstance(x, pd.DataFrame):
-        _compare_nested_frame(func, x, y, err_msg=err_msg)
+        _compare_frame(func, x, y, err_msg=err_msg)
     else:
         func(x, y, err_msg=err_msg)
 
