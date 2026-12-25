@@ -1278,7 +1278,8 @@ class StatsForecastCrostonOptimized(_GeneralisedStatsForecastAdapter):
     ----------
     prediction_intervals : statsforecast.utils.ConformalIntervals, optional
         Settings for conformal prediction intervals. By default, the forecaster
-        returns point forecasts only.
+        returns point forecasts only. For out-of-sample interval predictions, set
+        ``prediction_intervals.h`` to the largest relative step ahead in ``fh``.
 
     See Also
     --------
