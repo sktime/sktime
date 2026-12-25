@@ -292,14 +292,17 @@ class NaiveForecaster(_BaseWindowForecaster):
                         f"first and last elements in the last "
                         f"window must not be a missing value."
                     )
-                first, last = last_window[0], last_window[-1]
                 steps = self.window_length_ - 1
-                if isinstance(last, (int, np.integer)):
-                    # Use Python integers until the final division to avoid both
-                    # fixed-width overflow and rounding large observations.
-                    first, last, steps = int(first), int(last), int(steps)
+                if pd.api.types.is_integer_dtype(self._cur_y.dtype):
+                    # A nullable window with gaps can round to float in to_numpy.
+                    # Read the same endpoints as Python integers before subtracting.
+                    history = self._cur_y.loc[: self.cutoff[0]]
+                    first = int(history.iloc[-len(last_window)])
+                    last = int(history.iloc[-1])
+                    steps = int(steps)
                     h = fh.to_numpy(dtype=object)
                     return ((last * steps + h * (last - first)) / steps).astype(float)
+                first, last = last_window[0], last_window[-1]
                 slope = (last - first) / steps
                 y_pred = last + (fh.to_indexer(self.cutoff) + 1) * slope
         else:

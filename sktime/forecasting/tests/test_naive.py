@@ -260,14 +260,19 @@ def test_drift_single_integer():
     not run_test_for_class(NaiveForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_drift_nullable_integer_variance():
+def test_drift_nullable_integer_with_missing_values():
     """Missing observations must not enter integer residual arithmetic."""
-    y = pd.Series([2**60, None, 2**60 + 3, 2**60 + 7, 2**60 + 8], dtype="UInt64")
+    base = 2**53 + 1
+    y = pd.Series([base, None, base + 2, base + 5, base + 4], dtype="UInt64")
     f = NaiveForecaster(strategy="drift").fit(y)
-    # Slope 2, observed residuals 2 and -1, one residual degree of freedom.
-    np.testing.assert_allclose(f.predict_var([1, 3]).iloc[:, 0], [6.25, 26.25])
-    f.fit(pd.Series([None] * 4, dtype="UInt64"))
-    np.testing.assert_array_equal(f.predict_var([1, 3]).iloc[:, 0], [0, 0])
+    np.testing.assert_array_equal(f.predict([1, 3]), [base + 5, base + 7])
+    # Slope 1, observed residuals 2 and -2, one residual degree of freedom.
+    np.testing.assert_allclose(f.predict_var([1, 3]).iloc[:, 0], [10, 42])
+    # All-missing nullable and floating-point series should behave alike.
+    missing = pd.Series([None] * 4, dtype="UInt64")
+    actual = f.fit(missing).predict_var([1, 3])
+    expected = f.fit(missing.astype(float)).predict_var([1, 3])
+    pd.testing.assert_frame_equal(actual, expected)
 
 
 @pytest.mark.skipif(
