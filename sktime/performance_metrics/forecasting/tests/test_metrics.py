@@ -520,6 +520,114 @@ def test_klde1_class():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize(
+    "metric_name",
+    [
+        "KLDivergenceNormal",
+        "KLDivergenceSingleExponential",
+        "KLDivergenceDoubleExponential",
+    ],
+)
+@pytest.mark.parametrize("window", [None, 3])
+def test_kl_metrics_shift_invariant(metric_name, window):
+    """Test that KL metrics do not change when a constant is added to y.
+
+    The rolling scale depends only on deviations from the rolling mean, so
+    shifting y_true and y_pred by the same constant must not change the
+    metric. Failure case: the expanding-window variance computed as
+    E[X^2] - E[X]^2 loses all digits when the level is large relative to
+    the spread, which clamps the scale to eps.
+    """
+    from sktime.performance_metrics import forecasting
+
+    MetricCls = getattr(forecasting, metric_name)
+    metric = MetricCls(window=window)
+
+    y_true = np.array([3.0, 5.0, 2.0, 7.0, 4.0, 6.0])
+    y_pred = np.array([3.0, 5.0, 3.0, 6.0, 5.0, 5.5])
+    expected = metric(y_true, y_pred)
+    expected_by_index = metric.evaluate_by_index(y_true, y_pred)
+
+    for shift in [1e4, 1e8, 1e10]:
+        result = metric(y_true + shift, y_pred + shift)
+        assert np.isclose(result, expected, rtol=1e-6), (
+            f"{metric_name}(window={window}) changed under shift {shift}: "
+            f"{result} != {expected}"
+        )
+        result_by_index = metric.evaluate_by_index(y_true + shift, y_pred + shift)
+        assert np.allclose(result_by_index, expected_by_index, rtol=1e-6)
+
+    # multivariate: each column uses its own rolling scale
+    y_true_2d = pd.DataFrame({"a": y_true, "b": y_true + 1e8})
+    y_pred_2d = pd.DataFrame({"a": y_pred, "b": y_pred + 1e8})
+    metric_raw = MetricCls(window=window, multioutput="raw_values")
+    result_2d = metric_raw(y_true_2d, y_pred_2d)
+    assert np.allclose(result_2d, [expected, expected], rtol=1e-6)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_name",
+    [
+        "KLDivergenceNormal",
+        "KLDivergenceSingleExponential",
+        "KLDivergenceDoubleExponential",
+    ],
+)
+def test_kl_metrics_expanding_scale_after_nan(metric_name):
+    """Test that a NaN in y_true makes every later expanding-window scale NaN.
+
+    The expanding window covers all earlier values, so once a value is missing
+    the scale is undefined. pandas' expanding variance would skip the NaN.
+    """
+    from sktime.performance_metrics import forecasting
+
+    metric = getattr(forecasting, metric_name)()
+    if hasattr(metric, "_compute_rolling_var"):
+        compute_scale = metric._compute_rolling_var
+    else:
+        compute_scale = metric._compute_rolling_scale
+    eps = np.finfo(np.float64).eps
+
+    y_true = np.array([3.0, 5.0, np.nan, 7.0, 4.0, 6.0])
+    # the scale at index i uses y_true[:i], so it is NaN from index 3 on
+    expected_nan = [False, False, False, True, True, True]
+
+    scale = compute_scale(y_true, eps)
+    np.testing.assert_array_equal(np.isnan(scale), expected_nan)
+
+    # multivariate: only the column with the NaN is affected
+    y_true_2d = np.column_stack([y_true, np.arange(6.0)])
+    scale_2d = compute_scale(y_true_2d, eps)
+    np.testing.assert_array_equal(np.isnan(scale_2d[:, 0]), expected_nan)
+    assert not np.isnan(scale_2d[:, 1]).any()
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_kln_object_dtype():
+    """Test that KLDivergenceNormal gives the same result for object-dtype data."""
+    from sktime.performance_metrics.forecasting import KLDivergenceNormal
+
+    metric = KLDivergenceNormal()
+
+    y_true = pd.DataFrame({"a": [3.0, 5.0, 2.0, 7.0, 4.0, 6.0]})
+    y_pred = pd.DataFrame({"a": [3.0, 5.0, 3.0, 6.0, 5.0, 5.5]})
+    expected = metric(y_true, y_pred)
+
+    result = metric(y_true.astype(object), y_pred.astype(object))
+    assert np.isclose(result, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_theilu2_class():
     """Test TheilU2 (Theil's U2 statistic).
 
