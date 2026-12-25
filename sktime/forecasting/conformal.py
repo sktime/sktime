@@ -184,6 +184,10 @@ class ConformalIntervals(BaseForecaster):
         ]
         self.clone_tags(self.forecaster, tags_to_clone)
 
+        # sample_frac draws a random sample, there is no random_state to control it
+        if sample_frac:
+            self.set_tags(**{"property:randomness": "stochastic"})
+
     def _fit(self, y, X, fh):
         self._cur_y = y
         self._cur_X = X

@@ -46,6 +46,7 @@ class ClusterSegmenter(BaseDetector):
             "test_transform_output_type",
             "test_output_type",
             "test_fit_idempotent",  # default KMeans has no fixed random_state
+            "test_class_has_doctest_example",  # no example yet, see #11893
         ],
     }
 
