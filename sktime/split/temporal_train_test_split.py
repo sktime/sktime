@@ -252,9 +252,9 @@ class TemporalTrainTestSplitter(BaseSplitter):
         all_ix = np.arange(len_y)
 
         if anchor == "end":
-            y_train_ix = all_ix[:-test_size]
-            y_test_ix = all_ix[-test_size:]
-            y_train_ix = y_train_ix[-train_size:]
+            split_at = len_y - test_size
+            y_train_ix = all_ix[split_at - train_size : split_at]
+            y_test_ix = all_ix[split_at:]
         else:  # if anchor == "start"
             y_train_ix = all_ix[:train_size]
             y_test_ix = all_ix[train_size:]
