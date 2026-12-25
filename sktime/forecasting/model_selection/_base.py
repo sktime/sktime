@@ -317,12 +317,15 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
 
     def _update_y_X(self, y, X=None, enforce_index_type=None):
         """Update cutoff, and pool all data seen if ``update`` re-tunes on it."""
-        super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
-        if self.update_behaviour == "full_refit":
+        full_refit = self.update_behaviour == "full_refit"
+        if full_refit:
             # to tune again, X must have been passed every time or never
             self._X_is_complete = not self.is_fitted or (
                 self._X_is_complete and (X is None) == (self._X is None)
             )
+        super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
+        # with remember_data, the call above has already added y and X to the pool
+        if full_refit and not self.get_config()["remember_data"]:
             self._update_stream_data_pool(y, X)
 
     def _update(self, y, X=None, update_params=True):

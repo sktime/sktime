@@ -16,6 +16,7 @@ from sklearn.model_selection import ParameterGrid, ParameterSampler
 
 from sktime.datasets import load_airline, load_longley
 from sktime.forecasting.arima import ARIMA
+from sktime.forecasting.base import BaseForecaster
 from sktime.forecasting.compose import TransformedTargetForecaster, make_reduction
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_evaluation import evaluate
@@ -581,15 +582,23 @@ def test_update_predict_single_uses_update_behaviour(behaviour):
     not run_test_for_class(ForecastingGridSearchCV),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_update_full_refit_with_incomplete_X():
-    """Test that update without X, after fit with X, warns and does not fail."""
+@pytest.mark.parametrize("remember_data", [True, False])
+def test_update_full_refit_with_incomplete_X(remember_data):
+    """Test that update warns and does not fail if X is passed only sometimes."""
     y, X = load_longley()
     gscv = ForecastingGridSearchCV(
         make_reduction(LinearRegression(), window_length=3),
         cv=SlidingWindowSplitter(fh=1, window_length=8),
         param_grid={"window_length": [2, 3]},
         update_behaviour="full_refit",
-    )
+    ).set_config(remember_data=remember_data)
+
+    # X is passed to update, but not to fit
+    gscv.fit(y[:12], fh=1)
+    with pytest.warns(UserWarning, match="did not tune again"):
+        gscv.update(y[12:13], X=X[12:13])
+
+    # X is passed to fit, but not to every update
     gscv.fit(y[:12], X=X[:12], fh=1)
     score = gscv.best_score_
 
@@ -600,6 +609,43 @@ def test_update_full_refit_with_incomplete_X():
 
     assert gscv.best_score_ == score
     assert gscv.predict(X=X[14:15]).index[0] == y.index[14]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("remember_data", [True, False])
+def test_update_full_refit_uses_numpy_data_once(remember_data):
+    """Test that update tunes on each value once, if y is converted to numpy."""
+
+    class NumpyMean(BaseForecaster):
+        _tags = {"y_inner_mtype": "np.ndarray", "requires-fh-in-fit": False}
+
+        def __init__(self, shift=0):
+            self.shift = shift
+            super().__init__()
+
+        def _fit(self, y, X, fh):
+            self.mean_ = y.mean()
+            return self
+
+        def _predict(self, fh, X):
+            return np.full((len(fh), 1), self.mean_ + self.shift)
+
+    y = pd.Series(np.arange(30.0) ** 2)
+    gscv = ForecastingGridSearchCV(
+        NumpyMean(),
+        cv=SlidingWindowSplitter(fh=1, window_length=8),
+        param_grid={"shift": [0, 1]},
+        update_behaviour="full_refit",
+    ).set_config(remember_data=remember_data)
+    expected = gscv.clone().fit(y, fh=1)
+
+    gscv.fit(y[:20], fh=1).update(y[20:])
+
+    assert gscv.best_score_ == expected.best_score_
+    assert gscv.best_forecaster_.mean_ == expected.best_forecaster_.mean_
 
 
 def _tuner_and_changing_series(update_behaviour):
