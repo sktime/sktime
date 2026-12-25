@@ -26,28 +26,30 @@ def _half_integer_digamma(twice_n):
 
 
 def _likelihood_ratio_expected_value(n, k, p):
-    """Compute expected value of twice the negative log-likelihood ratio."""
-    g = p * (
-        np.log(2)
-        + (n - 1) * np.log(n - 1)
-        - (n - k - 1) * np.log(n - k - 1)
-        - (k - 1) * np.log(k - 1)
-    )
+    """Compute expected value of twice the negative log-likelihood ratio.
+
+    For the MLE likelihood ratio statistic
+    ``n * log|S_hat| - k * log|S_hat_1| - (n - k) * log|S_hat_2|``
+    with scatter matrices distributed as Wishart with ``n - 1``, ``k - 1``,
+    and ``n - k - 1`` degrees of freedom under the null hypothesis.
+    """
+    g = -p * (n * np.log(n) - k * np.log(k) - (n - k) * np.log(n - k))
     for j in range(1, p + 1):
         g += (
-            (n - 1) * _half_integer_digamma(n - j)
-            - (k - 1) * _half_integer_digamma(k - j)
-            - (n - k - 1) * _half_integer_digamma(n - k - j)
+            n * _half_integer_digamma(n - j)
+            - k * _half_integer_digamma(k - j)
+            - (n - k) * _half_integer_digamma(n - k - j)
         )
     return g
 
 
 def _bartlett_corrections(seq_lengths, cut_points, dimension):
     """Compute Bartlett correction factors."""
+    dof = dimension * (dimension + 3.0) / 2.0
     corrections = np.zeros((len(seq_lengths), 1))
     for i in range(len(seq_lengths)):
         g = _likelihood_ratio_expected_value(seq_lengths[i], cut_points[i], dimension)
-        corrections[i, 0] = dimension * (dimension + 3.0) / g
+        corrections[i, 0] = dof / g
     return corrections
 
 
