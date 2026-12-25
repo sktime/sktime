@@ -51,9 +51,9 @@ class TestPlusTrainSplitter(BaseSplitter):
 
         This method should be used for setting dynamic tags only.
         """
-        # dispatch split_series to the same split/split_loc as the wrapped cv
-        # for performance reasons
-        self.clone_tags(self.cv, "split_series_uses")
+        self.clone_tags(
+            self.cv, ["split_hierarchical", "split_series_uses", "split_type"]
+        )
 
     def _split(self, y: pd.Index):
         """Get iloc references to train/test splits of ``y``.
