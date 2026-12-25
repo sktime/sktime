@@ -129,3 +129,168 @@ def test_imputer_forecaster_y():
 
     transformer.fit(X=X, y=y)
     transformer.transform(X=X, y=y)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "method",
+    ["drift", "linear", "nearest", "mean", "median", "random", "ffill", "constant"],
+)
+def test_imputer_transform_unseen_instances(method):
+    """Imputer.transform works on a panel larger than the one seen in fit."""
+    rng = np.random.default_rng(0)
+    train = rng.uniform(size=(3, 10, 20))
+    test = rng.uniform(size=(5, 10, 20))
+    test[2, :, 5] = np.nan
+
+    kwargs = {"value": -1.0} if method == "constant" else {}
+    out = Imputer(method=method, **kwargs).fit(train).transform(test)
+
+    assert out.shape == test.shape
+    assert not np.isnan(out).any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "method", ["drift", "linear", "nearest", "mean", "median", "ffill"]
+)
+def test_imputer_transform_unseen_instances_multiindex(method):
+    """Imputer.transform accepts an unseen instance in a pd-multiindex panel."""
+    import pandas as pd
+
+    index = pd.MultiIndex.from_product(
+        [["a", "b"], range(5)], names=["instance", "time"]
+    )
+    values = np.arange(10, dtype=float).reshape(10, 1)
+    train = pd.DataFrame(values, index=index, columns=["x"])
+
+    test_index = pd.MultiIndex.from_product(
+        [["a", "b", "c"], range(5)], names=["instance", "time"]
+    )
+    test_values = np.arange(15, dtype=float).reshape(15, 1)
+    test = pd.DataFrame(test_values, index=test_index, columns=["x"])
+    test.iloc[1, 0] = np.nan
+    test.iloc[12, 0] = np.nan
+
+    out = Imputer(method=method).fit(train).transform(test)
+
+    assert out.index.equals(test.index)
+    assert not out.isna().any().any()
+
+    if method in ("mean", "median"):
+        expected_seen, expected_unseen = 2.0, 12.0
+        assert out.loc[("a", 1), "x"] == expected_seen
+        assert out.loc[("c", 2), "x"] == expected_unseen
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_imputer_transform_preserves_fitted_statistics():
+    """mean, median and drift use data seen in fit when transforming."""
+    import pandas as pd
+
+    train = pd.DataFrame({"x": [1.0, 3.0, 5.0]})
+    test = pd.DataFrame({"x": [np.nan]}, index=[3])
+
+    for method in ["mean", "median"]:
+        out = Imputer(method=method).fit(train).transform(test)
+        assert out.loc[3, "x"] == 3.0
+
+    out = Imputer(method="drift").fit(train).transform(test)
+    assert not out.isna().any().any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_imputer_random_constant_integer():
+    """Random imputation handles an integer-valued column with one value."""
+    import pandas as pd
+
+    X = pd.DataFrame({"x": [2.0, 2.0, np.nan, 2.0]})
+    out = Imputer(method="random", random_state=0).fit_transform(X)
+    assert not out.isna().any().any()
+    assert out.loc[2, "x"] == 2.0
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_imputer_transform_seen_instance_uses_fitted_history():
+    """Fitted history is reused for seen instances when instances are added."""
+    import pandas as pd
+
+    train_index = pd.MultiIndex.from_product(
+        [["a", "b"], range(5)], names=["instance", "time"]
+    )
+    train = pd.DataFrame(
+        {"x": np.array([1, 1, 1, 1, 1, 2, 2, 2, 2, 2], dtype=float)},
+        index=train_index,
+    )
+    test_index = pd.MultiIndex.from_product(
+        [["a", "b", "c"], range(5)], names=["instance", "time"]
+    )
+    test_values = [10, 10, 10, 10, 10, 2, 2, 2, 2, 2, 5, 5, 5, 5, 5]
+    test = pd.DataFrame({"x": np.array(test_values, dtype=float)}, index=test_index)
+    test.loc[("a", 2), "x"] = np.nan
+    test.loc[("c", 2), "x"] = np.nan
+
+    imputer = Imputer(method="drift").fit(train)
+    transform_index = imputer.transformers_.index.copy()
+    out = imputer.transform(test)
+    out_again = imputer.transform(test)
+
+    assert np.isclose(out.loc[("a", 2), "x"], 1.0)
+    assert np.isclose(out.loc[("c", 2), "x"], 5.0)
+    assert np.isclose(out_again.loc[("a", 2), "x"], 1.0)
+    assert imputer.transformers_.index.equals(transform_index)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_imputer_transform_replaced_instance_labels():
+    """Unseen instances are fitted on transform data when labels change."""
+    import pandas as pd
+
+    train_index = pd.MultiIndex.from_product(
+        [["a", "b", "c"], range(5)], names=["instance", "time"]
+    )
+    train_values = [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3]
+    train = pd.DataFrame({"x": np.array(train_values, dtype=float)}, index=train_index)
+    test_index = pd.MultiIndex.from_product(
+        [["a", "b", "d"], range(5)], names=["instance", "time"]
+    )
+    test_values = [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4]
+    test = pd.DataFrame({"x": np.array(test_values, dtype=float)}, index=test_index)
+    test.loc[("d", 2), "x"] = np.nan
+
+    out = Imputer(method="drift").fit(train).transform(test)
+
+    assert np.isclose(out.loc[("d", 2), "x"], 4.0)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Imputer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_imputer_drift_normalizes_missing_values_sentinel():
+    """Configured missing values are normalized before preparing the drift target."""
+    import pandas as pd
+
+    X = pd.DataFrame({"x": [0.0, 1.0, -999.0, 3.0, 4.0]})
+    out = Imputer(method="drift", missing_values=-999).fit_transform(X)
+    expected = Imputer(method="drift").fit_transform(X.replace(-999.0, np.nan))
+
+    assert np.allclose(out.to_numpy(), expected.to_numpy())
