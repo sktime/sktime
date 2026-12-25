@@ -75,7 +75,7 @@ def check_panel_with_freq():
     assert y.loc[0].index.freq == pd.Timedelta("24h"), "Expected 24H frequency"
 
     fh = 2
-    y_train, y_test = temporal_train_test_split(y, test_size=len(fh))
+    y_train, y_test = temporal_train_test_split(y, test_size=fh)
     forecaster = ExponentialSmoothing(trend="add", sp=1)
 
     # fit update predict
