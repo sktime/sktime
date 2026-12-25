@@ -77,6 +77,9 @@ class Saving(BaseIntervalScorer):
     def min_size(self):
         return self._optimised_cost.min_size
 
+    def get_min_size(self, p):
+        return self._optimised_cost.get_min_size(p)
+
     def get_model_size(self, p):
         return self._optimised_cost.get_model_size(p)
 
@@ -154,6 +157,9 @@ class LocalAnomalyScore(BaseIntervalScorer):
     @property
     def min_size(self):
         return self.cost.min_size
+
+    def get_min_size(self, p):
+        return self.cost.get_min_size(p)
 
     def get_model_size(self, p):
         return self.cost.get_model_size(p)

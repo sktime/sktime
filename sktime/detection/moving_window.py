@@ -53,7 +53,7 @@ def _transform_moving_window(penalised_score, X, bandwidth):
     """
     n_samples = X.shape[0]
     cuts = _make_extended_moving_window_cuts(
-        n_samples, bandwidth, penalised_score.min_size
+        n_samples, bandwidth, penalised_score.get_min_size(X.shape[1])
     )
     scores = np.repeat(np.nan, n_samples)
     scores[cuts[:, 1]] = penalised_score.evaluate(X, cuts).reshape(-1)
