@@ -501,6 +501,29 @@ def test_klde_unsigned_errors():
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("missing_in_true", [False, True])
+@pytest.mark.parametrize(("dtype", "base"), [("UInt64", 2**53), ("Int64", 7)])
+def test_klde_nullable_integers(missing_in_true, dtype, base):
+    """Keep unit errors between large integers and propagate missing values."""
+    from sktime.performance_metrics.forecasting import (
+        KLDivergenceDoubleExponential,
+        KLDivergenceSingleExponential,
+    )
+
+    y_true = pd.Series([base + 1, 0], dtype=dtype)
+    y_pred = pd.Series([base, pd.NA], dtype=dtype)
+    if missing_in_true:
+        y_true, y_pred = y_pred, y_true
+
+    for metric_cls in [KLDivergenceSingleExponential, KLDivergenceDoubleExponential]:
+        loss = metric_cls(eps=1.0).evaluate_by_index(y_true, y_pred)
+        np.testing.assert_allclose(loss, [np.exp(-1), np.nan])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_klde1_class():
     """Test KLDivergenceSingleExponential (KL-DE1).
 

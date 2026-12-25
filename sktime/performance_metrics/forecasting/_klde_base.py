@@ -97,7 +97,7 @@ class _KLDivergenceLaplaceBase(BaseForecastingErrorMetric):
             eps = np.finfo(np.float64).eps
 
         # Squaring integer observations can overflow when estimating the scale.
-        y_true_vals = y_true.to_numpy(dtype=np.float64)
+        y_true_vals = y_true.to_numpy(dtype=np.float64, na_value=np.nan)
         sigma = self._compute_rolling_scale(y_true_vals, eps)
 
         # Avoid unsigned wraparound. For 64-bit integers, subtract with Python
@@ -106,10 +106,15 @@ class _KLDivergenceLaplaceBase(BaseForecastingErrorMetric):
             pd.api.types.is_integer_dtype(dtype) and dtype.itemsize == 8
             for dtype in (*y_true.dtypes, *y_pred.dtypes)
         ):
-            error = y_true.to_numpy(dtype=object) - y_pred.to_numpy(dtype=object)
+            # Use NaN rather than pd.NA so the residuals can be cast to float.
+            error = y_true.to_numpy(dtype=object, na_value=np.nan) - y_pred.to_numpy(
+                dtype=object, na_value=np.nan
+            )
             abs_error = np.abs(error.astype(np.float64))
         else:
-            abs_error = np.abs(y_true_vals - y_pred.to_numpy(dtype=np.float64))
+            abs_error = np.abs(
+                y_true_vals - y_pred.to_numpy(dtype=np.float64, na_value=np.nan)
+            )
         ratio = abs_error / sigma
 
         per_index = np.exp(-ratio) + ratio - 1.0
