@@ -5,10 +5,13 @@ __author__ = ["ajati", "wgifford", "vijaye12", "geetu040"]
 # ajati, wgifford, vijaye12 for ibm-granite code
 
 import warnings
+from copy import deepcopy
+from operator import attrgetter
 
 import numpy as np
 import pandas as pd
 from skbase.utils.stdout_mute import StdoutMute
+from sklearn.preprocessing import StandardScaler
 
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.split import temporal_train_test_split
@@ -105,10 +108,17 @@ class TinyTimeMixerForecaster(BaseForecaster):
     known for both the historical period and the future forecasting horizon.
 
     When using exogenous variables:
-    - The X parameter should contain exogenous data covering both
-      past and future periods
-    - Exogenous variables must have the same index structure as the target series
-    - For prediction, exogenous data must extend into the forecasting horizon
+
+    - ``X`` must be passed to both ``fit`` and ``predict``. In ``predict``, it must
+      cover every time point up to the end of the forecasting horizon, also if the
+      horizon has gaps. Its columns are matched by name.
+    - The weights that mix ``X`` into the forecasts are not pretrained. If
+      ``fit_strategy="minimal"``, only these weights are trained, and if
+      ``fit_strategy="zero-shot"``, ``X`` is ignored.
+    - The columns of ``y``, followed by those of ``X``, are the channels of the model.
+      Losses and metrics of the training refer to scaled values. The channel mixing
+      can be changed via ``config``, for example by ``decoder_mode="mix_channel"``
+      or ``fcm_use_mixer=True``.
 
     Parameters
     ----------
@@ -437,6 +447,12 @@ class TinyTimeMixerForecaster(BaseForecaster):
     >>> y_train, _, X_train, X_future = temporal_train_test_split(y, X, test_size=2)
     >>> forecaster = TinyTimeMixerForecaster(
     ...     model_path="ibm-research/ttm-r3",
+    ...     training_args={
+    ...         "max_steps": 10,
+    ...         "output_dir": "test_output",
+    ...         "per_device_train_batch_size": 4,
+    ...         "report_to": "none",
+    ...     },
     ... )
     >>> forecaster.fit(y_train, X=X_train, fh=2)
     TinyTimeMixerForecaster(...)
@@ -530,6 +546,7 @@ class TinyTimeMixerForecaster(BaseForecaster):
         "y_inner_mtype": "pd.DataFrame",
         "capability:multivariate": True,
         "capability:exogenous": True,
+        "capability:non_contiguous_X": False,
         "requires-fh-in-fit": False,
         "X-y-must-have-same-index": True,
         "enforce_index_type": None,
@@ -947,6 +964,9 @@ class TinyTimeMixerForecaster(BaseForecaster):
                     "X_inner_mtype": "pd.DataFrame",
                 }
             )
+        if self.fit_strategy == "zero-shot":
+            # the weights that mix X into the forecasts have to be trained
+            self.set_tags(**{"capability:exogenous": False})
 
     def __post_init__(self):
         """Post-init constructor logic, can be used by inheriting classes.
@@ -1066,7 +1086,9 @@ class TinyTimeMixerForecaster(BaseForecaster):
         """
         self._freq, self._freq_token = self._resolve_freq(y=y, fh=fh)
         self._revision = self._resolve_revision(y=y, fh=fh)
+        self._config = self._resolve_config(y=y, X=X)
 
+        pretrained_model = getattr(self, "model_", None)
         self.model_ = _CachedTinyTimeMixer(
             key=self._get_unique_key(),
             model_path=self.model_path,
@@ -1079,6 +1101,22 @@ class TinyTimeMixerForecaster(BaseForecaster):
 
         if not self.model_.config.resolution_prefix_tuning:
             self._freq_token = None
+
+        if X is not None:
+            # the cached model is shared with other forecasters, so train a copy of it
+            self.model_ = deepcopy(self.model_)
+            lengths = attrgetter("config.context_length", "config.prediction_length")
+            # models of other lengths come from another checkpoint: do not mix them
+            if pretrained_model and lengths(pretrained_model) == lengths(self.model_):
+                # pretrain does not take X, so its model has fewer channels, and
+                # weights whose shape depends on that number cannot be used
+                weights = self.model_.state_dict()
+                for name, weight in pretrained_model.state_dict().items():
+                    if name in weights and weight.shape == weights[name].shape:
+                        weights[name].copy_(weight)
+            self._y_scaler = StandardScaler().fit(y.values)
+            self._X_scaler = StandardScaler().fit(X.loc[y.index].values)
+            y, X = self._to_channels(y, X)
 
         if not any(param.requires_grad for param in self.model_.parameters()):
             return
@@ -1167,6 +1205,37 @@ class TinyTimeMixerForecaster(BaseForecaster):
             horizon_len=horizon_len,
         )
 
+    def _resolve_config(self, y, X=None):
+        """Return the user config, with a channel for each column of y and X."""
+        config = self.config or {}
+        if X is None:
+            return config
+
+        channels = set(range(y.shape[1] + X.shape[1]))
+        targets = config.get("prediction_channel_indices") or range(y.shape[1])
+        exogenous = config.get("exogenous_channel_indices") or channels - set(targets)
+        return {
+            **config,
+            "num_input_channels": len(channels),
+            "prediction_channel_indices": sorted(channels - set(exogenous)),
+            "exogenous_channel_indices": sorted(exogenous),
+            # without this, the model does not use the future values of X
+            "enable_forecast_channel_mixing": True,
+        }
+
+    def _to_channels(self, y, X):
+        """Standardize y and X, and name their columns by the channels of the model.
+
+        Of X, only the time points of y and the columns seen in fit are used.
+        """
+        config = self.model_.config
+        y_scaled = self._y_scaler.transform(y.values)
+        X_scaled = self._X_scaler.transform(X.loc[y.index, self._cur_X.columns].values)
+        return (
+            pd.DataFrame(y_scaled, y.index, config.prediction_channel_indices),
+            pd.DataFrame(X_scaled, y.index, config.exogenous_channel_indices),
+        )
+
     def _get_unique_key(self):
         """Build cache key for the multiton model loader."""
         key = {
@@ -1224,9 +1293,26 @@ class TinyTimeMixerForecaster(BaseForecaster):
                 "prediction_length, or provide a compatible config."
             )
 
+        if (X is None) != (self._cur_X is None):
+            raise ValueError("X must be passed to both fit and predict, or to neither.")
+
         _y = self._cur_y
 
         hist = np.expand_dims(_y.values, axis=0)
+
+        if X is not None:
+            past = pd.concat(self._to_channels(_y, self._cur_X), axis=1)
+            hist = np.expand_dims(past.sort_index(axis=1).values, axis=0)
+
+            steps = ForecastingHorizon(range(1, prediction_length + 1))
+            index = steps.to_absolute_index(self.cutoff)
+            if not index[:max_fh].isin(X.index).all():
+                raise ValueError("X must cover every step up to the end of fh.")
+            # the model needs values for its full prediction length, so the last row
+            # of X is repeated, and the unknown values of y are replaced by 0
+            X = X.reindex(index, method="ffill")
+            future = pd.concat(self._to_channels(_y.reindex(index), X), axis=1)
+            future = future.sort_index(axis=1).fillna(0).values[np.newaxis]
 
         # hist.shape: (batch_size, n_timestamps, n_cols)
 
@@ -1236,6 +1322,11 @@ class TinyTimeMixerForecaster(BaseForecaster):
             self.model_.config.context_length,
             mark_padding_observed=(self.padding_mask == "observed"),
         )
+
+        if X is not None:
+            past_values, future, loc, scale = _scale_window(
+                past_values, future, observed=observed_mask == 1
+            )
 
         past_values = (
             torch.tensor(past_values).to(self.model_.dtype).to(self.model_.device)
@@ -1247,23 +1338,7 @@ class TinyTimeMixerForecaster(BaseForecaster):
         # Handle exogenous variables if provided
         future_values = None
         if X is not None:
-            # Process exogenous variables for prediction
-            exog_data = np.expand_dims(X.values, axis=0)
-
-            # Extract future exogenous values for the prediction horizon
-            # X should contain future values that cover the prediction horizon
-            prediction_length = self.model_.config.prediction_length
-            context_length = self.model_.config.context_length
-
-            # Get the last context_length + prediction_length values from exog_data
-            if exog_data.shape[1] >= context_length + prediction_length:
-                # Take the last prediction_length values as future exogenous
-                future_exog = exog_data[:, -prediction_length:, :]
-                future_values = (
-                    torch.tensor(future_exog)
-                    .to(self.model_.dtype)
-                    .to(self.model_.device)
-                )
+            future_values = torch.tensor(future).to(past_values)
 
         freq_token = None
         if self._freq_token is not None:
@@ -1281,6 +1356,10 @@ class TinyTimeMixerForecaster(BaseForecaster):
             freq_token=freq_token,
         )
         pred = outputs.prediction_outputs.detach().cpu().numpy()
+        if X is not None:
+            targets = self.model_.config.prediction_channel_indices
+            pred = pred * scale[..., targets] + loc[..., targets]
+            pred = np.expand_dims(self._y_scaler.inverse_transform(pred[0]), axis=0)
 
         # converting pred datatype
 
@@ -1383,6 +1462,34 @@ class TinyTimeMixerForecaster(BaseForecaster):
             },
         ]
         return test_params
+
+
+def _scale_window(past_values, future_values, observed=True):
+    """Scale past and future values by the mean and standard deviation of the past.
+
+    TinyTimeMixer scales its context in this way to make forecasts, but mixes the
+    future values of exogenous channels into these scaled forecasts as they are.
+    So they have to be brought to the same scale before.
+
+    Parameters
+    ----------
+    past_values, future_values : np.ndarray, shape (..., n_timepoints, n_channels)
+        Standardized values. As a channel can be almost constant in ``past_values``,
+        0.2 is used as lower bound of the standard deviation.
+    observed : bool or np.ndarray, same shape as past_values
+        Which of ``past_values`` to use for the mean and standard deviation.
+
+    Returns
+    -------
+    past_values, future_values : np.ndarray
+        Scaled values.
+    loc, scale : np.ndarray, shape (..., 1, n_channels)
+        Mean and standard deviation of ``past_values`` before scaling.
+    """
+    loc = past_values.mean(axis=-2, keepdims=True, where=observed)
+    scale = past_values.std(axis=-2, keepdims=True, where=observed)
+    scale = np.maximum(scale, 0.2)
+    return (past_values - loc) / scale, (future_values - loc) / scale, loc, scale
 
 
 def _pad_truncate(data, seq_len, pad_value=0, mark_padding_observed=True):
@@ -1613,7 +1720,8 @@ class PyTorchDataset(Dataset):
             The length of the future values
         X : ndarray, optional (default=None)
             Exogenous variables, shape (n_sequences, n_timestamps, n_exog_dims)
-            Should cover both past and future values for the entire time range
+            Should cover both past and future values for the entire time range.
+            Then the columns of y and X must be named by the channels of the model.
         """
         self.context_length = context_length
         self.prediction_length = prediction_length
@@ -1628,6 +1736,7 @@ class PyTorchDataset(Dataset):
         # Handle exogenous variables
         self.X = None
         if X is not None:
+            self.channel_order = np.argsort([*y.columns, *X.columns])
             if isinstance(X.index, pd.MultiIndex):
                 self.X = _frame2numpy(X)
             else:
@@ -1745,9 +1854,11 @@ class PyTorchDataset(Dataset):
                     :,
                 ]
 
-            # Concatenate past and future exogenous for the full sequence
-            full_exog = np.concatenate([past_exog, future_exog], axis=0)
-            result["exogenous_values"] = tensor(full_exog).float()
+            past = np.hstack([past_values, past_exog])[:, self.channel_order]
+            future = np.hstack([future_values, future_exog])[:, self.channel_order]
+            past, future, _, _ = _scale_window(past, future)
+            result["past_values"] = tensor(past).float()
+            result["future_values"] = tensor(future).float()
 
         if self.frequency_token is not None:
             result["freq_token"] = tensor(self.frequency_token).int()
@@ -1802,6 +1913,10 @@ class _CachedTinyTimeMixer:
 
         if self.fit_strategy == "minimal":
             self._set_requires_grad(False)
+            if self.model_.config.exogenous_channel_indices is not None:
+                # checkpoints without exogenous channels lack the weights to mix them
+                weights = dict(self.model_.named_parameters()).keys()
+                mismatched_keys = [*mismatched_keys, *(weights & info["missing_keys"])]
             for key in mismatched_keys:
                 self._set_mismatched_key_trainable(key)
             return
