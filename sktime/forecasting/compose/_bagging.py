@@ -292,7 +292,7 @@ class BaggingForecaster(BaseForecaster):
         # bootstrap instance index ends up at level -2
         inst_ix = y_bs_ix.get_level_values(-2).unique()
 
-        if X.empty:
+        if len(X.index) == 0:
             levels = [
                 X.index.get_level_values(i)[:0] for i in range(X.index.nlevels - 1)
             ]

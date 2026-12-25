@@ -243,3 +243,51 @@ def test_bagging_forecaster_panel_empty_exogenous_predict(bootstrap):
     y_pred = f.predict(fh=[1, 2], X=X_empty)
     assert y_pred.shape == (4, 1)
     assert y_pred.index.names == ["store", "time"]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(BaggingForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("scitype", ["series", "panel"])
+def test_bagging_forecaster_zero_column_exogenous_preserves_rows(scitype):
+    """Test zero-column X with rows still replicates rows across bootstraps."""
+    from sklearn.dummy import DummyRegressor
+
+    from sktime.forecasting.compose import YfromX
+    from sktime.transformations.bootstrap import RepeatBootstrapTransformer
+
+    dates = pd.date_range("2024-01-01", periods=4, freq="D")
+    if scitype == "series":
+        idx = dates
+        expected_bs_rows = 8
+        expected_pred_shape = (2, 1)
+        fh_dates = pd.date_range("2024-01-05", periods=2, freq="D")
+        X_pred = pd.DataFrame(index=fh_dates)
+    else:
+        idx = pd.MultiIndex.from_product(
+            [["store_A", "store_B"], dates], names=["store", "time"]
+        )
+        expected_bs_rows = 16
+        expected_pred_shape = (4, 1)
+        fh_dates = pd.date_range("2024-01-05", periods=2, freq="D")
+        pred_idx = pd.MultiIndex.from_product(
+            [["store_A", "store_B"], fh_dates], names=["store", "time"]
+        )
+        X_pred = pd.DataFrame(index=pred_idx)
+
+    y = pd.DataFrame({"y": np.arange(1, len(idx) + 1, dtype=float)}, index=idx)
+    X = pd.DataFrame(index=y.index)
+
+    f = BaggingForecaster(
+        bootstrap_transformer=RepeatBootstrapTransformer(n_series=2),
+        forecaster=YfromX(DummyRegressor()),
+    )
+    f.fit(y, X=X, fh=[1, 2])
+
+    X_bootstraps = f._gen_X_bootstraps(X)
+    assert X_bootstraps.shape == (expected_bs_rows, 0)
+    assert X_bootstraps.index.names[:-1] == f._y_bs_ix.names[:-1]
+
+    y_pred = f.predict(fh=[1, 2], X=X_pred)
+    assert y_pred.shape == expected_pred_shape
