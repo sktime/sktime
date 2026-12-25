@@ -8,13 +8,15 @@ __author__ = ["mloning", "fkiraly"]
 from functools import reduce
 
 import numpy as np
+import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
+from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import ParameterGrid, ParameterSampler
 
 from sktime.datasets import load_airline, load_longley
 from sktime.forecasting.arima import ARIMA
-from sktime.forecasting.compose import TransformedTargetForecaster
+from sktime.forecasting.compose import TransformedTargetForecaster, make_reduction
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_evaluation import evaluate
 from sktime.forecasting.model_selection import (
@@ -25,6 +27,7 @@ from sktime.forecasting.model_selection import (
 )
 from sktime.forecasting.model_selection._base import BaseGridSearch
 from sktime.forecasting.naive import NaiveForecaster
+from sktime.forecasting.stream import UpdateRefitsEvery
 from sktime.forecasting.tests._config import (
     TEST_N_ITERS,
     TEST_OOS_FHS,
@@ -530,3 +533,87 @@ def test_return_n_best_forecasters(Forecaster, return_n_best_forecasters, kwargs
             )
             total_combinations = calculate_total_combinations(kwargs[key])
             assert len(searchCV.n_best_forecasters_) == total_combinations
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("update_params", [True, False])
+def test_update_full_refit(update_params):
+    """Test that update with "full_refit" tunes again, on all data seen."""
+    gscv, y_first, y_second = _tuner_and_changing_series("full_refit")
+    gscv.fit(y_first, fh=1)
+    assert gscv.best_params_ == {"forecaster__degree": 1}
+
+    gscv.update(y_second, update_params=update_params)
+
+    if update_params:
+        y = pd.concat([y_first, y_second])
+        expected = gscv.clone().fit(y, fh=1)
+        assert gscv.best_params_ == expected.best_params_ == {"forecaster__degree": 0}
+        assert gscv.best_score_ == expected.best_score_
+        assert gscv.predict().equals(expected.predict())
+    else:
+        assert gscv.best_params_ == {"forecaster__degree": 1}
+    assert gscv.predict().index[0] == y_second.index[-1] + 1
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("behaviour", ["full_refit", "inner_only", "no_update"])
+def test_update_predict_single_uses_update_behaviour(behaviour):
+    """Test that update_predict_single is the same as update and then predict."""
+    gscv, y_first, y_second = _tuner_and_changing_series(behaviour)
+    expected = gscv.clone().fit(y_first, fh=1).update(y_second)
+
+    gscv.fit(y_first, fh=1)
+    y_pred = gscv.update_predict_single(y_second)
+
+    best_degree = 0 if behaviour == "full_refit" else 1
+    assert gscv.best_params_ == {"forecaster__degree": best_degree}
+    assert y_pred.equals(expected.predict())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_update_full_refit_with_incomplete_X():
+    """Test that update without X, after fit with X, warns and does not fail."""
+    y, X = load_longley()
+    gscv = ForecastingGridSearchCV(
+        make_reduction(LinearRegression(), window_length=3),
+        cv=SlidingWindowSplitter(fh=1, window_length=8),
+        param_grid={"window_length": [2, 3]},
+        update_behaviour="full_refit",
+    )
+    gscv.fit(y[:12], X=X[:12], fh=1)
+    score = gscv.best_score_
+
+    for X_new in [None, X[13:14]]:
+        y_new = y[12:13] if X_new is None else y[13:14]
+        with pytest.warns(UserWarning, match="did not tune again"):
+            gscv.update(y_new, X=X_new)
+
+    assert gscv.best_score_ == score
+    assert gscv.predict(X=X[14:15]).index[0] == y.index[14]
+
+
+def _tuner_and_changing_series(update_behaviour):
+    """Return a tuner, and a series in two parts that differ in the best degree.
+
+    The first part is a linear trend, so degree 1 is best. The second part alternates
+    between two values, and degree 0, the mean, is best for both parts together.
+    """
+    y = load_airline()[:60]
+    y[:] = np.append(np.arange(20.0), np.resize([50.0, 150.0], 40))
+    gscv = ForecastingGridSearchCV(
+        UpdateRefitsEvery(PolynomialTrendForecaster()),
+        cv=SlidingWindowSplitter(fh=1, window_length=10),
+        param_grid={"forecaster__degree": [0, 1]},
+        update_behaviour=update_behaviour,
+    )
+    return gscv, y[:20], y[20:]

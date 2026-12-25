@@ -8,12 +8,13 @@ from sktime.datatypes import mtype_to_scitype
 from sktime.exceptions import NotFittedError
 from sktime.forecasting.base._delegate import _DelegatedForecaster
 from sktime.forecasting.model_evaluation import evaluate
+from sktime.forecasting.stream._update import _StreamDataPoolMixin
 from sktime.utils.parallel import parallelize
 from sktime.utils.validation.forecasting import check_scoring
 from sktime.utils.warnings import warn
 
 
-class BaseGridSearch(_DelegatedForecaster):
+class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
     _tags = {
         "authors": ["mloning", "fkiraly", "aiwalter"],
         "capability:multivariate": True,
@@ -58,6 +59,8 @@ class BaseGridSearch(_DelegatedForecaster):
         self.n_jobs = n_jobs
 
         super().__init__()
+
+        self._init_stream_data_pool()
 
     def __post_init__(self):
         """Post-init constructor logic, can be used by inheriting classes.
@@ -312,6 +315,16 @@ class BaseGridSearch(_DelegatedForecaster):
             )
         return super()._predict(fh=fh, X=X)
 
+    def _update_y_X(self, y, X=None, enforce_index_type=None):
+        """Update cutoff, and pool all data seen if ``update`` re-tunes on it."""
+        super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
+        if self.update_behaviour == "full_refit":
+            # to tune again, X must have been passed every time or never
+            self._X_is_complete = not self.is_fitted or (
+                self._X_is_complete and (X is None) == (self._X is None)
+            )
+            self._update_stream_data_pool(y, X)
+
     def _update(self, y, X=None, update_params=True):
         """Update time series to incremental training data.
 
@@ -338,9 +351,16 @@ class BaseGridSearch(_DelegatedForecaster):
         """
         update_behaviour = self.update_behaviour
 
-        if update_behaviour == "full_refit":
-            super()._update(y=y, X=X, update_params=update_params)
-        elif update_behaviour == "inner_only":
+        if update_behaviour == "full_refit" and update_params and self._X_is_complete:
+            self._fit(y=self._y, X=self._X, fh=self._fh)
+        elif update_behaviour in ["full_refit", "inner_only"]:
+            if update_behaviour == "full_refit" and update_params:
+                warn(
+                    f"X was passed to {self.__class__.__name__} for only a part of the "
+                    "data, so update did not tune again. It only updated the best "
+                    "forecaster.",
+                    obj=self,
+                )
             self.best_forecaster_.update(y=y, X=X, update_params=update_params)
         elif update_behaviour == "no_update":
             self.best_forecaster_.update(y=y, X=X, update_params=False)
@@ -350,6 +370,11 @@ class BaseGridSearch(_DelegatedForecaster):
                 f' or "no_update", but found {update_behaviour}'
             )
         return self
+
+    def _update_predict_single(self, y, fh, X=None, update_params=True):
+        """Update as set by ``update_behaviour``, then make forecasts."""
+        self._update(y=y, X=X, update_params=update_params)
+        return self._predict(fh=fh, X=X)
 
 
 def _fit_and_score(params, meta):
