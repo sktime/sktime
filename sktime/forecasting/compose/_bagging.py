@@ -291,8 +291,23 @@ class BaggingForecaster(BaseForecaster):
 
         # bootstrap instance index ends up at level -2
         inst_ix = y_bs_ix.get_level_values(-2).unique()
-        X_repl = [X] * len(inst_ix)
-        X_bootstraps = pd.concat(X_repl, keys=inst_ix)
+
+        if X.index.nlevels == 1:
+            X_repl = [X] * len(inst_ix)
+            X_bootstraps = pd.concat(X_repl, keys=inst_ix)
+            return X_bootstraps
+
+        inst_levels = list(range(X.index.nlevels - 1))
+        groupby_levels = inst_levels[0] if len(inst_levels) == 1 else inst_levels
+
+        groups = []
+        keys = []
+        for key, group in X.groupby(level=groupby_levels, sort=False):
+            group_series = group.droplevel(inst_levels)
+            groups.append(pd.concat([group_series] * len(inst_ix), keys=inst_ix))
+            keys.append(key)
+
+        X_bootstraps = pd.concat(groups, keys=keys, names=list(X.index.names[:-1]))
         return X_bootstraps
 
     def _predict(self, fh, X):
