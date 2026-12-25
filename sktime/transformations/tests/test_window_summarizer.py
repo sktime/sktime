@@ -422,3 +422,18 @@ def test_windowsummarizer_distinguishes_tuple_labels_on_panel(use_string_target)
     result = WindowSummarizer(target_cols=target_cols, n_jobs=1).fit_transform(X)
 
     pd.testing.assert_frame_equal(result, expected)
+
+
+@pytest.mark.parametrize("columns", [["x"], [(1, 2), "(1, 2)"]])
+def test_windowsummarizer_empty_panel(columns):
+    """An empty panel retains its generated and passthrough columns."""
+    index = pd.MultiIndex.from_tuples([("a", 0)], names=["instance", "time"])
+    X = pd.DataFrame([[1.0] * len(columns)], columns=columns, index=index).iloc[:0]
+
+    result = WindowSummarizer(n_jobs=1).fit_transform(X)
+
+    expected = pd.DataFrame(index=index[:0])
+    expected[f"{columns[0]}_lag_1"] = pd.Series(dtype=float)
+    for col in columns[1:]:
+        expected[col] = pd.Series(dtype=float)
+    pd.testing.assert_frame_equal(result, expected)
