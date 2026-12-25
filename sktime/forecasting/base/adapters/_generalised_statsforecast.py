@@ -8,6 +8,7 @@ import pandas
 
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.adapters.forward import _clone_fitted_params
+from sktime.utils.dependencies import _check_python_version
 
 __all__ = ["_GeneralisedStatsForecastAdapter", "StatsForecastBackAdapter"]
 __author__ = ["yarnabrina", "arnaujc91", "luca-miniati"]
@@ -404,6 +405,9 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
             - `support_pred_int`: True if prediction intervals are supported
               in `predict`, False otherwise.
         """
+        if not _check_python_version(self, severity="none"):
+            return {"int_in_sample": False, "int": False}
+
         try:  # try/except to avoid import errors at construction
             statsforecast_class = self._get_statsforecast_class()
         except Exception:

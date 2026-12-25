@@ -1002,6 +1002,11 @@ class LTSFTransformerForecaster(BaseDeepNetworkPyTorch):
         # estimator type vars inherited from BaseDeepNetworkPyTorch
         "category": ["deep_learning"],
         "capability:pretrain": True,
+        "pretrain:fitted_params": [
+            *BaseDeepNetworkPyTorch.get_class_tag("pretrain:fitted_params"),
+            "_pred_len",
+            "_temporal_encoding",
+        ],
     }
 
     def __init__(
