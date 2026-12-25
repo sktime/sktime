@@ -33,9 +33,9 @@ def test_mantis_scratch_ignores_checkpoint(model_version, tmp_path):
     X = np.random.default_rng(0).normal(size=(4, 1, 64))
     y = np.array([0, 1, 0, 1])
 
-    def _start_weights(fine_tuning_type):
+    def _start_weights(fine_tuning_type, checkpoint=tmp_path):
         clf = MantisClassifier(
-            checkpoint=str(tmp_path),
+            checkpoint=str(checkpoint),
             model_version=model_version,
             fine_tuning_type=fine_tuning_type,
             seq_len=64,
@@ -51,3 +51,5 @@ def test_mantis_scratch_ignores_checkpoint(model_version, tmp_path):
     assert not np.array_equal(scratch_weights, checkpoint_weights)
     # each fit draws its own random weights
     assert not np.array_equal(scratch_weights, _start_weights("scratch"))
+    # this would raise an error if "scratch" tried to load the checkpoint
+    _start_weights("scratch", checkpoint=tmp_path / "missing")
