@@ -369,3 +369,28 @@ def test_differencer_nullable_unsigned_missing_value():
     transformed = Differencer(na_handling="keep_na").fit_transform(y)
 
     pd.testing.assert_series_equal(transformed, expected)
+
+
+@pytest.mark.parametrize(
+    "dtype, values, expected",
+    [
+        ("uint16", [500, 480, 510, 470], [np.nan, -20.0, 30.0, -40.0]),
+        ("uint64", [0, 2**63, 0], [np.nan, float(2**63), -float(2**63)]),
+    ],
+)
+@pytest.mark.parametrize("as_frame", [False, True])
+def test_differencer_sparse_unsigned(dtype, values, expected, as_frame):
+    """Check sparse unsigned differencing and inverse on the public API."""
+    y = pd.Series(values, name="unsigned", dtype=pd.SparseDtype(dtype, 0))
+    X = y.to_frame().assign(signed=1.0) if as_frame else y
+    transformer = Differencer(na_handling="keep_na")
+
+    transformed = transformer.fit_transform(X)
+    restored = transformer.inverse_transform(transformed)
+    differences = transformed["unsigned"] if as_frame else transformed
+    recovered = restored["unsigned"] if as_frame else restored
+
+    np.testing.assert_equal(differences.to_numpy(), expected)
+    np.testing.assert_equal(
+        recovered.to_numpy(dtype="float64"), y.to_numpy(dtype="float64")
+    )

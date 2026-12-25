@@ -39,6 +39,29 @@ def _check_lags(lags):
     return lags
 
 
+def _densify_sparse_unsigned(X: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
+    """Make sparse unsigned values usable for differencing and inverse anchors."""
+
+    def is_sparse_unsigned(dtype):
+        return isinstance(
+            dtype, pd.SparseDtype
+        ) and pd.api.types.is_unsigned_integer_dtype(dtype)
+
+    if isinstance(X, pd.Series):
+        return X.sparse.to_dense() if is_sparse_unsigned(X.dtype) else X
+
+    sparse_columns = [
+        col for col, dtype in X.dtypes.items() if is_sparse_unsigned(dtype)
+    ]
+    if not sparse_columns:
+        return X
+
+    result = X.copy()
+    for col in sparse_columns:
+        result[col] = X[col].sparse.to_dense()
+    return result
+
+
 def _diff_unsigned(y: pd.Series, lag: int) -> pd.Series:
     """Subtract unsigned values before converting their differences to floats."""
     if y.dtype.itemsize == 8 and y.gt(np.iinfo(np.int64).max).any():
@@ -86,7 +109,7 @@ def _diff_transform(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
-    Xt = X
+    Xt = _densify_sparse_unsigned(X)
 
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
@@ -113,8 +136,8 @@ def _diff_to_seq(X: pd.Series | pd.DataFrame, lags: np.array):
     if isinstance(lags, int):
         lags = [lags]
 
-    ret = [X]
-    Xd = X
+    Xd = _densify_sparse_unsigned(X)
+    ret = [Xd]
     for lag in lags:
         # converting lag to int since pandas complains if it's np.int64
         Xd = _diff_step(Xd, int(lag))
