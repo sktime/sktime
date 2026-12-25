@@ -78,7 +78,6 @@ METRIC_VALUES = [
     "rogerstanimoto",
     "russellrao",
     "seuclidean",
-    "sokalmichener",
     "sokalsneath",
     "sqeuclidean",
     "yule",
@@ -92,6 +91,8 @@ if _check_soft_dependencies("scipy<1.11.0", severity="none"):
 elif _check_soft_dependencies("scipy<1.17.0", severity="none"):
     METRIC_VALUES.append("kulczynski1")
 # kulsinski distance is no longer present after scipy 1.17
+if _check_soft_dependencies("scipy<1.17.0", severity="none"):
+    METRIC_VALUES.append("sokalmichener")
 
 
 @pytest.mark.skipif(
