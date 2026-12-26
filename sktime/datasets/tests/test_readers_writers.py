@@ -1332,6 +1332,22 @@ def test_write_panel_to_tsfile_unequal_length_mtypes(mtype, target, tmp_path):
     assert lines[lines.index("@data") + 1 :] == expected
 
 
+@pytest.mark.parametrize("mtype", ["nested_univ", "df-list"])
+@pytest.mark.parametrize("target", [None, np.array(["a", "b", "c"])])
+def test_write_panel_to_tsfile_empty_series(mtype, target, tmp_path):
+    """Test that empty series raise an error and no file is written."""
+    series = [pd.Series([1.0, 2.0]), pd.Series(dtype=float), pd.Series([3.0])]
+    if mtype == "nested_univ":
+        X = pd.DataFrame({"var_0": series})
+    else:
+        X = [pd.DataFrame({"var_0": x}) for x in series]
+
+    with pytest.raises(ValueError, match="Empty series"):
+        write_panel_to_tsfile(data=X, path=tmp_path, target=target)
+
+    assert not any(tmp_path.iterdir())
+
+
 def test_write_dataframe_to_tsfile_unequal_length_no_class_values(tmp_path):
     """Test that missing values are written as labels if only class_label is given."""
     X = pd.DataFrame({"var_0": [pd.Series([1.0, 2.0]), pd.Series([3.0])]})

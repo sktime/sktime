@@ -810,6 +810,8 @@ def write_dataframe_to_tsfile(
     else:  # Write by iterating over dataframe
         if class_value_list is not None and class_label is None:
             class_label = np.unique(class_value_list)
+        if any(len(series) == 0 for _, dim in data.items() for series in dim):
+            raise ValueError("Empty series cannot be written to a ts file.")
         file = _write_header(
             path,
             problem_name,
@@ -986,6 +988,9 @@ def write_panel_to_tsfile(
             comment=header,
         )
     else:
+        # the conversion would drop empty series and shift the labels
+        if data_metadata["is_empty"]:
+            raise ValueError("Empty series cannot be written to a ts file.")
         data = convert_to(
             data,
             to_type="nested_univ",
