@@ -108,6 +108,26 @@ def test_update_params(forecaster):
     not run_test_for_class(WINDOW_FORECASTERS),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("strategy", ["recursive", "direct", "multioutput", "dirrec"])
+def test_update_predict_single_with_future_exogenous_data(strategy):
+    """Test the refit uses only the rows of X that have a y."""
+    rng = np.random.default_rng(42)
+    X = pd.DataFrame({"x": rng.normal(size=32)})
+    y = 3 * X["x"][:30] + rng.normal(size=30)
+    fh = [1, 2]
+    forecaster = make_reduction(LinearRegression(), strategy=strategy, window_length=3)
+
+    updated = forecaster.clone().fit(y[:20], X=X[:20], fh=fh)
+    y_pred = updated.update_predict_single(y[20:], X=X[20:])
+
+    refitted = forecaster.clone().fit(y, X=X[:30], fh=fh)
+    np.testing.assert_allclose(y_pred, refitted.predict(X=X[30:]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(WINDOW_FORECASTERS),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_update_without_exogenous_data():
     """Test update without X keeps the fitted model and warns, as it cannot refit."""
     y = pd.Series(np.random.default_rng(42).normal(size=30))

@@ -915,3 +915,34 @@ def test_reducer_update_params(forecaster):
     moved = forecaster.clone().fit(y[:20], fh=fh)
     moved.update(y[20:], update_params=False)
     assert not np.allclose(moved.predict(), refitted.predict())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([DirectReductionForecaster, YfromX]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "forecaster",
+    [
+        DirectReductionForecaster(LinearRegression(), window_length=3),
+        RecursiveReductionForecaster(LinearRegression(), window_length=3),
+        YfromX(LinearRegression()),
+    ],
+)
+def test_reducer_update_with_exogenous_data(forecaster):
+    """Test update refits to all y and matching X, and keeps later rows of X."""
+    rng = np.random.default_rng(42)
+    X = pd.DataFrame({"x": rng.normal(size=32)})
+    y = pd.DataFrame({"y": 3 * X["x"][:30] + rng.normal(size=30)})
+    fh = [1, 2]
+    refitted = forecaster.clone().fit(y, X=X[:30], fh=fh)
+    expected = refitted.predict(X=X[30:])
+
+    updated = forecaster.clone().fit(y[:20], X=X[:20], fh=fh)
+    updated.update(y[20:], X=X[20:30])
+    np.testing.assert_allclose(updated.predict(X=X[30:]), expected)
+
+    # rows 30 and 31 of X have no y yet, predict uses them
+    updated = forecaster.clone().fit(y[:20], X=X[:20], fh=fh)
+    updated.update(y[20:], X=X[20:])
+    np.testing.assert_allclose(updated.predict(), expected)

@@ -30,7 +30,10 @@ def _refit_on_current_data(forecaster):
     ):
         reason = "fh is no longer fully out-of-sample"
     else:
-        forecaster._fit(y=y, X=X, fh=fh)
+        X_fit = None if X is None else X.loc[y.index]
+        forecaster._fit(y=y, X=X_fit, fh=fh)
+        # _fit stores X_fit, but later rows of X may be needed in predict
+        forecaster._cur_X = X
         return
 
     warn(
