@@ -10,7 +10,6 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 from pandas import Timedelta
-from pandas.tseries.frequencies import to_offset
 
 from sktime.utils.datetime import _coerce_duration_to_int, _to_offset_compat
 from sktime.utils.validation import (
@@ -574,7 +573,7 @@ class ForecastingHorizon:
         integers = pd.Index([date - start for date in absolute])
 
         if isinstance(absolute, (pd.PeriodIndex, pd.DatetimeIndex)):
-            integers = _coerce_duration_to_int(integers, freq=freq)
+            integers = _coerce_duration_to_int(integers, freq=absolute.freqstr)
 
         return self._new(integers, is_relative=False)
 
@@ -901,9 +900,9 @@ def _to_relative(fh: ForecastingHorizon, cutoff=None) -> ForecastingHorizon:
 
         # Coerce durations (time deltas) into integer values for given frequency
         if isinstance(absolute, (pd.PeriodIndex, pd.DatetimeIndex)):
-            relative = _coerce_duration_to_int(relative, freq=fh.freq)
+            relative = _coerce_duration_to_int(relative, freq=absolute.freqstr)
 
-        return fh._new(relative, is_relative=True, freq=fh.freq)
+        return fh._new(relative, is_relative=True, freq=fh._freq)
 
 
 # This function needs to be outside ForecastingHorizon
@@ -944,7 +943,8 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             if isinstance(r, Timedelta):
                 return r
             else:
-                return r * to_offset(fh.freq)
+                # use the offset, not fh.freq: not all offsets can be parsed from string
+                return r * fh._freq
 
         is_timestamp = isinstance(cutoff, pd.DatetimeIndex)
         # is_timelike = isinstance(cutoff, (pd.PeriodIndex, pd.DatetimeIndex))
@@ -958,7 +958,7 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             # of type month-begin, which should be supported, a ValueError is raised
             # see issue #6752 for details
             try:
-                absolute = pd.DatetimeIndex(absolute, freq=fh.freq)
+                absolute = pd.DatetimeIndex(absolute, freq=fh._freq)
             except ValueError as e:  # freq can not be set if missing values exist
                 if "not conform" in str(e):
                     absolute = pd.DatetimeIndex(absolute)
@@ -972,7 +972,7 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
         if old_tz is not None:
             absolute = absolute.tz_convert(old_tz)
 
-        return fh._new(absolute, is_relative=False, freq=fh.freq)
+        return fh._new(absolute, is_relative=False, freq=fh._freq)
 
 
 def _check_cutoff(cutoff, index):
@@ -1031,6 +1031,14 @@ def _coerce_to_period(x, freq=None):
         freq = f"{freq.n}Q"
     elif isinstance(freq, pd.offsets.YearBegin):
         freq = f"{freq.n}Y"
+    elif (
+        type(freq) is pd.DateOffset
+        and freq.kwds
+        and set(freq.kwds) <= {"months", "years"}
+    ):
+        # e.g., monthly data starting mid-month, there is no string alias for this
+        months = freq.kwds.get("months", 0) + 12 * freq.kwds.get("years", 0)
+        freq = f"{freq.n * months}M"
     return x.to_period(freq)
 
 
