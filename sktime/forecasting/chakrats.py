@@ -291,7 +291,13 @@ class ChakraTSForecaster(BaseForecaster):
             if get_cutoff(y) <= self.cutoff[0]:
                 return
             if isinstance(y.index, pd.DatetimeIndex):
-                # Sparse corrections can have a different frequency from the series.
+                # A compacted index can look regular even on a custom calendar.
+                if self.cutoff.freq is not None:
+                    cutoff = y.index[-1:].copy()
+                    cutoff.freq = self.cutoff.freq
+                    self._set_cutoff(cutoff)
+                    return
+                # Only infer from the combined window when fit supplied no offset.
                 recent = self._cur_y.index[-self._context_length :]
                 y = pd.DataFrame(index=recent.union(y.index)[-self._context_length :])
         super()._set_cutoff_from_y(y)
@@ -401,8 +407,8 @@ class ChakraTSForecaster(BaseForecaster):
         y_pred = pd.DataFrame(
             quantiles[:, :, median].T, index=index, columns=self._get_varnames()
         )
-        y_pred.index.names = self._cur_y.index.names
-        return y_pred.loc[fh.to_absolute(self.cutoff).to_pandas()]
+        wanted = fh.to_absolute_index(self.cutoff)
+        return y_pred.loc[wanted].rename_axis(self._cur_y.index.names)
 
     def _predict_quantiles(self, fh, X, alpha):
         """Forecast quantiles at ``fh``, interpolated from the native levels.
@@ -430,8 +436,8 @@ class ChakraTSForecaster(BaseForecaster):
             for a in alpha
         ]
         pred = pd.DataFrame(np.stack(values, axis=1), index=index, columns=columns)
-        pred.index.names = self._cur_y.index.names
-        return pred.loc[fh.to_absolute(self.cutoff).to_pandas()]
+        wanted = fh.to_absolute_index(self.cutoff)
+        return pred.loc[wanted].rename_axis(self._cur_y.index.names)
 
     def _predict_proba(self, fh, X, marginal=True):
         """Forecast a distribution at ``fh`` from the native quantiles.

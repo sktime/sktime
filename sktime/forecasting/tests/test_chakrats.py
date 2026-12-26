@@ -374,6 +374,33 @@ def test_chakrats_update_predict_single_sparse_corrections(remember_data, rows):
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("remember_data", [False, True])
+@pytest.mark.parametrize("revise", [False, True])
+def test_chakrats_update_keeps_custom_calendar(remember_data, revise):
+    """Compaction must not turn a holiday into a forecast date."""
+    calendar = pd.offsets.CustomBusinessDay(holidays=["2020-05-26"])
+    index = pd.date_range("2020-01-01", periods=107, freq=calendar, name="time")
+    y = pd.Series(np.arange(len(index), dtype=float), index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=remember_data).fit(y.iloc[:100])
+    assert len(f._cur_y) < 100
+
+    batch = y.iloc[100:104]
+    if revise:
+        batch = pd.concat([y.iloc[[93]] + 1, batch])
+    f.update(batch)
+
+    assert f.cutoff.freq == calendar
+    pd.testing.assert_index_equal(f.cutoff, index[103:104])
+    pd.testing.assert_index_equal(f.predict(fh=[1, 2, 3]).index, index[104:])
+    quantiles = f.predict_quantiles(fh=[1, 3], alpha=[0.1, 0.9])
+    pd.testing.assert_index_equal(quantiles.index, index[[104, 106]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_chakrats_cannot_recover_discarded_history_by_changing_config():
     """The base forecaster needs to remember the data from the start."""
     y = pd.Series(np.arange(101.0))
