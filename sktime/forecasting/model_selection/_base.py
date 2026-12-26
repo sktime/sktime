@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import check_cv
 
-from sktime.datatypes import get_cutoff, mtype_to_scitype
+from sktime.datatypes import get_cutoff, mtype_to_scitype, update_data
 from sktime.exceptions import NotFittedError
 from sktime.forecasting.base._delegate import _DelegatedForecaster
 from sktime.forecasting.model_evaluation import evaluate
@@ -320,20 +320,27 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         remember_data = self.get_config()["remember_data"]
         is_pooled = remember_data or self.update_behaviour == "full_refit"
         # numpy data has no time index, after conversion to pandas it always starts at 0
-        has_index = isinstance(y, np.ndarray) or (
-            self._y_mtype_last_seen not in ["np.ndarray", "numpy3D", "numpyflat"]
+        has_index = not (
+            isinstance(y, np.ndarray)
+            or isinstance(X, np.ndarray)
+            or self._y_mtype_last_seen in ["np.ndarray", "numpy3D", "numpyflat"]
         )
         # to tune again, all data seen must fit together in one pool
         fits_in_pool = not self.is_fitted or (
             self._pool_is_complete
-            and _has_same_format(y, self._y)
-            and _has_same_format(X, self._X)
+            and _get_format(y) == _get_format(self._y)
+            and _get_format(X) == _get_format(self._X)
         )
         self._pool_is_complete = is_pooled and has_index and fits_in_pool
+        tunes_again = self.is_fitted and self._pool_is_complete
+        freqs = _get_freqs(self._y) if tunes_again else None
         super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
         # with remember_data, the call above has already added y and X to the pool
         if self._pool_is_complete and not remember_data:
             self._update_stream_data_pool(y, X)
+        # dates need a frequency in fit, they lose it if there is a gap between batches
+        if tunes_again:
+            self._pool_is_complete = _get_freqs(self._y) <= freqs
 
     def _update(self, y, X=None, update_params=True):
         """Update time series to incremental training data.
@@ -365,7 +372,7 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         # in a backtest, y can end before data seen earlier, which must not be used
         if tune_again and self._pool_is_complete and _ends_with(self._y, y):
             y, X = self._y, self._X
-            if isinstance(X, pd.DataFrame) and isinstance(y, (pd.Series, pd.DataFrame)):
+            if X is not None:
                 # X can have more rows than y, such as those of the horizon
                 X = X.loc[y.index]
             self._fit(y=y, X=X, fh=self._fh)
@@ -374,9 +381,11 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
                 warn(
                     f"update of {self.__class__.__name__} did not tune again, it only "
                     "updated the best forecaster. To tune again on all data seen, y "
-                    "and X must have a time index and the same type and columns as in "
-                    "fit, X must be passed every time or never, y must not end before "
-                    "data seen earlier, and update_behaviour must not change.",
+                    "and X must not be numpy arrays, also not inside the forecaster, "
+                    "and must have the same type, columns, index type and level names "
+                    "as in fit. X must be passed every time or never, dates must have "
+                    "no gaps, no series in y may end before data seen earlier, and "
+                    "update_behaviour must not change.",
                     obj=self,
                 )
             self.best_forecaster_.update(y=y, X=X, update_params=update_params)
@@ -395,16 +404,41 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         return self._predict(fh=fh, X=X)
 
 
-def _has_same_format(data, pool):
-    """Check that data has the type and columns of pool, or that both are None."""
-    if isinstance(data, pd.DataFrame) and isinstance(pool, pd.DataFrame):
-        return data.columns.equals(pool.columns)
-    return type(data) is type(pool)
+def _get_format(data):
+    """Get what must be the same in data to combine it: types, columns, level names."""
+    data = update_data(data)  # converts to a format of the pool
+    if data is None:
+        return None
+    is_panel = isinstance(data.index, pd.MultiIndex)
+    levels = data.index.levels if is_panel else [data.index]
+    return (
+        type(data),
+        list(data.columns) if isinstance(data, pd.DataFrame) else None,
+        [level.dtype for level in levels],
+        list(data.index.names) if is_panel else None,
+    )
+
+
+def _get_freqs(data):
+    """Get the set of frequencies of all series in data, None if there is none."""
+    data = update_data(data)  # converts to a format of the pool
+    times = data.index.get_level_values(-1)
+    if not isinstance(times, pd.DatetimeIndex):
+        return {None}
+    levels = list(range(data.index.nlevels - 1))
+    series = data.groupby(level=levels).indices.values() if levels else [slice(None)]
+    # infer_freq needs at least 3 dates
+    return {pd.infer_freq(times[i]) if len(times[i]) > 2 else None for i in series}
 
 
 def _ends_with(pool, y):
-    """Check that y ends at the last time point of pool, always true for numpy."""
-    return isinstance(pool, np.ndarray) or get_cutoff(y) == get_cutoff(pool)
+    """Check that y, or each series in y, ends at its last time point in pool."""
+    y = update_data(y)  # converts to a format of the pool
+    if isinstance(y.index, pd.MultiIndex):
+        levels = list(range(y.index.nlevels - 1))
+        ends = y.groupby(level=levels).tail(1).index
+        return ends.isin(pool.groupby(level=levels).tail(1).index).all()
+    return get_cutoff(y) == get_cutoff(pool)
 
 
 def _fit_and_score(params, meta):
