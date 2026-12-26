@@ -910,7 +910,7 @@ def test_reducer_update_params(forecaster):
     updated = forecaster.clone().fit(y[:20], fh=fh)
     updated.update(y[20:])
     refitted = forecaster.clone().fit(y, fh=fh)
-    np.testing.assert_allclose(updated.predict(), refitted.predict())
+    pd.testing.assert_frame_equal(updated.predict(), refitted.predict())
 
     moved = forecaster.clone().fit(y[:20], fh=fh)
     moved.update(y[20:], update_params=False)
@@ -940,9 +940,9 @@ def test_reducer_update_with_exogenous_data(forecaster):
 
     updated = forecaster.clone().fit(y[:20], X=X[:20], fh=fh)
     updated.update(y[20:], X=X[20:30])
-    np.testing.assert_allclose(updated.predict(X=X[30:]), expected)
+    pd.testing.assert_frame_equal(updated.predict(X=X[30:]), expected)
 
     # rows 30 and 31 of X have no y yet, predict uses them
     updated = forecaster.clone().fit(y[:20], X=X[:20], fh=fh)
     updated.update(y[20:], X=X[20:])
-    np.testing.assert_allclose(updated.predict(), expected)
+    pd.testing.assert_frame_equal(updated.predict(), expected)

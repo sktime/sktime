@@ -97,7 +97,7 @@ def test_update_params(forecaster):
     updated = forecaster.clone().fit(y[:20], fh=fh)
     updated.update(y[20:])
     refitted = forecaster.clone().fit(y, fh=fh)
-    np.testing.assert_allclose(updated.predict(), refitted.predict())
+    pd.testing.assert_series_equal(updated.predict(), refitted.predict())
 
     moved = forecaster.clone().fit(y[:20], fh=fh)
     moved.update(y[20:], update_params=False)
@@ -121,7 +121,7 @@ def test_update_predict_single_with_future_exogenous_data(strategy):
     y_pred = updated.update_predict_single(y[20:], X=X[20:])
 
     refitted = forecaster.clone().fit(y, X=X[:30], fh=fh)
-    np.testing.assert_allclose(y_pred, refitted.predict(X=X[30:]))
+    pd.testing.assert_series_equal(y_pred, refitted.predict(X=X[30:]))
 
 
 @pytest.mark.skipif(
