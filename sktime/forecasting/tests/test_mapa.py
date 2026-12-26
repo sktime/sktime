@@ -239,3 +239,24 @@ def test_invalid_aggregation_levels(invalid_level):
     """Test that invalid aggregation levels raise appropriate errors."""
     with pytest.raises(ValueError):
         MAPAForecaster(aggregation_levels=[invalid_level])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MAPAForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_multiplicative_components_and_forecast_have_data_scale(sample_data):
+    """Test that multiplicative trend and forecasts have the scale of the data.
+
+    Failure case: STL was fitted on the original series, but its components were
+    transformed with exp, so forecasts were too large by many orders of magnitude.
+    """
+    lower, upper = 0.5 * sample_data.min().item(), 2 * sample_data.max().item()
+    forecaster = MAPAForecaster(sp=6, decompose_type="multiplicative")
+
+    decomposed, seasonal_enabled, _ = forecaster._decompose(sample_data, level=1)
+    assert seasonal_enabled
+    assert decomposed["value_trend"].between(lower, upper).all()
+
+    y_pred = forecaster.fit(sample_data, fh=[1, 2, 3]).predict()
+    assert y_pred["value"].between(lower, upper).all()

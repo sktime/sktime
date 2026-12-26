@@ -400,7 +400,12 @@ class MAPAForecaster(BaseForecaster):
                     low_pass_jump=1,
                 )
 
-                stl.fit(series)
+                if self.decompose_type == "multiplicative":
+                    # STL is additive, so it is fitted on the log scale.
+                    # The components are transformed back with exp below.
+                    stl.fit(np.log(series))
+                else:
+                    stl.fit(series)
 
                 trend = stl.trend_
                 seasonal = stl.seasonal_
