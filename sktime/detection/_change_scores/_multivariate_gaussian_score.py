@@ -44,11 +44,17 @@ def _likelihood_ratio_expected_value(n, k, p):
 
 
 def _bartlett_corrections(seq_lengths, cut_points, dimension):
-    """Compute Bartlett correction factors."""
+    """Compute Bartlett correction factors.
+
+    The factors scale the score so that its expected value under no change equals
+    the degrees of freedom of its asymptotic chi-squared distribution.
+    """
+    # p mean parameters and p * (p + 1) / 2 covariance parameters
+    degrees_of_freedom = dimension * (dimension + 3.0) / 2.0
     corrections = np.zeros((len(seq_lengths), 1))
     for i in range(len(seq_lengths)):
         g = _likelihood_ratio_expected_value(seq_lengths[i], cut_points[i], dimension)
-        corrections[i, 0] = dimension * (dimension + 3.0) / g
+        corrections[i, 0] = degrees_of_freedom / g
     return corrections
 
 

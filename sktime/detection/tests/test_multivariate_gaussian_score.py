@@ -35,3 +35,21 @@ def test_likelihood_ratio_expected_value(n, k, p):
     standard_error = scores.std() / np.sqrt(len(scores))
     expected = _likelihood_ratio_expected_value(n, k, p)
     assert abs(scores.mean() - expected) < 4 * standard_error
+
+
+@pytest.mark.parametrize("n, k, p", CUTS)
+def test_bartlett_correction_matches_degrees_of_freedom(n, k, p):
+    """Test that corrected scores have the mean of the chi-squared distribution."""
+    scores = _simulate_scores(n, k, p, apply_bartlett_correction=True)
+    standard_error = scores.std() / np.sqrt(len(scores))
+    degrees_of_freedom = MultivariateGaussianScore().get_model_size(p)
+    assert abs(scores.mean() - degrees_of_freedom) < 4 * standard_error
+
+
+def test_bartlett_correction_vanishes_for_long_segments():
+    """Test that the correction has little effect with many samples."""
+    X = np.random.default_rng(0).normal(size=(20000, 2))
+    cuts = [[0, 10000, 20000]]
+    raw = MultivariateGaussianScore(apply_bartlett_correction=False).evaluate(X, cuts)
+    corrected = MultivariateGaussianScore().evaluate(X, cuts)
+    np.testing.assert_allclose(corrected, raw, rtol=1e-2)
