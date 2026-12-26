@@ -12,10 +12,11 @@ from sktime.tests.test_switch import run_test_for_class
     not run_test_for_class(LaplaceCost),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_laplace_cost_finite_on_constant_column():
+@pytest.mark.parametrize("dtype", ["float16", "float32", "float64"])
+def test_laplace_cost_finite_on_constant_column(dtype):
     """Constant columns give a finite cost, and do not affect other columns."""
-    varying = np.arange(10.0).reshape(-1, 1)
-    X = np.hstack([np.full((10, 1), 3.0), varying])
+    varying = np.arange(10, dtype=dtype).reshape(-1, 1)
+    X = np.hstack([np.full_like(varying, 3), varying])
     cuts = np.array([[0, 10], [2, 7]])
 
     costs = LaplaceCost().evaluate(X, cuts)

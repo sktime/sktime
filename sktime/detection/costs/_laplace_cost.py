@@ -35,7 +35,8 @@ def _laplace_cost_mle_params(starts, ends, X):
         centered_X = segment - mle_locations[np.newaxis, :]
         mle_scales = np.mean(np.abs(centered_X), axis=0)
         # constant columns have zero scale, avoid log(0) and 0 / 0
-        mle_scales = truncate_below(mle_scales, 1e-16)
+        # float64, as numba in truncate_below does not support all float dtypes
+        mle_scales = truncate_below(mle_scales.astype(np.float64), 1e-16)
         costs[i, :] = -2.0 * _laplace_log_likelihood(centered_X, mle_scales)
 
     return costs
