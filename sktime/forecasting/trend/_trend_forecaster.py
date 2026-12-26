@@ -5,6 +5,7 @@
 __author__ = ["tensorflow-as-tf", "mloning", "aiwalter", "fkiraly"]
 __all__ = ["TrendForecaster"]
 
+import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.linear_model import LinearRegression
@@ -96,6 +97,7 @@ class TrendForecaster(BaseForecaster):
         -------
         self : returns an instance of self.
         """
+        self._cur_y = y
         if self.regressor is None:
             self.regressor_ = LinearRegression(fit_intercept=True)
         else:
@@ -111,6 +113,70 @@ class TrendForecaster(BaseForecaster):
 
         # fit regressor
         self.regressor_.fit(X_sklearn, y.iloc[:, 0])
+        return self
+
+    def update(self, y, X=None, update_params=True):
+        """Update cutoff value and, optionally, fitted parameters.
+
+        Overrides ``BaseForecaster.update`` so raw ``np.ndarray`` batches are
+        appended after the existing index instead of being treated as index
+        ``0..len(y)-1`` revisions.
+        """
+        if (
+            isinstance(y, np.ndarray)
+            and y.size > 0
+            and self.is_fitted
+            and not self._is_vectorized
+        ):
+            cur_y = getattr(self, "_cur_y", None)
+            if (
+                cur_y is not None
+                and cur_y.shape[1] == 1
+                and (y.ndim == 1 or (y.ndim == 2 and y.shape[1] == 1))
+                and pd.api.types.is_integer_dtype(cur_y.index)
+            ):
+                step = (
+                    cur_y.index.step
+                    if isinstance(cur_y.index, pd.RangeIndex)
+                    else 1
+                )
+                start = int(cur_y.index[-1]) + step
+                index = pd.RangeIndex(
+                    start=start, stop=start + len(y) * step, step=step
+                )
+                y = pd.DataFrame(y, index=index, columns=cur_y.columns)
+        return super().update(y=y, X=X, update_params=update_params)
+
+    def _update(self, y, X=None, update_params=True):
+        """Update cutoff value and, optionally, fitted parameters.
+
+        Parameters
+        ----------
+        y : pd.DataFrame
+            Target time series with which to update the forecaster.
+        X : pd.DataFrame, default=None
+            Exogenous variables are ignored.
+        update_params : bool, default=True
+            Whether model parameters should be updated.
+
+        Returns
+        -------
+        self : returns an instance of self.
+        """
+        from sktime.datatypes import update_data
+
+        if (
+            y.shape[1] == 1
+            and self._cur_y.shape[1] == 1
+            and y.columns[0] != self._cur_y.columns[0]
+        ):
+            y = y.copy()
+            y.columns = self._cur_y.columns
+
+        self._cur_y = update_data(self._cur_y, y)
+        if update_params:
+            self._fit(y=self._cur_y, X=X, fh=self._fh)
+            self._set_cutoff_from_y(self._cur_y)
         return self
 
     def _predict(self, fh=None, X=None):
