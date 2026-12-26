@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.utils import check_random_state
 
+from sktime.datatypes import VectorizedDF
 from sktime.transformations.base import BaseTransformer
 
 
@@ -52,6 +53,11 @@ class Imputer(BaseTransformer):
         The following methods, fit non-trivially to the data seen in ``fit``:
         "drift", "mean", "median", "random". All other methods
         do not depend on values seen in ``fit``.
+
+        ``transform`` also accepts panels with instances not seen in ``fit``.
+        Those instances use the method applied to the data given to
+        ``transform``; for ``mean`` and ``median``, an instance or column with
+        no observed values remains missing.
 
     missing_values : str, int, float, regex, list, or None, default=None
         Value to consider as `np.nan`` and impute, passed to ``DataFrame.replace``
@@ -247,9 +253,9 @@ class Imputer(BaseTransformer):
             elif self.method in ["pad", "ffill"]:
                 X = X.groupby(level=X_group_levels).ffill()
             elif self.method == "mean":
-                X = X.fillna(value=self._mean)
+                X = self._fillna_with_stat(X, self._mean, X_group_levels)
             elif self.method == "median":
-                X = X.fillna(value=self._median)
+                X = self._fillna_with_stat(X, self._median, X_group_levels)
             else:
                 raise AssertionError("Code should not be reached")
 
@@ -283,6 +289,73 @@ class Imputer(BaseTransformer):
             X = X.ffill().bfill()
 
             return X
+
+    def _fillna_with_stat(self, X, fit_stat, levels):
+        """Fill missing values with fitted per-instance statistics.
+
+        Instances not seen in fit use the statistic of the data given to
+        transform.
+        """
+        transform_stat = X.groupby(level=levels).transform(self.method)
+        fitted_stat = fit_stat.reindex(X.index.droplevel(-1))
+        fitted_stat.index = X.index
+        return X.fillna(value=fitted_stat.combine_first(transform_stat))
+
+    def _vectorize(self, methodname, **kwargs):
+        if methodname == "transform":
+            X = kwargs.get("X")
+            X_schema = X[1] if X is not None else None
+            fitted = getattr(self, "transformers_", None)
+            if (
+                X_schema is not None
+                and fitted is not None
+                and not self._same_instance_index(X_schema, fitted)
+            ):
+                return self._transform_by_instance(kwargs)
+        return super()._vectorize(methodname, **kwargs)
+
+    @staticmethod
+    def _same_instance_index(X_schema, fitted):
+        row_ix = X_schema.get_iter_indices()[0]
+        return (
+            row_ix is not None and fitted.shape[1] == 1 and fitted.index.equals(row_ix)
+        )
+
+    @staticmethod
+    def _fitted_transformer(fitted, key):
+        try:
+            row = fitted.loc[key]
+        except KeyError:
+            return None
+        return row.iloc[0] if hasattr(row, "iloc") else row
+
+    def _transform_by_instance(self, kwargs):
+        """Transform each instance, reusing fitted models for seen instances."""
+        X_inner, X_schema = kwargs.get("X")
+        y = kwargs.get("y")
+        y_data, y_schema = y if y is not None else (None, None)
+        y_by_key = None
+        if isinstance(y_schema, VectorizedDF):
+            y_by_key = {
+                key: y_inst
+                for key, _, y_inst in y_schema.items(
+                    X=y_data, iterate_as=y_schema.iterate_as, iterate_cols=False
+                )
+            }
+        fitted = self.transformers_
+        Xts = []
+        for key, _, inst in X_schema.items(
+            X=X_inner,
+            iterate_as=X_schema.iterate_as,
+            iterate_cols=X_schema.iterate_cols,
+        ):
+            y_inst = y_by_key.get(key) if y_by_key is not None else y_data
+            est = self._fitted_transformer(fitted, key)
+            if est is None:
+                est = self.clone()
+                est.fit(inst, y_inst)
+            Xts.append(est.transform(inst, y_inst))
+        return X_schema.reconstruct(Xts, overwrite_index=False)
 
     def _check_method(self):
         method = self.method
@@ -331,7 +404,10 @@ class Imputer(BaseTransformer):
         """
         rng = check_random_state(self.random_state)
         if (z.dropna() % 1 == 0).all():
-            return lambda size, low=z.min(), high=z.max(): rng.randint(
+            low, high = z.min(), z.max()
+            if low == high:
+                return lambda size, value=low: np.full(size, value)
+            return lambda size, low=low, high=high: rng.randint(
                 low=low, high=high, size=size
             )
         else:
@@ -356,6 +432,10 @@ class Imputer(BaseTransformer):
         """
         from sktime.forecasting.base import ForecastingHorizon
 
+        X_fit = self._X
+        if self.missing_values:
+            X_fit = X_fit.replace(to_replace=self.missing_values, value=np.nan)
+
         for col in X.columns:
             if _has_missing_values(X[col]):
                 # define fh based on index of missing values
@@ -365,7 +445,7 @@ class Imputer(BaseTransformer):
                 # fill NaN before fitting with ffill and backfill (heuristic)
 
                 self._forecaster.fit(
-                    y=self._X[col].ffill().bfill(),
+                    y=X_fit[col].ffill().bfill(),
                     X=self._y[col].ffill().bfill() if self._y is not None else None,
                     fh=fh,
                 )
