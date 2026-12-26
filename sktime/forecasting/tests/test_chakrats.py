@@ -389,6 +389,91 @@ def test_chakrats_cannot_recover_discarded_history_by_changing_config():
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_chakrats_panel_rejects_entire_update_before_changing_any_series():
+    """An unsafe correction in the last series must not update the first series."""
+
+    def panel(a, b):
+        index = pd.MultiIndex.from_tuples(
+            [("A", t) for t in a] + [("B", t) for t in b], names=["id", "time"]
+        )
+        return pd.DataFrame({"y": index.get_level_values("time").astype(float)}, index)
+
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(panel(range(72, 80), range(80)))
+    children = f.forecasters_.iloc[:, 0]
+    before = [(c.cutoff.copy(), c._cur_y.copy()) for c in children]
+    cutoff = f.cutoff.copy()
+    with pytest.raises(ValueError, match="remember_data=True"):
+        f.update(panel([80], [0, 80]))
+    pd.testing.assert_index_equal(f.cutoff, cutoff)
+    for child, (previous, data) in zip(children, before):
+        pd.testing.assert_index_equal(child.cutoff, previous)
+        pd.testing.assert_frame_equal(child._cur_y, data)
+
+    f.update(panel([80], [80]))
+    assert f.cutoff[0] == 80
+    assert all(c.cutoff[0] == 80 for c in f.forecasters_.iloc[:, 0])
+    f.update(panel([78], [76]))
+    assert f.cutoff[0] == 80
+
+    f.set_config(remember_data=True)
+    with pytest.raises(ValueError, match="remember_data"):
+        f.update(panel([81], [81]))
+    assert f.cutoff[0] == 80
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("remember_data", [False, True])
+def test_chakrats_array_updates_preserve_fitted_columns(remember_data):
+    """An unlabelled batch appends positionally to named targets and covariates."""
+    index = pd.date_range("2020-01-01", periods=107, freq="D")
+    y = pd.Series(np.arange(107.0), index=index, name="sales")
+    X = pd.DataFrame({"temp": y / 2, "wind": y / 4}, index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=remember_data).fit(y.iloc[:100], X=X.iloc[:100])
+    f.update(y.iloc[100:104].to_numpy(), X=X.iloc[100:104].to_numpy())
+
+    assert list(f._cur_y.columns) == ["sales"]
+    assert list(f._cur_X.columns) == ["temp", "wind"]
+    assert list(f._get_varnames()) == ["sales"]
+    assert isinstance(f.predict(fh=[1], X=X.iloc[104:]), np.ndarray)
+
+    # An indexed target supplies the dates for a positional covariate correction.
+    X.iloc[99, 0] = -1.25
+    f.update(y.iloc[[99]], X=X.iloc[[99]].to_numpy())
+    pd.testing.assert_index_equal(f._cur_X.index, f._cur_y.index)
+    assert f._cur_X.loc[index[99], "temp"] == -1.25
+    refit = f.clone().fit(y.iloc[:104], X=X.iloc[:104])
+    future = X.iloc[104:]
+    actual = f.predict(fh=[1, 2, 3], X=future)
+    expected = refit.predict(fh=[1, 2, 3], X=future)
+    pd.testing.assert_series_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_array_panel_appends_to_each_series():
+    """Each array slice starts after the corresponding forecaster's cutoff."""
+    y = np.arange(208.0).reshape(2, 1, 104)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(y[:, :, :100]).update(y[:, :, 100:])
+    for i, child in enumerate(f.forecasters_.iloc[:, 0]):
+        assert child.cutoff[0] == 103
+        np.testing.assert_array_equal(child._cur_y.iloc[-8:, 0], y[i, 0, -8:])
+    np.testing.assert_allclose(
+        f.predict(fh=[1, 2]), f.clone().fit(y).predict(fh=[1, 2])
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("dated", [False, True])
 def test_chakrats_array_updates_append_after_compaction(dated):
     """Unlabelled batches append even though their converted index starts at zero."""

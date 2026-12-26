@@ -213,44 +213,82 @@ class ChakraTSForecaster(BaseForecaster):
         if len(self._cur_y) < len(y) or self._window_start is not None:
             self._window_start = y.index[-self._context_length]
 
-    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
-        """Reject unsafe revisions before the base class changes metadata or cutoff."""
-        from sktime.datatypes import get_cutoff
+    def _validate_update(self, y, has_X):
+        """Check every series before the parent or any child commits an update."""
+        from sktime.datatypes import get_cutoff, prepare_VectorizedDF
 
-        updating = y is not None and self.is_fitted and not self._is_vectorized
-        if updating:
-            if self._remember_data != self.get_config()["remember_data"]:
-                raise ValueError("Refit after changing remember_data.")
-            if (X is None) != (self._cur_X is None):
-                raise ValueError(
-                    "update needs X exactly when fit had X, so the covariates stay "
-                    "aligned with the targets"
-                )
-            if (
-                self._window_start is not None
-                and not self._remember_data
-                and not isinstance(y, np.ndarray)
-                and get_cutoff(y, reverse_order=True) < self._window_start
-            ):
-                raise ValueError(
-                    f"Cannot revise observations before {self._window_start}. "
-                    "Call set_config(remember_data=True) before fit to retain "
-                    "the full history."
-                )
+        # Panel fits clone the parent configuration into each series forecaster.
+        fitted = self.forecasters_.iat[0, 0] if self._is_vectorized else self
+        if fitted._remember_data != self.get_config()["remember_data"]:
+            raise ValueError("Refit after changing remember_data.")
+        if self._is_vectorized:
+            schema, frame = prepare_VectorizedDF(
+                y, is_scitype=self._y_schema.is_scitype
+            )
+            children = self.forecasters_.iloc[:, 0]
+            if not schema.get_iter_indices()[0].equals(children.index):
+                raise ValueError("Update series must match the fitted series in order.")
+            for child, (_, _, part) in zip(children, schema.items(frame)):
+                child._validate_update(part, has_X)
+            return
+        if has_X != (self._cur_X is not None):
+            raise ValueError(
+                "update needs X exactly when fit had X, so the covariates stay "
+                "aligned with the targets"
+            )
+        if (
+            self._window_start is not None
+            and not self._remember_data
+            and get_cutoff(y, reverse_order=True) < self._window_start
+        ):
+            raise ValueError(
+                f"Cannot revise observations before {self._window_start}. "
+                "Call set_config(remember_data=True) before fit to retain "
+                "the full history."
+            )
+
+    def _array_batch(self, data, *, target):
+        """Append positional values using each fitted series' dates and columns."""
+        if self._is_vectorized:
+            children = self.forecasters_.iloc[:, 0]
+            if data.ndim != 3 or len(data) != len(children):
+                raise ValueError("Expected one array slice per fitted series.")
+            frames = [
+                child._array_batch(batch.T, target=target)
+                for child, batch in zip(children, data)
+            ]
+            return pd.concat(
+                frames, keys=children.index, names=self._y_schema.X_mi_index_names
+            )
+        history = self._cur_y if target else self._cur_X
+        steps = ForecastingHorizon(range(1, len(data) + 1))
+        index = steps.to_absolute_index(self.cutoff)
+        return pd.DataFrame(data, index=index, columns=history.columns)
+
+    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
+        """Check revisions before the base class changes metadata or cutoff."""
+        array_type = None
+        if y is not None and self.is_fitted:
+            if isinstance(y, np.ndarray):
+                array_type = "numpy3D" if y.ndim == 3 else "np.ndarray"
+                y = self._array_batch(y, target=True)
+            self._validate_update(y, X is not None)
+            if isinstance(X, np.ndarray):
+                X = self._array_batch(X, target=False)
+                if isinstance(y, (pd.Series, pd.DataFrame)) and len(X) == len(y):
+                    X.index = y.index
         result = super()._check_X_y(X, y, y_inner_mtype, multivariate)
-        if updating and isinstance(y, np.ndarray):
-            # Unindexed batches append. Conversion otherwise starts each at zero.
-            X_inner, y_inner, _, _ = result
-            for data, frame in ((y, y_inner), (X, X_inner)):
-                if isinstance(data, np.ndarray):
-                    steps = ForecastingHorizon(range(1, len(frame) + 1))
-                    frame.index = steps.to_absolute_index(self.cutoff)
+        if array_type:
+            # Predictions follow the last input's container, even after labelling.
+            self._y_metadata["mtype"] = self._y_mtype_last_seen = array_type
         return result
 
     def _set_cutoff_from_y(self, y):
         """Use the series frequency before update_predict_single validates fh."""
-        if self.is_fitted and not self._is_vectorized:
-            if y.index[-1] <= self.cutoff[0]:
+        from sktime.datatypes import get_cutoff
+
+        if self.is_fitted:
+            if get_cutoff(y) <= self.cutoff[0]:
                 return
             if isinstance(y.index, pd.DatetimeIndex):
                 # Sparse corrections can have a different frequency from the series.
