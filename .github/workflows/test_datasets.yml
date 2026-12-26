@@ -4,6 +4,8 @@ on:
     - cron: 0 0 1 * *
   workflow_call:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test_internal_data:
     if: ${{ github.repository == 'sktime/sktime' }}
