@@ -454,7 +454,8 @@ def test_chakrats_panel_rejects_entire_update_before_changing_any_series():
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize("remember_data", [False, True])
-def test_chakrats_panel_checks_calendar_before_update(remember_data):
+@pytest.mark.parametrize("saturday", ["2020-05-16", "2020-05-23"])
+def test_chakrats_panel_checks_calendar_before_update(remember_data, saturday):
     """An off-calendar date in the last series must leave the whole panel intact."""
     days = pd.bdate_range(end="2020-05-22", periods=80)
     index = pd.MultiIndex.from_product([["A", "B"], days], names=["id", "time"])
@@ -470,7 +471,7 @@ def test_chakrats_panel_checks_calendar_before_update(remember_data):
         return pd.DataFrame({"y": [80.0, 160.0]}, index=rows)
 
     with pytest.raises(ValueError):
-        f.update(batch("2020-05-23"))  # Saturday
+        f.update(batch(saturday))
     pd.testing.assert_index_equal(f.cutoff, cutoff)
     if remember_data:
         pd.testing.assert_frame_equal(f._y, y)
@@ -482,6 +483,30 @@ def test_chakrats_panel_checks_calendar_before_update(remember_data):
     for child in f.forecasters_.iloc[:, 0]:
         assert child.cutoff[0] == pd.Timestamp("2020-05-25")
         assert child.cutoff.freq == days.freq
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_rejects_holiday_inside_sparse_batch():
+    """An on-calendar final date must not hide an earlier holiday in the batch."""
+    calendar = pd.offsets.CustomBusinessDay(holidays=["2020-05-26"])
+    index = pd.date_range(end="2020-05-29", periods=80, freq=calendar)
+    y = pd.Series(np.arange(len(index), dtype=float), index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(y)
+    before = f._cur_y.copy()
+    dates = pd.to_datetime(["2020-05-25", "2020-05-26", "2020-06-01"])
+    batch = pd.Series([1.0, 2.0, 3.0], index=dates)
+    with pytest.raises(ValueError, match="calendar"):
+        f.update(batch)
+    pd.testing.assert_frame_equal(f._cur_y, before)
+    assert f.cutoff[0] == index[-1]
+
+    f.update(batch.iloc[[0, 2]])
+    assert f.cutoff[0] == dates[-1]
+    assert f.cutoff.freq == calendar
 
 
 @pytest.mark.skipif(
@@ -545,7 +570,8 @@ def test_chakrats_array_covariates_follow_interleaved_targets():
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_chakrats_array_covariates_cannot_cross_panel_boundaries():
+@pytest.mark.parametrize("length", [1, 2, 3])
+def test_chakrats_array_covariates_cannot_cross_panel_boundaries(length):
     """Equal total lengths do not imply one covariate row per target row."""
     index = pd.MultiIndex.from_product([["A", "B"], range(80)])
     y = pd.DataFrame({"y": np.arange(len(index), dtype=float)}, index=index)
@@ -554,9 +580,34 @@ def test_chakrats_array_covariates_cannot_cross_panel_boundaries():
     rows = pd.MultiIndex.from_tuples([("A", 80), ("B", 80), ("B", 81), ("B", 82)])
     batch = pd.DataFrame({"y": [80.0, 160.0, 161.0, 162.0]}, index=rows)
     with pytest.raises(ValueError, match="length for each series"):
-        f.update(batch, X=np.arange(4.0).reshape(2, 1, 2))
+        f.update(batch, X=np.zeros((2, 1, length)))
     assert f.cutoff[0] == 79
     assert all(child.cutoff[0] == 79 for child in f.forecasters_.iloc[:, 0])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("length", [1, 3])
+def test_chakrats_array_covariates_require_one_row_per_target(length):
+    """A positional batch cannot supply dates for missing or extra covariates."""
+    index = pd.date_range("2020-01-01", periods=84, freq="D")
+    y = pd.Series(np.arange(len(index), dtype=float), index=index)
+    X = y.to_frame("x")
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=True).fit(y.iloc[:80], X=X.iloc[:80])
+    before_y, before_X = f._cur_y.copy(), f._cur_X.copy()
+    with pytest.raises(ValueError, match="length for each series"):
+        f.update(y.iloc[[78, 80]], X=np.zeros((length, 1)))
+    assert f.cutoff[0] == index[79]
+    pd.testing.assert_frame_equal(f._cur_y, before_y)
+    pd.testing.assert_frame_equal(f._cur_X, before_X)
+    pd.testing.assert_frame_equal(f._X, X.iloc[:80])
+
+    # Explicit dates disambiguate update rows and known future rows.
+    result = f.update_predict_single(y.iloc[[80]], fh=[1, 3], X=X.iloc[80:])
+    pd.testing.assert_index_equal(result.index, index[[81, 83]])
 
 
 @pytest.mark.skipif(

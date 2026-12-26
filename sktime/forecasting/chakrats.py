@@ -70,9 +70,12 @@ class ChakraTSForecaster(BaseForecaster):
         compacted, ``update`` raises ``ValueError`` for revisions before the
         most recent window. To revise earlier observations, call
         ``set_config(remember_data=True)`` before ``fit``. Arrays without
-        time stamps are appended after the cutoff. For panel updates, series
-        must first appear in fitted order in both targets and covariates.
-        Rows from different series may be interleaved.
+        time stamps are appended after the cutoff. NumPy covariates must
+        have one row per updated target in each series. Use a dated
+        DataFrame to supply additional future covariates. Dates must be
+        on the fitted calendar, including corrections. For panel updates,
+        series must first appear in fitted order in both targets and
+        covariates. Rows from different series may be interleaved.
     device : str, default="cpu"
         Device for inference, e.g., ``"cpu"``, ``"cuda"`` or ``"mps"``.
     license_accepted : bool, default=False
@@ -226,17 +229,25 @@ class ChakraTSForecaster(BaseForecaster):
 
     def _calendar_cutoff(self, index):
         """Build a cutoff on the fitted calendar without changing estimator state."""
-        if not isinstance(index, pd.DatetimeIndex) or self.cutoff.freq is None:
+        freq = getattr(self.cutoff, "freq", None)
+        if not isinstance(index, pd.DatetimeIndex) or freq is None:
             return None
+        # Sparse corrections may have no frequency or a different one. Check
+        # each date, including revisions that leave the cutoff unchanged.
+        if index.freq != freq:
+            for date in index:
+                if pd.isna(date) or not freq.is_on_offset(date):
+                    raise ValueError(
+                        f"Update date {date} is outside the fitted calendar ({freq})."
+                    )
         if index[-1] <= self.cutoff[0]:
             return self.cutoff
-        # Assigning the offset also checks that the new date is on the calendar.
         cutoff = index[-1:].copy()
-        cutoff.freq = self.cutoff.freq
+        cutoff.freq = freq
         return cutoff
 
     def _validate_update(self, y, has_X):
-        """Check every series before the parent or any child commits an update."""
+        """Validate all series and return their time indices for positional X."""
         from sktime.datatypes import get_cutoff
 
         # Panel fits clone the parent configuration into each series forecaster.
@@ -246,11 +257,14 @@ class ChakraTSForecaster(BaseForecaster):
         if self._is_vectorized:
             schema, frame = self._check_panel_order(y)
             children = self.forecasters_.iloc[:, 0]
-            for child, (_, _, part) in zip(children, schema.items(frame), strict=True):
-                child._validate_update(part, has_X)
-            return
+            # The grouped indices preserve row order within interleaved series.
+            parts = zip(children, schema.items(frame), strict=True)
+            return [
+                child._validate_update(part, has_X) for child, (_, _, part) in parts
+            ]
         # A late calendar error would leave earlier series partially updated.
-        self._calendar_cutoff(getattr(y, "index", None))
+        index = getattr(y, "index", None)
+        self._calendar_cutoff(index)
         if has_X != (self._cur_X is not None):
             raise ValueError(
                 "update needs X exactly when fit had X, so the covariates stay "
@@ -267,22 +281,31 @@ class ChakraTSForecaster(BaseForecaster):
                 "the full history."
             )
 
-    def _array_batch(self, data, *, target):
-        """Append positional values using each fitted series' dates and columns."""
+        return index
+
+    def _array_batch(self, data, *, target, index=None):
+        """Append array targets or align array covariates to the target dates."""
         if self._is_vectorized:
             children = self.forecasters_.iloc[:, 0]
             if data.ndim != 3 or len(data) != len(children):
                 raise ValueError("Expected one array slice per fitted series.")
+            indices = [None] * len(children) if target else index
             frames = [
-                child._array_batch(batch.T, target=target)
-                for child, batch in zip(children, data)
+                child._array_batch(batch.T, target=target, index=dates)
+                for child, batch, dates in zip(children, data, indices, strict=True)
             ]
             return pd.concat(
                 frames, keys=children.index, names=self._y_schema.X_mi_index_names
             )
         history = self._cur_y if target else self._cur_X
-        steps = ForecastingHorizon(range(1, len(data) + 1))
-        index = steps.to_absolute_index(self.cutoff)
+        if target:
+            steps = ForecastingHorizon(range(1, len(data) + 1))
+            index = steps.to_absolute_index(self.cutoff)
+        elif index is None or len(data) != len(index):
+            raise ValueError(
+                "NumPy X and y must match in length for each series. "
+                "Use a dated DataFrame for additional future covariates."
+            )
         return pd.DataFrame(data, index=index, columns=history.columns)
 
     def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
@@ -292,21 +315,9 @@ class ChakraTSForecaster(BaseForecaster):
             if isinstance(y, np.ndarray):
                 array_type = "numpy3D" if y.ndim == 3 else "np.ndarray"
                 y = self._array_batch(y, target=True)
-            self._validate_update(y, X is not None)
+            index = self._validate_update(y, X is not None)
             if isinstance(X, np.ndarray):
-                X = self._array_batch(X, target=False)
-                if isinstance(y, (pd.Series, pd.DataFrame)) and len(X) == len(y):
-                    index = y.index
-                    if self._is_vectorized:
-                        # Array slices are grouped by series, but y can interleave rows.
-                        groups = index.droplevel(-1)
-                        codes = self.forecasters_.index.get_indexer(groups)
-                        index = index.take(codes.argsort(kind="stable"))
-                        if not X.index.droplevel(-1).equals(index.droplevel(-1)):
-                            raise ValueError(
-                                "X and y must match in length for each series."
-                            )
-                    X.index = index
+                X = self._array_batch(X, target=False, index=index)
             elif self._is_vectorized and X is not None:
                 self._check_panel_order(X)
         result = super()._check_X_y(X, y, y_inner_mtype, multivariate)
