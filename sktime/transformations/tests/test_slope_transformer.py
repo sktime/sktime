@@ -70,6 +70,50 @@ def test_output_of_transformer():
     not run_test_for_class(SlopeTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+def test_output_with_integer_series(dtype):
+    """Test that integer series give the slopes of the same float series."""
+    # the mean of the first interval, 2.5, is not a whole number
+    X = np.array([[[1, 2, 4, 3, 6, 8, 7, 11]]], dtype=dtype)
+
+    res = SlopeTransformer(num_intervals=2).fit_transform(X)
+
+    expected = [1.0, (9 + math.sqrt(277)) / 14]
+    np.testing.assert_allclose(np.asarray(res).ravel(), expected)
+
+    if dtype is np.int64:
+        # values above 2**53 must not be merged by the conversion to float
+        res_offset = SlopeTransformer(num_intervals=2).fit_transform(X + 2**53)
+        np.testing.assert_allclose(np.asarray(res_offset).ravel(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([-100, 0, 100], dtype=np.int8),
+        np.array([-(2**63), 0, 2**63 - 1], dtype=np.int64),
+        np.array([0, 2**63, 2**64 - 1], dtype=np.uint64),
+    ],
+)
+def test_gradient_of_integer_interval_wider_than_dtype(values):
+    """Test that a span wider than the integer dtype keeps its sign and size."""
+    # max - min does not fit in the dtype, so a shift in the dtype would wrap
+    gradient = SlopeTransformer()._get_gradient(values)
+    expected = SlopeTransformer()._get_gradient(
+        np.array([int(v) for v in values], dtype=float)
+    )
+    assert gradient > 0
+    np.testing.assert_allclose(gradient, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("num_intervals,corr_series_length", [(2, 2), (5, 5), (8, 8)])
 def test_output_dimensions(num_intervals, corr_series_length):
     """Test output dimensions."""
