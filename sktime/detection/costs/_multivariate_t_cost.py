@@ -14,6 +14,7 @@ from sktime.detection._utils import (
     check_in_interval,
     check_larger_than,
     check_mean,
+    col_cumsum,
     col_median,
 )
 from sktime.detection.costs._base import BaseCost
@@ -314,15 +315,53 @@ def _mv_t_cost_mle_params(starts, ends, X, dof, abs_tol, rel_tol, max_iter):
 
 
 def _mv_t_cost_fixed_params(starts, ends, X, mean, inv_scale, log_det_scale, dof):
-    """Multivariate-T twice neg-log-likelihood cost at fixed params."""
-    n_intervals = len(starts)
-    costs = np.zeros((n_intervals, 1))
-    for i in range(n_intervals):
-        start, end = starts[i], ends[i]
-        centered = X[start:end] - mean
-        ll = _mv_t_ll_fixed(centered, dof, inv_scale, log_det_scale)
-        costs[i, 0] = -2.0 * ll
-    return costs
+    """Multivariate-T twice neg-log-likelihood cost at fixed params.
+
+    With fixed parameters, the log-likelihood contribution of a sample does not
+    depend on the interval it is in. The contributions are therefore computed once
+    per sample, and summed over each interval by differencing cumulative sums.
+    """
+    if len(starts) == 0:
+        return np.zeros((0, 1))
+
+    p = X.shape[1]
+    # signed integers, as unsigned cuts would break the index arithmetic below
+    starts, ends = starts.astype(np.intp), ends.astype(np.intp)
+    n_samples = ends - starts
+    first, last = np.min(starts), np.max(ends)
+
+    if last - first <= np.sum(n_samples):
+        X = X[first:last]
+        starts, ends = starts - first, ends - first
+    else:
+        # intervals are far apart: skip the gaps by joining the intervals' samples
+        joined_ends = np.cumsum(n_samples)
+        joined_starts = joined_ends - n_samples
+        shifts = np.repeat(starts - joined_starts, n_samples)
+        X = X[np.arange(joined_ends[-1]) + shifts]
+        starts, ends = joined_starts, joined_ends
+
+    centered = X - mean
+    mahal_sq = np.sum((centered @ inv_scale) * centered, axis=1)
+    exponent = 0.5 * (dof + p)
+    log_kernel = -exponent * np.log1p(mahal_sq / dof)
+    log_normalizer = (
+        _log_gamma(exponent)
+        - _log_gamma(0.5 * dof)
+        - 0.5 * p * np.log(dof * np.pi)
+        - 0.5 * log_det_scale
+    )
+
+    if np.all(np.isfinite(log_kernel)):
+        sums = col_cumsum(log_kernel.reshape(-1, 1), init_zero=True)[:, 0]
+        interval_sums = sums[ends] - sums[starts]
+    else:
+        # cumulative sums would spread nan and inf to all later intervals
+        interval_sums = np.array(
+            [np.sum(log_kernel[s:e]) for s, e in zip(starts, ends)]
+        )
+
+    return -2.0 * (n_samples * log_normalizer + interval_sums).reshape(-1, 1)
 
 
 class MultivariateTCost(BaseCost):
