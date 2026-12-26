@@ -239,3 +239,13 @@ def test_dobin_non_numeric_column_raises():
     )
     with pytest.raises(TypeError, match="does not support categorical features"):
         DOBIN().fit(X)
+
+
+def test_dobin_fit_non_numeric_column_backup_check_raises():
+    X = pd.DataFrame({"col1": [1.0, 2.0, 3.0], "col2": ["x", "y", "z"]})
+    with pytest.raises(
+        TypeError,
+        match=r"DOBIN requires all columns of X to be numeric, "
+        r"found non-numeric columns: \['col2'\]",
+    ):
+        DOBIN()._fit(X)

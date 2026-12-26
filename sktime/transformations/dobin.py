@@ -119,10 +119,12 @@ class DOBIN(BaseTransformer):
 
         self._X = X
 
-        if not all(X.apply(is_numeric_dtype, axis=0)):
+        is_num = X.apply(is_numeric_dtype, axis=0)
+        if not all(is_num):
+            non_nums_cols = is_num[~is_num].index.tolist()
             raise TypeError(
-                "Transformer DOBIN() does not support categorical features in X, "
-                "but categorical data was passed."
+                "DOBIN requires all columns of X to be numeric, "
+                f"found non-numeric columns: {non_nums_cols}"
             )
 
         n_obs, n_dim = X.shape
