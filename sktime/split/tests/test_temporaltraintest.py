@@ -138,6 +138,61 @@ def test_temporal_train_test_split_int_only_y():
     not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_temporal_train_test_split_end_anchor_zero_size():
+    """A zero test_size or train_size at anchor="end" must not invert the split.
+
+    -0 == 0 in Python, so all_ix[:-test_size] and all_ix[-train_size:]
+    took every element instead of none when test_size or train_size was 0.
+    """
+    y = load_airline()
+    len_y = len(y)
+
+    # test_size=0: everything goes to train, nothing to test.
+    y_train, y_test = temporal_train_test_split(
+        y, test_size=0, train_size=len_y, anchor="end"
+    )
+    assert len(y_test) == 0
+    assert len(y_train) == len_y
+    assert (y == y_train).all()
+
+    # train_size=0: everything goes to test, nothing to train. test_size is
+    # deliberately smaller than len_y here: with test_size=len_y the train
+    # region is already empty before the train_size=0 guard is applied, so
+    # that case alone cannot tell a correct guard from a missing one.
+    y_train, y_test = temporal_train_test_split(
+        y, test_size=3, train_size=0, anchor="end"
+    )
+    assert len(y_train) == 0
+    assert len(y_test) == 3
+    assert (y[-3:] == y_test).all()
+
+
+def test_temporal_train_test_split_end_anchor_both_zero_with_exogenous_x():
+    """test_size=0 and train_size=0 together at anchor="end" must empty every output.
+
+    Before the fix, a one-row series with both sizes 0 put the row in the
+    test set instead of leaving all four outputs empty; X must follow y
+    (SameLocSplitter), keeping its columns on an empty frame.
+    """
+    y = pd.Series(
+        [1.0], index=pd.period_range("2020-01", periods=1, freq="M"), name="y"
+    )
+    X = pd.DataFrame({"exog": [10.0]}, index=y.index)
+
+    y_train, y_test, X_train, X_test = temporal_train_test_split(
+        y, X, train_size=0, test_size=0, anchor="end"
+    )
+
+    assert len(y_train) == 0 and y_train.name == "y"
+    assert len(y_test) == 0 and y_test.name == "y"
+    assert len(X_train) == 0 and list(X_train.columns) == ["exog"]
+    assert len(X_test) == 0 and list(X_test.columns) == ["exog"]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_temporal_train_test_split_hierarchical():
     """Test correctness of temporal_train_test_split for hierarchical data.
 
