@@ -21,16 +21,19 @@ from pandas._testing import assert_frame_equal
 import sktime
 from sktime.datasets import (
     generate_example_long_table,
+    load_from_arff_to_dataframe,
     load_from_long_to_dataframe,
     load_from_tsfile,
     load_from_tsfile_to_dataframe,
     load_tsf_to_dataframe,
     write_dataframe_to_tsfile,
     write_panel_to_tsfile,
+    write_tabular_transformation_to_arff,
 )
 from sktime.datasets._data_io import MODULE, _load_provided_dataset
 from sktime.datasets._readers_writers.tsf import _convert_tsf_to_hierarchical
 from sktime.datatypes import check_is_mtype
+from sktime.transformations.panel.reduce import Tabularizer
 
 
 # TODO: Refactor this, create a file and test tsfile instead of creating and
@@ -1307,6 +1310,43 @@ def test_write_panel_to_tsfile_unequal_length(dataset_name, tmpdir):
         full_file_path_and_name=load_path, return_data_type="nested_univ"
     )
     assert np.array_equal(y, newy)
+
+
+@pytest.mark.parametrize("labels", [["猫", "犬"], ["café", "thé"]])
+@pytest.mark.parametrize("return_type", ["nested_univ", "numpy3d"])
+def test_write_panel_to_tsfile_non_ascii_labels(labels, return_type, tmp_path):
+    """Test that non-ASCII class labels survive a write and read round trip.
+
+    Without an explicit encoding, the writer uses the locale encoding, e.g., cp1252
+    on Windows, while the loader expects UTF-8.
+    """
+    X, _ = _load_provided_dataset("UnitTest", split="TRAIN", return_type=return_type)
+    y = np.array([labels[i % 2] for i in range(len(X))])
+    write_panel_to_tsfile(data=X, path=tmp_path, target=y, problem_name="non_ascii")
+    _, new_y = load_from_tsfile(
+        full_file_path_and_name=tmp_path / "non_ascii" / "non_ascii.ts",
+        return_data_type=return_type,
+    )
+    assert np.array_equal(y, new_y)
+
+
+@pytest.mark.parametrize("labels", [["猫", "犬"], ["café", "thé"]])
+def test_write_tabular_transformation_to_arff_non_ascii_labels(labels, tmp_path):
+    """Test that non-ASCII class labels survive an arff write and read round trip."""
+    X, _ = _load_provided_dataset("UnitTest", split="TRAIN", return_type="nested_univ")
+    y = np.array([labels[i % 2] for i in range(len(X))])
+    write_tabular_transformation_to_arff(
+        data=X,
+        transformation=Tabularizer(),
+        path=tmp_path,
+        problem_name="non_ascii",
+        class_value_list=y,
+    )
+    file_name = "non_ascii-Tabularizer"
+    _, new_y = load_from_arff_to_dataframe(
+        str(tmp_path / file_name / f"{file_name}.arff")
+    )
+    assert np.array_equal(y, new_y)
 
 
 @pytest.mark.parametrize("dataset", ["ItalyPowerDemand", "BasicMotions"])
