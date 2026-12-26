@@ -1089,3 +1089,48 @@ def test_timestamp_format_to_absolute():
     fh = ForecastingHorizon([1, 2, 3], freq="D")
     y_pred_idx = fh.to_absolute_index(cutoff)
     assert "12:00:00" in str(y_pred_idx)
+
+
+@pytest.mark.parametrize(
+    "freq, expected",
+    [
+        (pd.DateOffset(months=1), ["2021-01-15", "2021-02-15"]),
+        (pd.DateOffset(months=3), ["2021-03-15", "2021-06-15"]),
+        (2 * pd.DateOffset(months=1), ["2021-02-15", "2021-04-15"]),
+        (pd.DateOffset(years=1), ["2021-12-15", "2022-12-15"]),
+    ],
+)
+def test_fh_date_offset_freq(freq, expected):
+    """Test fh conversions for DateOffset freq, e.g., monthly data from mid-month.
+
+    Failure case in bug #5647.
+    """
+    cutoff = pd.DatetimeIndex(["2020-12-15"], freq=freq)
+    expected = pd.DatetimeIndex(expected)
+
+    fh_abs = ForecastingHorizon([1, 2]).to_absolute(cutoff)
+    _assert_index_equal(fh_abs.to_pandas(), expected)
+
+    # user-passed absolute horizon, which does not have freq set
+    fh_rel = ForecastingHorizon(expected, is_relative=False).to_relative(cutoff)
+    assert list(fh_rel) == [1, 2]
+
+    fh_int = ForecastingHorizon([1, 2]).to_absolute_int(cutoff[0], cutoff)
+    assert list(fh_int) == [1, 2]
+
+
+def test_forecast_mid_month_date_offset_freq():
+    """Test fit and predict on monthly data from mid-month, with freq set by user.
+
+    Failure case in bug #5647.
+    """
+    index = pd.DatetimeIndex([f"2020-{month:02d}-15" for month in range(1, 13)])
+    index.freq = pd.DateOffset(months=1)
+    y = pd.Series(np.arange(12.0), index=index)
+    expected = pd.DatetimeIndex(["2021-01-15", "2021-02-15"])
+
+    for fh in [[1, 2], expected]:
+        f = NaiveForecaster(strategy="mean", window_length=3)
+        y_pred = f.fit(y, fh=fh).predict()
+        _assert_index_equal(y_pred.index, expected)
+        assert np.isfinite(y_pred).all()
