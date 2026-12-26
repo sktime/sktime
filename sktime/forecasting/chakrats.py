@@ -70,8 +70,9 @@ class ChakraTSForecaster(BaseForecaster):
         compacted, ``update`` raises ``ValueError`` for revisions before the
         most recent window. To revise earlier observations, call
         ``set_config(remember_data=True)`` before ``fit``. Arrays without
-        time stamps are appended after the cutoff. For panel updates, both
-        targets and covariates must follow the fitted series order.
+        time stamps are appended after the cutoff. For panel updates, series
+        must first appear in fitted order in both targets and covariates.
+        Rows from different series may be interleaved.
     device : str, default="cpu"
         Device for inference, e.g., ``"cpu"``, ``"cuda"`` or ``"mps"``.
     license_accepted : bool, default=False
@@ -223,6 +224,17 @@ class ChakraTSForecaster(BaseForecaster):
             raise ValueError("Update series must match the fitted series in order.")
         return schema, frame
 
+    def _calendar_cutoff(self, index):
+        """Build a cutoff on the fitted calendar without changing estimator state."""
+        if not isinstance(index, pd.DatetimeIndex) or self.cutoff.freq is None:
+            return None
+        if index[-1] <= self.cutoff[0]:
+            return self.cutoff
+        # Assigning the offset also checks that the new date is on the calendar.
+        cutoff = index[-1:].copy()
+        cutoff.freq = self.cutoff.freq
+        return cutoff
+
     def _validate_update(self, y, has_X):
         """Check every series before the parent or any child commits an update."""
         from sktime.datatypes import get_cutoff
@@ -237,6 +249,8 @@ class ChakraTSForecaster(BaseForecaster):
             for child, (_, _, part) in zip(children, schema.items(frame), strict=True):
                 child._validate_update(part, has_X)
             return
+        # A late calendar error would leave earlier series partially updated.
+        self._calendar_cutoff(getattr(y, "index", None))
         if has_X != (self._cur_X is not None):
             raise ValueError(
                 "update needs X exactly when fit had X, so the covariates stay "
@@ -282,13 +296,17 @@ class ChakraTSForecaster(BaseForecaster):
             if isinstance(X, np.ndarray):
                 X = self._array_batch(X, target=False)
                 if isinstance(y, (pd.Series, pd.DataFrame)) and len(X) == len(y):
-                    if self._is_vectorized and not X.index.droplevel(-1).equals(
-                        y.index.droplevel(-1)
-                    ):
-                        raise ValueError(
-                            "X and y must match in length for each series."
-                        )
-                    X.index = y.index
+                    index = y.index
+                    if self._is_vectorized:
+                        # Array slices are grouped by series, but y can interleave rows.
+                        groups = index.droplevel(-1)
+                        codes = self.forecasters_.index.get_indexer(groups)
+                        index = index.take(codes.argsort(kind="stable"))
+                        if not X.index.droplevel(-1).equals(index.droplevel(-1)):
+                            raise ValueError(
+                                "X and y must match in length for each series."
+                            )
+                    X.index = index
             elif self._is_vectorized and X is not None:
                 self._check_panel_order(X)
         result = super()._check_X_y(X, y, y_inner_mtype, multivariate)
@@ -302,15 +320,13 @@ class ChakraTSForecaster(BaseForecaster):
         from sktime.datatypes import get_cutoff
 
         if self.is_fitted:
+            cutoff = self._calendar_cutoff(y.index)
+            if cutoff is not None:
+                self._set_cutoff(cutoff)
+                return
             if get_cutoff(y) <= self.cutoff[0]:
                 return
             if isinstance(y.index, pd.DatetimeIndex):
-                # A compacted index can look regular even on a custom calendar.
-                if self.cutoff.freq is not None:
-                    cutoff = y.index[-1:].copy()
-                    cutoff.freq = self.cutoff.freq
-                    self._set_cutoff(cutoff)
-                    return
                 # Only infer from the combined window when fit supplied no offset.
                 recent = self._cur_y.index[-self._context_length :]
                 y = pd.DataFrame(index=recent.union(y.index)[-self._context_length :])

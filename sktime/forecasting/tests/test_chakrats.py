@@ -453,6 +453,41 @@ def test_chakrats_panel_rejects_entire_update_before_changing_any_series():
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("remember_data", [False, True])
+def test_chakrats_panel_checks_calendar_before_update(remember_data):
+    """An off-calendar date in the last series must leave the whole panel intact."""
+    days = pd.bdate_range(end="2020-05-22", periods=80)
+    index = pd.MultiIndex.from_product([["A", "B"], days], names=["id", "time"])
+    y = pd.DataFrame({"y": np.arange(len(index), dtype=float)}, index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=remember_data).fit(y)
+    before = [(c.cutoff.copy(), c._cur_y.copy()) for c in f.forecasters_.iloc[:, 0]]
+    cutoff = f.cutoff.copy()
+
+    def batch(second_date):
+        dates = pd.to_datetime(["2020-05-25", second_date])
+        rows = pd.MultiIndex.from_arrays([["A", "B"], dates], names=index.names)
+        return pd.DataFrame({"y": [80.0, 160.0]}, index=rows)
+
+    with pytest.raises(ValueError):
+        f.update(batch("2020-05-23"))  # Saturday
+    pd.testing.assert_index_equal(f.cutoff, cutoff)
+    if remember_data:
+        pd.testing.assert_frame_equal(f._y, y)
+    for child, (previous, data) in zip(f.forecasters_.iloc[:, 0], before, strict=True):
+        pd.testing.assert_index_equal(child.cutoff, previous)
+        pd.testing.assert_frame_equal(child._cur_y, data)
+
+    f.update(batch("2020-05-25"))
+    for child in f.forecasters_.iloc[:, 0]:
+        assert child.cutoff[0] == pd.Timestamp("2020-05-25")
+        assert child.cutoff.freq == days.freq
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("groups", [["B", "A"], ["A"], ["A", "C"]])
 @pytest.mark.parametrize("remember_data", [False, True])
 def test_chakrats_panel_checks_covariate_groups_before_update(groups, remember_data):
@@ -485,6 +520,25 @@ def test_chakrats_panel_checks_covariate_groups_before_update(groups, remember_d
         80.0,
         160.0,
     ]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_array_covariates_follow_interleaved_targets():
+    """Pair each array slice with its own series, even for nonconsecutive rows."""
+    index = pd.MultiIndex.from_product([["B", "A"], range(80)])
+    y = pd.DataFrame({"y": np.arange(len(index), dtype=float)}, index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(y, X=y.rename(columns={"y": "x"}))
+    rows = pd.MultiIndex.from_tuples([("B", 79), ("A", 78), ("B", 80), ("A", 80)])
+    batch = pd.DataFrame({"y": [79.0, 158.0, 80.0, 160.0]}, index=rows)
+    f.update(batch, X=np.array([[[3.0, 4.0]], [[6.0, 7.0]]]))
+
+    first, second = f.forecasters_.iloc[:, 0]
+    assert first._cur_X.loc[[79, 80], "x"].tolist() == [3.0, 4.0]
+    assert second._cur_X.loc[[78, 80], "x"].tolist() == [6.0, 7.0]
 
 
 @pytest.mark.skipif(
