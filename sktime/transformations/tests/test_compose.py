@@ -354,7 +354,7 @@ def test_dunder_neg():
     assert not tp.get_params()["passthrough"]
     assert isinstance(tp.get_params()["transformer"], ExponentTransformer)
 
-    _assert_array_almost_equal(tp.fit_transform(X), X)
+    _assert_array_almost_equal(tp.fit_transform(X), t.fit_transform(X))
 
 
 @pytest.mark.skipif(
