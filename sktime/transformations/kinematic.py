@@ -132,6 +132,36 @@ class KinematicFeatures(BaseTransformer):
             else:
                 return any([x in features for x in queries])
 
+        def _cast_unsigned_cols(df):
+            """Convert unsigned integer columns to a signed dtype before diff()."""
+            unsigned_cols = [
+                col
+                for col in df.columns
+                if pd.api.types.is_unsigned_integer_dtype(df[col].dtype)
+            ]
+            if not unsigned_cols:
+                return df
+            df = df.copy()
+            int64_max = np.iinfo(np.int64).max
+            for col in unsigned_cols:
+                s = df[col]
+                is_ext = isinstance(s.dtype, pd.api.extensions.ExtensionDtype)
+                if s.dtype.itemsize < 8:
+                    df[col] = s.astype("Int64" if is_ext else "int64")
+                else:
+                    valid = s.dropna()
+                    if valid.empty or valid.max() <= int64_max:
+                        df[col] = s.astype("Int64" if is_ext else "int64")
+                    else:
+                        shifted = s - valid.min()
+                        if shifted.dropna().max() <= int64_max:
+                            df[col] = shifted.astype("Int64" if is_ext else "int64")
+                        else:
+                            df[col] = s.astype("Float64" if is_ext else "float64")
+            return df
+
+        X = _cast_unsigned_cols(X)
+
         if feature_query(["v", "v_abs", "curv"]):
             v_frame = X.diff()
             v_frame = prepend_cols(v_frame, "v")

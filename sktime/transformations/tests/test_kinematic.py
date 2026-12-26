@@ -80,3 +80,67 @@ def test_kinematic_stationary_trajectory(dtype):
     with np.errstate(invalid="ignore", divide="ignore"):
         actual = KinematicFeatures().fit_transform(X)
     assert_frame_equal(actual, expected, check_exact=True)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(KinematicFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", ["uint8", "uint16", "uint32", "uint64"])
+def test_kinematic_unsigned_integer_no_wraparound(dtype):
+    """Avoid unsigned integer wraparound when computing differences."""
+    data = {"x": [200, 180, 210, 170], "y": [100, 120, 90, 130]}
+    features = ["v", "v_abs", "a", "a_abs", "curv"]
+
+    X_unsigned = pd.DataFrame(data, dtype=dtype)
+    X_signed = pd.DataFrame(data, dtype="int64")
+
+    actual = KinematicFeatures(features=features).fit_transform(X_unsigned)
+    expected = KinematicFeatures(features=features).fit_transform(X_signed)
+    assert_frame_equal(actual, expected, check_exact=True)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(KinematicFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_kinematic_large_uint64_preserves_differences():
+    """Keep exact differences for uint64 series above int64 max."""
+    base = 2**63 + 100
+    features = ["v", "v_abs", "a", "a_abs", "curv"]
+    X_large = pd.DataFrame(
+        {"x": [base, base - 20, base + 10, base - 30], "y": [100, 120, 90, 130]},
+        dtype="uint64",
+    )
+    X_signed = pd.DataFrame(
+        {"x": [200, 180, 210, 170], "y": [100, 120, 90, 130]}, dtype="int64"
+    )
+
+    actual = KinematicFeatures(features=features).fit_transform(X_large)
+    expected = KinematicFeatures(features=features).fit_transform(X_signed)
+    assert_frame_equal(actual, expected, check_exact=True)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(KinematicFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", ["UInt8", "UInt16", "UInt32", "UInt64"])
+def test_kinematic_nullable_unsigned_integer_no_wraparound(dtype):
+    """Avoid wraparound for nullable pandas unsigned integer dtypes."""
+    data = {"x": [200, 180, 210, 170], "y": [100, 120, 90, 130]}
+    features = ["v", "v_abs", "a", "a_abs", "curv"]
+
+    actual = KinematicFeatures(features=features).fit_transform(
+        pd.DataFrame(data, dtype=dtype)
+    )
+    expected = KinematicFeatures(features=features).fit_transform(
+        pd.DataFrame(data, dtype="int64")
+    )
+
+    for col in expected.columns:
+        assert np.allclose(
+            actual[col].astype("Float64").to_numpy(dtype=float, na_value=np.nan),
+            expected[col].to_numpy(dtype=float, na_value=np.nan),
+            equal_nan=True,
+        )
