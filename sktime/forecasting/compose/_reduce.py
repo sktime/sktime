@@ -36,7 +36,10 @@ from sklearn.multioutput import MultiOutputRegressor
 from sktime.datatypes._utilities import get_time_index
 from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.forecasting.base._fh import _index_range
-from sktime.forecasting.base._sktime import _BaseWindowForecaster
+from sktime.forecasting.base._sktime import (
+    _BaseWindowForecaster,
+    _refit_on_current_data,
+)
 from sktime.registry import is_scitype, scitype
 from sktime.utils.datetime import _shift
 from sktime.utils.estimators.dispatch import construct_dispatch
@@ -1993,8 +1996,13 @@ class _ReducerMixin:
             self._cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
 
     def _update(self, y, X=None, update_params=True):
-        """Refresh estimator-owned current snapshot; cutoff updated by base."""
+        """Append new data to the snapshot and refit if ``update_params=True``.
+
+        The cutoff is updated by the base class.
+        """
         self._append_fit_data(y, X)
+        if update_params:
+            _refit_on_current_data(self)
         return self
 
     def _get_expected_pred_idx(self, fh, y_fit_index=None):

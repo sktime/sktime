@@ -11,6 +11,34 @@ import pandas as pd
 from sktime.forecasting.base._base import BaseForecaster
 from sktime.split import CutoffSplitter
 from sktime.utils.datetime import _shift
+from sktime.utils.warnings import warn
+
+
+def _refit_on_current_data(forecaster):
+    """Refit ``forecaster`` to its ``_cur_y`` and ``_cur_X``, if possible.
+
+    Refitting needs ``X`` for all time points in ``y``, if ``X`` is used,
+    and a fully out-of-sample ``fh``, if ``fh`` is required in ``fit``.
+    Otherwise, the fitted parameters are left unchanged, with a warning.
+    """
+    y, X, fh = forecaster._cur_y, forecaster._cur_X, forecaster._fh
+
+    if X is not None and not y.index.isin(X.index).all():
+        reason = "X is missing for some time points of y"
+    elif forecaster.get_tag("requires-fh-in-fit") and not fh.is_all_out_of_sample(
+        forecaster.cutoff
+    ):
+        reason = "fh is no longer fully out-of-sample"
+    else:
+        forecaster._fit(y=y, X=X, fh=fh)
+        return
+
+    warn(
+        f"{type(forecaster).__name__} was not refit in `update` with "
+        f"update_params=True, because {reason}. "
+        "Model parameters are left unchanged, only the cutoff advances.",
+        obj=forecaster,
+    )
 
 
 class _BaseWindowForecaster(BaseForecaster):
@@ -35,10 +63,13 @@ class _BaseWindowForecaster(BaseForecaster):
             self._cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
 
     def _update(self, y, X=None, update_params=True):
-        """Refresh estimator-owned current snapshot; cutoff updated by base."""
-        # Current snapshot was previously appended in BaseForecaster._update_y_X.
-        # Leaf estimators keep it as _cur_y/_cur_X (not the stream pool _y/_X).
+        """Append new data to the snapshot and refit if ``update_params=True``.
+
+        The cutoff is updated by the base class.
+        """
         self._append_fit_data(y, X)
+        if update_params:
+            _refit_on_current_data(self)
         return self
 
     def _predict_boilerplate(self, fh, **kwargs):

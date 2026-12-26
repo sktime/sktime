@@ -25,6 +25,7 @@ from sktime.forecasting.compose import (
     RecursiveReductionForecaster,
     RecursiveTabularRegressionForecaster,
     RecursiveTimeSeriesRegressionForecaster,
+    YfromX,
     make_reduction,
 )
 from sktime.forecasting.compose._reduce import _sliding_window_transform
@@ -35,7 +36,7 @@ from sktime.regression.base import BaseRegressor
 from sktime.regression.interval_based import TimeSeriesForestRegressor
 from sktime.split import SlidingWindowSplitter, temporal_train_test_split
 from sktime.split.tests.test_split import _get_windows
-from sktime.tests.test_switch import run_test_module_changed
+from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
 from sktime.transformations.reduce import Tabularizer
 from sktime.utils._testing.forecasting import make_forecasting_problem
 from sktime.utils.validation.forecasting import check_fh
@@ -887,3 +888,30 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([DirectReductionForecaster, YfromX]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "forecaster",
+    [
+        DirectReductionForecaster(LinearRegression(), window_length=3),
+        RecursiveReductionForecaster(LinearRegression(), window_length=3),
+        YfromX(LinearRegression()),
+    ],
+)
+def test_reducer_update_params(forecaster):
+    """Test update refits to all data if and only if update_params=True."""
+    y = pd.DataFrame({"y": np.random.default_rng(42).normal(size=30)})
+    fh = [1, 2]
+
+    updated = forecaster.clone().fit(y[:20], fh=fh)
+    updated.update(y[20:])
+    refitted = forecaster.clone().fit(y, fh=fh)
+    np.testing.assert_allclose(updated.predict(), refitted.predict())
+
+    moved = forecaster.clone().fit(y[:20], fh=fh)
+    moved.update(y[20:], update_params=False)
+    assert not np.allclose(moved.predict(), refitted.predict())
