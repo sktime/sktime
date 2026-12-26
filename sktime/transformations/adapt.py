@@ -9,6 +9,12 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 
+from sktime.datatypes import convert
+from sktime.datatypes._dtypekind import (
+    DtypeKind,
+    _get_feature_kind,
+    _get_series_dtypekind,
+)
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.adapters._safe_call import _method_has_param_and_default
 from sktime.utils.sklearn import prep_skl_df
@@ -106,13 +112,20 @@ class TabularToSeriesAdaptor(BaseTransformer):
           Note: passes ``y`` even if it is ``None``, or if not a named arg
         * "never": never passes ``y`` to any method.
 
-    input_type : str, one of "numpy" (default), "pandas", optional
+    input_type : str, one of "numpy", "pandas", or None (default), optional
         type of data passed to the ``sklearn`` transformer
 
+        * None: same as "numpy", with one exception: if ``pooling`` is "local", and
+          ``transformer`` is an ``sklearn`` encoder of ``X`` that is tagged as
+          supporting categorical data, e.g., ``OneHotEncoder``, then data with
+          categorical columns is passed as in "pandas".
         * "numpy": 2D ``np.ndarray``
         * "pandas": ``pd.DataFrame``, with column names passed to transformer.
           column names are coerced to strings if not already,
           row index is reset to ``RangeIndex``.
+
+        Categorical data is not supported if ``input_type`` is "numpy"
+        and ``pooling`` is "local".
 
     pooling : str, one of "local" (default), "global"
         whether to apply transformer to each series individually (local),
@@ -186,8 +199,19 @@ class TabularToSeriesAdaptor(BaseTransformer):
         else:
             self._input_type = input_type
 
-        if get_sklearn_tag(transformer, "capability:categorical"):
+        trafo_categorical = get_sklearn_tag(transformer, "capability:categorical")
+        if trafo_categorical:
             self.set_tags(**{"capability:categorical_in_X": True})
+
+        # if True, input type is numpy for numeric data, pandas for categorical data
+        # label encoders, i.e., without X arg, are excluded, as not all of them
+        # can deal with pandas.DataFrame, e.g., MultiLabelBinarizer
+        self._input_type_by_data = (
+            input_type is None
+            and pooling == "local"
+            and self._trafo_has_X
+            and trafo_categorical
+        )
 
         if hasattr(transformer, "inverse_transform"):
             self.set_tags(**{"capability:inverse_transform": True})
@@ -210,7 +234,9 @@ class TabularToSeriesAdaptor(BaseTransformer):
 
         if pooling == "local":
             self.set_tags(**{"scitype:instancewise": True})
-            if self._input_type == "numpy":
+            if self._input_type_by_data:
+                self.set_tags(**{"X_inner_mtype": ["pd.DataFrame", "np.ndarray"]})
+            elif self._input_type == "numpy":
                 self.set_tags(
                     **{
                         "X_inner_mtype": "np.ndarray",
@@ -256,12 +282,34 @@ class TabularToSeriesAdaptor(BaseTransformer):
         method_fun = getattr(self.transformer, method)
         return _method_has_param_and_default(method_fun, arg)
 
+    def _coerce_numeric_to_numpy(self, X):
+        """Coerce X to numpy if input type depends on data, and X is numeric.
+
+        Same conversion as for ``X_inner_mtype`` being ``"np.ndarray"``.
+
+        Returns
+        -------
+        X : np.ndarray if coerced, otherwise reference to ``X``
+        store : dict with metadata for back-conversion if coerced, otherwise None
+        """
+        if not self._input_type_by_data or not isinstance(X, pd.DataFrame):
+            return X, None
+        dtypekinds = _get_series_dtypekind(X, "pd.DataFrame")
+        if DtypeKind.CATEGORICAL in _get_feature_kind(dtypekinds):
+            return X, None
+
+        store = {}
+        X = convert(X, "pd.DataFrame", "np.ndarray", "Series", store=store)
+        return X, store
+
     def _get_args(self, X, y, method="fit"):
         """Get kwargs for method, depending on pass_y and method.
 
         The return is a dict which is passed to the method of name method.
         """
         input_type = self._input_type
+        if self._input_type_by_data and isinstance(X, pd.DataFrame):
+            input_type = "pandas"
 
         if input_type == "numpy" and isinstance(X, pd.DataFrame):
             X = X.values
@@ -313,6 +361,7 @@ class TabularToSeriesAdaptor(BaseTransformer):
         -------
         self: a fitted instance of the estimator
         """
+        X, _ = self._coerce_numeric_to_numpy(X)
         fit_args = self._get_args(X, y, method="fit")
 
         if not self._skip_fit:
@@ -337,6 +386,8 @@ class TabularToSeriesAdaptor(BaseTransformer):
         Xt : 2D np.ndarray
             transformed version of X
         """
+        X, store = self._coerce_numeric_to_numpy(X)
+
         # if DataFrame, remember index for later to restore on Xt
         was_df = isinstance(X, pd.DataFrame)
         if was_df:
@@ -371,6 +422,9 @@ class TabularToSeriesAdaptor(BaseTransformer):
             else:
                 Xt = pd.DataFrame(Xt, index=saved_index)
 
+        if store is not None and isinstance(Xt, np.ndarray):
+            Xt = convert(Xt, "np.ndarray", "pd.DataFrame", "Series", store=store)
+
         return Xt
 
     def _inverse_transform(self, X, y=None):
@@ -390,6 +444,8 @@ class TabularToSeriesAdaptor(BaseTransformer):
         Xt : 2D np.ndarray
             inverse transformed version of X
         """
+        X, store = self._coerce_numeric_to_numpy(X)
+
         fit_args = self._get_args(X, y, method="fit")
         it_args = self._get_args(X, y, method="inverse_transform")
 
@@ -397,6 +453,10 @@ class TabularToSeriesAdaptor(BaseTransformer):
             Xt = self.transformer_.fit(X, **fit_args).inverse_transform(X, **it_args)
         else:
             Xt = self.transformer_.inverse_transform(**it_args)
+
+        if store is not None and isinstance(Xt, np.ndarray):
+            Xt = convert(Xt, "np.ndarray", "pd.DataFrame", "Series", store=store)
+
         return Xt
 
     @classmethod
