@@ -645,7 +645,12 @@ class SummaryTransformer(BaseTransformer):
         "scitype:transform-output": "Primitives",
         # what scitype is returned: Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
-        "X_inner_mtype": ["pd.DataFrame", "pd.Series"],
+        "X_inner_mtype": [
+            "pd.DataFrame",
+            "pd.Series",
+            "pd-multiindex",
+            "pd_multiindex_hier",
+        ],
         # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
         "fit_is_empty": True,
@@ -672,7 +677,8 @@ class SummaryTransformer(BaseTransformer):
         Parameters
         ----------
         X : pd.Series or pd.DataFrame
-            Data to be transformed
+            Data to be transformed. If ``X`` has a ``pd.MultiIndex``, the last level
+            is the time index, and each combination of the other levels is one series.
         y : ignored argument for interface compatibility
             Additional data, e.g., labels for transformation
 
@@ -681,6 +687,8 @@ class SummaryTransformer(BaseTransformer):
         summary_value : scalar or pd.Series
             If ``series_or_df`` is univariate then a scalar is returned. Otherwise,
             a pd.Series is returned.
+            If ``X`` is a panel or hierarchical, a pd.DataFrame with one row per
+            series is returned.
         """
         if self.summary_function is None and self.quantiles is None:
             raise ValueError(
@@ -688,6 +696,9 @@ class SummaryTransformer(BaseTransformer):
             )
         summary_function = _check_summary_function(self.summary_function)
         quantiles = _check_quantiles(self.quantiles)
+
+        if isinstance(X.index, pd.MultiIndex):
+            return self._transform_panel(X, summary_function, quantiles)
 
         if summary_function is not None:
             # pandas has deprecated "mad"
@@ -731,6 +742,66 @@ class SummaryTransformer(BaseTransformer):
             if self.flatten_transform_index:
                 Xt.columns = flatten_multiindex(Xt.columns)
 
+        return Xt
+
+    def _transform_panel(self, X, summary_function, quantiles):
+        """Summarize all series in a panel or hierarchical data frame at once.
+
+        Parameters
+        ----------
+        X : pd.DataFrame in pd-multiindex or pd_multiindex_hier format
+        summary_function : list or tuple of str, or None
+        quantiles : list or tuple of float, or None
+
+        Returns
+        -------
+        Xt : pd.DataFrame, one row per series, same columns as for a single series
+        """
+        instance_levels = list(range(X.index.nlevels - 1))
+        grouped = X.groupby(level=instance_levels, sort=False)
+
+        # these do not depend on the location of the series, and the groupby versions
+        # lose precision if the mean is large, so they are computed on centered data
+        on_centered = ["var", "std", "sem", "skew", "kurt", "mad"]
+        if summary_function is not None and set(on_centered) & set(summary_function):
+            X_centered = X - grouped.transform("mean")
+            grouped_centered = X_centered.groupby(level=instance_levels, sort=False)
+
+        # each feature is a data frame with one row per series, one column per variable
+        names = []
+        features = []
+        for func in summary_function or []:
+            if func == "mad":
+                abs_dev = X_centered.abs()
+                feature = abs_dev.groupby(level=instance_levels, sort=False).mean()
+            elif func == "kurt":
+                # "kurt" is not available as a groupby method in pandas < 3
+                feature = grouped_centered.agg(pd.Series.kurt)
+            elif func in on_centered:
+                feature = grouped_centered.agg(func)
+            else:
+                feature = grouped.agg(func)
+            names.append(func)
+            features.append(feature)
+        for q in quantiles or []:
+            names.append(str(q))
+            features.append(grouped.quantile(q))
+
+        Xt = pd.concat(features, axis=1)
+
+        # order columns by variable first, then by feature
+        n_vars = X.shape[1]
+        n_features = len(names)
+        order = [i + j * n_vars for i in range(n_vars) for j in range(n_features)]
+        # to_numpy ensures a common dtype for all features, same as for single series
+        Xt = pd.DataFrame(Xt.to_numpy()[:, order], index=Xt.index)
+
+        if n_vars == 1:
+            Xt.columns = names
+        else:
+            Xt.columns = pd.MultiIndex.from_product([X.columns, names])
+            if self.flatten_transform_index:
+                Xt.columns = flatten_multiindex(Xt.columns)
         return Xt
 
     @classmethod
