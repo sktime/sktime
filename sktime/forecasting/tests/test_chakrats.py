@@ -355,6 +355,25 @@ def test_chakrats_correction_matches_refit(remember_data, rows, end, with_X):
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("remember_data, rows", [(False, [93, 98]), (True, [0, 100])])
+def test_chakrats_update_predict_single_sparse_corrections(remember_data, rows):
+    """A sparse batch must not set the forecast frequency or change the output type."""
+    index = pd.date_range("2020-01-01", periods=101, freq="D")
+    y = pd.Series(np.arange(101.0), index=index, name="y")
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=remember_data).fit(y.iloc[:100].copy())
+
+    y.iloc[rows[0]] = -1.25
+    actual = f.update_predict_single(y.iloc[rows], fh=[1, 3])
+    end = max(100, rows[-1] + 1)
+    expected = f.clone().fit(y.iloc[:end]).predict(fh=[1, 3])
+    pd.testing.assert_series_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_chakrats_cannot_recover_discarded_history_by_changing_config():
     """The base forecaster needs to remember the data from the start."""
     y = pd.Series(np.arange(101.0))

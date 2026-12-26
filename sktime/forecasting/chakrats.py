@@ -247,6 +247,22 @@ class ChakraTSForecaster(BaseForecaster):
                     frame.index = steps.to_absolute_index(self.cutoff)
         return result
 
+    def _set_cutoff_from_y(self, y):
+        """Use the series frequency before update_predict_single validates fh."""
+        if self.is_fitted and not self._is_vectorized:
+            if y.index[-1] <= self.cutoff[0]:
+                return
+            if isinstance(y.index, pd.DatetimeIndex):
+                # Sparse corrections can have a different frequency from the series.
+                recent = self._cur_y.index[-self._context_length :]
+                y = pd.DataFrame(index=recent.union(y.index)[-self._context_length :])
+        super()._set_cutoff_from_y(y)
+
+    def _update_predict_single(self, y, fh, X=None, update_params=True):
+        """Use the already validated batch without converting and merging it twice."""
+        self._update(y, X, update_params)
+        return self._predict(fh, X)
+
     def _update(self, y, X=None, update_params=True):
         """Extend the stored context with new observations; the model is unchanged.
 
@@ -275,9 +291,6 @@ class ChakraTSForecaster(BaseForecaster):
             y = update_data(self._cur_y, y)
             if X is not None:
                 X = update_data(self._cur_X, X)
-        # A sparse correction batch can end early or have a different frequency.
-        # Derive the cutoff from the complete, merged window in either case.
-        self._set_cutoff_from_y(y.iloc[-self._context_length :])
         self._store_context(y, X)
         return self
 
