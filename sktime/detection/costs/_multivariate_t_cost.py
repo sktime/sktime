@@ -325,6 +325,8 @@ def _mv_t_cost_fixed_params(starts, ends, X, mean, inv_scale, log_det_scale, dof
         return np.zeros((0, 1))
 
     p = X.shape[1]
+    # signed integers, as unsigned cuts would break the index arithmetic below
+    starts, ends = starts.astype(np.intp), ends.astype(np.intp)
     n_samples = ends - starts
     first, last = np.min(starts), np.max(ends)
 

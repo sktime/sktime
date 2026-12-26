@@ -85,6 +85,25 @@ def test_fixed_param_cost_intervals_far_apart():
     not run_test_for_class(MultivariateTCost),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("dtype", ["uint32", "uint64"])
+@pytest.mark.parametrize("cuts", [[[490, 500], [0, 10]], [[0, 30], [10, 40]]])
+def test_fixed_param_cost_unsigned_cuts(cuts, dtype):
+    """Unsigned cuts are supported, for intervals far apart and overlapping."""
+    X = np.random.default_rng(42).standard_t(df=4, size=(500, 3))
+    mean, scale = _make_params(3)
+    cuts = np.array(cuts, dtype=dtype)
+
+    cost = MultivariateTCost(param=(mean, scale), fixed_dof=5.0)
+
+    np.testing.assert_allclose(
+        cost.evaluate(X, cuts), _expected_costs(X, cuts, mean, scale, 5.0), rtol=1e-9
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MultivariateTCost),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("value", [np.nan, np.inf, 1e200])
 def test_fixed_param_cost_non_finite_stays_local(value):
     """Non-finite contributions only affect the intervals which contain them."""
