@@ -335,3 +335,47 @@ def test_polynomial_trend_predict_interval_long_series():
 
     pred_int = forecaster.predict_interval(fh=fh, coverage=0.9)
     assert np.all(np.isfinite(pred_int.to_numpy()))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TrendForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_trend_forecaster_update_matches_refit():
+    """Test TrendForecaster.update refits the trend to match a full fit."""
+    y = load_airline()
+
+    f = TrendForecaster().fit(y[:100], fh=[1, 2, 3])
+    coef_before = f.regressor_.coef_.copy()
+    f.update(y[100:140])
+
+    g = TrendForecaster().fit(y[:140], fh=[1, 2, 3])
+
+    assert not np.allclose(f.regressor_.coef_, coef_before)
+    np.testing.assert_allclose(f.regressor_.coef_, g.regressor_.coef_)
+    np.testing.assert_allclose(f.regressor_.intercept_, g.regressor_.intercept_)
+    pd.testing.assert_series_equal(f.predict(), g.predict())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TrendForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_trend_forecaster_update_params_false():
+    """Test update_params=False keeps fitted parameters unchanged."""
+    y = load_airline()
+
+    f = TrendForecaster().fit(y[:100], fh=[1])
+    coef_before = f.regressor_.coef_.copy()
+    intercept_before = f.regressor_.intercept_.copy()
+
+    f.update(y[100:120], update_params=False)
+    np.testing.assert_allclose(f.regressor_.coef_, coef_before)
+    np.testing.assert_allclose(f.regressor_.intercept_, intercept_before)
+
+    # Subsequent update with update_params=True includes data seen earlier.
+    f.update(y[120:140], update_params=True)
+    g = TrendForecaster().fit(y[:140], fh=[1])
+    np.testing.assert_allclose(f.regressor_.coef_, g.regressor_.coef_)
+    np.testing.assert_allclose(f.regressor_.intercept_, g.regressor_.intercept_)
+    pd.testing.assert_series_equal(f.predict(), g.predict())

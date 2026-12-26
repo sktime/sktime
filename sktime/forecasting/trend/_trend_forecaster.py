@@ -96,6 +96,7 @@ class TrendForecaster(BaseForecaster):
         -------
         self : returns an instance of self.
         """
+        self._cur_y = y
         if self.regressor is None:
             self.regressor_ = LinearRegression(fit_intercept=True)
         else:
@@ -111,6 +112,29 @@ class TrendForecaster(BaseForecaster):
 
         # fit regressor
         self.regressor_.fit(X_sklearn, y.iloc[:, 0])
+        return self
+
+    def _update(self, y, X=None, update_params=True):
+        """Update cutoff value and, optionally, fitted parameters.
+
+        Parameters
+        ----------
+        y : pd.DataFrame
+            Target time series with which to update the forecaster.
+        X : pd.DataFrame, default=None
+            Exogenous variables are ignored.
+        update_params : bool, default=True
+            Whether model parameters should be updated.
+
+        Returns
+        -------
+        self : returns an instance of self.
+        """
+        from sktime.datatypes import update_data
+
+        self._cur_y = update_data(self._cur_y, y)
+        if update_params:
+            self._fit(y=self._cur_y, X=X, fh=self._fh)
         return self
 
     def _predict(self, fh=None, X=None):
