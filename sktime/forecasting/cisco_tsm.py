@@ -76,9 +76,9 @@ class CiscoTSMForecaster(BaseForecaster):
         values not in this set are handled by linear interpolation
         over the available levels.
     ignore_deps : bool, default=False
-        If ``True``, soft-dependency checks for ``cisco-tsm`` and
-        ``torch`` are skipped. Useful for testing the sktime adapter
-        contract without the optional packages installed.
+        If ``True``, soft-dependency checks for ``cisco-tsm``,
+        ``timesfm`` and ``torch`` are skipped. Useful for testing the
+        sktime adapter contract without the optional packages installed.
 
     Notes
     -----
@@ -120,7 +120,18 @@ class CiscoTSMForecaster(BaseForecaster):
         # --------------
         "authors": ["vedantag17"],
         "maintainers": ["vedantag17"],
-        "python_dependencies": ["cisco-tsm", "torch", "skpro>=2.14"],
+        # ``cisco_tsm`` imports ``timesfm`` at module level, but since
+        # cisco-tsm 1.0.4 ``timesfm`` is only pulled in via the ``ctsm-v1``
+        # extra, so plain ``cisco-tsm`` does not guarantee its presence.
+        # Declare the extra for installation, and ``timesfm`` explicitly so
+        # dependency presence checks (which do not inspect extras) skip this
+        # estimator instead of failing on import, see #12379.
+        "python_dependencies": [
+            "cisco-tsm[ctsm-v1]",
+            "timesfm",
+            "torch",
+            "skpro>=2.14",
+        ],
         "python_version": ">=3.11,<3.14",
         # estimator type
         # --------------
@@ -194,7 +205,22 @@ class CiscoTSMForecaster(BaseForecaster):
 
         from sktime.utils.dependencies import _check_soft_dependencies
 
-        _check_soft_dependencies("cisco-tsm", "torch", severity="error")
+        # ``timesfm`` is checked explicitly: ``cisco_tsm`` imports it at
+        # module level, but it is only installed via the ``ctsm-v1`` extra
+        # of ``cisco-tsm``, so its absence must raise a clean, actionable
+        # error here instead of a raw import failure, see #12379.
+        _check_soft_dependencies(
+            "cisco-tsm",
+            "timesfm",
+            "torch",
+            severity="error",
+            msg=(
+                "CiscoTSMForecaster requires the packages 'cisco-tsm', "
+                "'timesfm' and 'torch' to be present in the python "
+                "environment. To install them, please run: "
+                "`pip install \"cisco-tsm[ctsm-v1]\" torch`"
+            ),
+        )
 
         _quantiles = (
             self.quantiles if self.quantiles is not None else self._DEFAULT_QUANTILES
