@@ -256,7 +256,8 @@ class MAPAForecaster(BaseForecaster):
                      for multiplicative decomposition."
                 )
 
-            offset = min_positive_value / 2
+            # shift the smallest value to min_positive_value / 2, also if negative
+            offset = min_positive_value / 2 - y.min().min()
             y += offset
             self._transformation_offset = offset
 
@@ -587,10 +588,7 @@ class MAPAForecaster(BaseForecaster):
         )
 
         if hasattr(self, "_transformation_offset") and self._transformation_offset:
-            if self.decompose_type == "multiplicative":
-                result = result * (1 - self._transformation_offset)
-            else:
-                result = result - self._transformation_offset
+            result = result - self._transformation_offset
 
         return result
 

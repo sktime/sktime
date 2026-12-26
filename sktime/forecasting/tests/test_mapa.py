@@ -242,21 +242,30 @@ def test_invalid_aggregation_levels(invalid_level):
 
 
 @pytest.mark.skipif(
-    not run_test_for_class(MAPAForecaster),
-    reason="run test only if softdeps are present and incrementally (if requested)",
+    not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="skip test if required soft dependency not available",
 )
-def test_multiplicative_components_and_forecast_have_data_scale(sample_data):
+@pytest.mark.parametrize("shift", [0, -10, -20])
+def test_multiplicative_components_and_forecast_have_data_scale(sample_data, shift):
     """Test that multiplicative trend and forecasts have the scale of the data.
 
     Failure case: STL was fitted on the original series, but its components were
     transformed with exp, so forecasts were too large by many orders of magnitude.
+
+    The shifts cover data with only positive values, with a zero, and with
+    negative values. The test does not use ``run_test_for_class``, because that
+    skips all tests of ``MAPAForecaster``, due to its ``tests:skip_all`` tag.
     """
-    lower, upper = 0.5 * sample_data.min().item(), 2 * sample_data.max().item()
+    y = sample_data - sample_data.min() + 10 + shift
+    margin = y.max().item() - y.min().item()
+    lower, upper = y.min().item() - margin, y.max().item() + margin
+
     forecaster = MAPAForecaster(sp=6, decompose_type="multiplicative")
-
-    decomposed, seasonal_enabled, _ = forecaster._decompose(sample_data, level=1)
-    assert seasonal_enabled
-    assert decomposed["value_trend"].between(lower, upper).all()
-
-    y_pred = forecaster.fit(sample_data, fh=[1, 2, 3]).predict()
+    y_pred = forecaster.fit(y, fh=[1, 2, 3]).predict()
     assert y_pred["value"].between(lower, upper).all()
+
+    y_positive = forecaster._ensure_positive_values(y)
+    assert (y_positive > 0).all().all()
+    decomposed, seasonal_enabled, _ = forecaster._decompose(y_positive, level=1)
+    assert seasonal_enabled
+    assert decomposed["value_trend"].between(0, 2 * y_positive.max().item()).all()
