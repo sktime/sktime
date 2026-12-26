@@ -185,8 +185,9 @@ class ADICVTransformer(BaseTransformer):
                 2. Coefficient of Variation squared (CV2)
                 3. categorical class
         """
-        X_non_zero_indices = X.to_numpy().nonzero()[0]
-        X_non_zero_values = X.iloc[X_non_zero_indices].values
+        values = X.to_numpy()
+        X_non_zero_indices = values.nonzero()[0]
+        X_non_zero_values = values[X_non_zero_indices]
 
         # Calculating ADI value based on adi_trim_handling parameter
         n_non_zero_observations = len(X_non_zero_indices)
@@ -241,12 +242,11 @@ class ADICVTransformer(BaseTransformer):
         if "class" in self.features_internal:
             return_dict["class"] = [class_type]
 
-        df = pd.DataFrame(return_dict)
+        if not return_dict:
+            # Preserve the empty column index produced by list selection.
+            return pd.DataFrame().loc[:, self.features_internal]
 
-        # Ordering the dataframe in the correct order
-        df = df.loc[:, self.features_internal]
-
-        return df
+        return pd.DataFrame(return_dict, columns=self.features_internal)
 
     # todo: return default parameters, so that a test instance can be created
     #   required for automated unit and integration testing of estimator
