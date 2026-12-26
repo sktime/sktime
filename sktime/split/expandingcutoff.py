@@ -90,7 +90,7 @@ class ExpandingCutoffSplitter(BaseSplitter):
     >>> date_range = pd.date_range(start='2020-Q1', end='2021-Q3', freq='QS')
     >>> y = pd.DataFrame(index=pd.PeriodIndex(date_range, freq='Q'))
     >>> cutoff = pd.Period('2021-Q1')
-    >>> cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1, 2], step_length=1)
+    >>> cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=2, step_length=1)
     >>> list(cv.split(y)) # doctest: +SKIP
     [(array([0, 1, 2, 3]), array([4, 5])), (array([0, 1, 2, 3, 4]), array([5, 6]))]
     """

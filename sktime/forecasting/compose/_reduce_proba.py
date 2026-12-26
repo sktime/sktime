@@ -227,7 +227,7 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
     >>>
     >>> forecaster.fit(y)  # doctest: +ELLIPSIS
     MCRecursiveProbaReductionForecaster(...)
-    >>> y_pred_dist = forecaster.predict_proba(fh=range(1, 13))
+    >>> y_pred_dist = forecaster.predict_proba(fh=12)
     >>> len(y_pred_dist.mean()) == 12
     True
     """
@@ -801,10 +801,12 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
 
             spl_df = pd.concat(spl_parts, axis=0)
         else:
-            # Single series: (sample, time) index
+            # Single series: (sample, time) index. Keep the forecast index name
+            # so predict and distribution summaries match y's index.
+            time_name = fh_idx.name if fh_idx.name is not None else "time"
             traj_array = trajectories[None]
             multi_idx = pd.MultiIndex.from_arrays(
-                [s_arr, t_arr], names=["sample", "time"]
+                [s_arr, t_arr], names=["sample", time_name]
             )
             vals = traj_array.reshape(n_rows, len(y_cols))
             spl_df = pd.DataFrame(vals, index=multi_idx, columns=y_cols)
