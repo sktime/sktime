@@ -173,3 +173,21 @@ def test_adi_cv_extractor(
         f"The expected class "
         f"of {expected_class} does not match the actual class of {df.loc[0, 'class']}."
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ADICVTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("features", [["class", "adi"], ["cv2", "adi", "cv2"], []])
+def test_adi_cv_feature_selection(features):
+    """Preserve the requested column order, including repeats and empty selections."""
+    series = pd.Series([0, 2, 0, 4], index=pd.date_range("2025-01-01", periods=4))
+    result = ADICVTransformer(features=features).fit_transform(series)
+
+    expected = pd.DataFrame(
+        {"adi": [2.0], "cv2": [(1 / 3) ** 2], "class": ["intermittent"]}
+    )
+    if not features:
+        expected = pd.DataFrame()
+    pd.testing.assert_frame_equal(result, expected.loc[:, features])
