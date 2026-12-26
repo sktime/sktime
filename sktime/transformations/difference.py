@@ -47,8 +47,21 @@ def _densify_sparse_unsigned(X: pd.Series | pd.DataFrame) -> pd.Series | pd.Data
             dtype, pd.SparseDtype
         ) and pd.api.types.is_unsigned_integer_dtype(dtype)
 
+    def dense(y: pd.Series) -> pd.Series:
+        if not y.isna().any():
+            return y.sparse.to_dense()
+
+        # Unsigned NumPy arrays cannot represent the sparse NaN fill value.
+        # Densify as objects to preserve the missing mask and exact integers.
+        values = y.astype(pd.SparseDtype(object, np.nan)).sparse.to_dense()
+        missing = values.isna().to_numpy()
+        unsigned = values.where(~missing, 0).to_numpy(dtype=y.dtype.subtype)
+        return pd.Series(
+            pd.arrays.IntegerArray(unsigned, missing), index=y.index, name=y.name
+        )
+
     if isinstance(X, pd.Series):
-        return X.sparse.to_dense() if is_sparse_unsigned(X.dtype) else X
+        return dense(X) if is_sparse_unsigned(X.dtype) else X
 
     sparse_columns = [
         col for col, dtype in X.dtypes.items() if is_sparse_unsigned(dtype)
@@ -58,7 +71,7 @@ def _densify_sparse_unsigned(X: pd.Series | pd.DataFrame) -> pd.Series | pd.Data
 
     result = X.copy()
     for col in sparse_columns:
-        result[col] = X[col].sparse.to_dense()
+        result[col] = dense(X[col])
     return result
 
 

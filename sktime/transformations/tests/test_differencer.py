@@ -394,3 +394,17 @@ def test_differencer_sparse_unsigned(dtype, values, expected, as_frame):
     np.testing.assert_equal(
         recovered.to_numpy(dtype="float64"), y.to_numpy(dtype="float64")
     )
+
+
+@pytest.mark.parametrize("as_frame", [False, True])
+@pytest.mark.parametrize("dtype, start", [("uint16", 500), ("uint64", 2**63 + 3)])
+def test_differencer_sparse_unsigned_missing(as_frame, dtype, start):
+    """Keep missing values and exact differences for sparse unsigned inputs."""
+    values = np.array([start, start + 1, np.nan, start + 3, start + 6], dtype=object)
+    y = pd.Series(values, name="unsigned", dtype=pd.SparseDtype(dtype, np.nan))
+    X = y.to_frame() if as_frame else y
+
+    result = Differencer(na_handling="keep_na", memory="none").fit_transform(X)
+
+    differences = result["unsigned"] if as_frame else result
+    np.testing.assert_equal(differences.to_numpy(), [np.nan, 1, np.nan, np.nan, 3])
