@@ -643,6 +643,25 @@ def test_update_full_refit_with_X_of_horizon(remember_data):
     not run_test_for_class(ForecastingGridSearchCV),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_update_full_refit_with_gap_and_X():
+    """Test that update does not tune again if X lacks a time point to forecast."""
+    y, X = load_longley()
+    gscv = _exogenous_tuner().set_params(cv=SingleWindowSplitter(fh=1, window_length=8))
+    gscv.fit(y[:12], X=X[:12], fh=1)
+    expected = gscv.best_forecaster_.clone().fit(y[:12], X=X[:12], fh=1)
+    expected.update(y[13:14], X=X[13:14])
+
+    with pytest.warns(UserWarning, match="did not tune again"):
+        gscv.update(y[13:14], X=X[13:14])
+
+    X_pred = X[14:15]
+    pd.testing.assert_series_equal(gscv.predict(X=X_pred), expected.predict(X=X_pred))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("start", [20, 10])
 @pytest.mark.parametrize("remember_data", [True, False])
 def test_update_full_refit_if_forecaster_uses_numpy(remember_data, start):
@@ -699,11 +718,14 @@ def test_update_full_refit_if_forecaster_uses_numpy(remember_data, start):
         "timezone",
         "level_names",
         "one_series_past",
+        "only_update_numpy",
+        "gap_after_two_dates",
+        "new_gap_in_one_series",
     ],
 )
 def test_update_full_refit_if_y_does_not_continue_data(case):
     """Test that update only updates the best forecaster if data cannot be pooled."""
-    forecaster = NaiveForecaster()
+    forecaster, window_length = NaiveForecaster(), 10
     y = load_airline()
     y_first, y_second = y[:30], y[30:40]
     if case == "to_frame":
@@ -731,13 +753,56 @@ def test_update_full_refit_if_y_does_not_continue_data(case):
     elif case == "one_series_past":
         y_first = pd.concat({"a": y_first.to_frame(), "b": y_first.to_frame()})
         y_second = pd.concat({"a": y[10:20].to_frame(), "b": y_second.to_frame()})
-    gscv = _tuner_of_one_candidate(forecaster).fit(y_first, fh=1)
+    elif case == "only_update_numpy":
+        forecaster = MultiplexForecaster([("naive", forecaster)])  # does not convert y
+        y_first, y_second = y_first.reset_index(drop=True), y_second.to_numpy()
+    elif case == "gap_after_two_dates":
+        forecaster, window_length = PolynomialTrendForecaster(), 1
+        y = y.to_timestamp()
+        y_first, y_second = y[:2], y[3:6]
+    elif case == "new_gap_in_one_series":
+        window_length = 4
+        y = y.to_timestamp().to_frame()
+        y_first = pd.concat({"a": y[:14].drop(y.index[6]), "b": y[:14]})
+        y_second = pd.concat({"a": y[14:16], "b": y[15:17]})
+    gscv = _tuner_of_one_candidate(forecaster, window_length).fit(y_first, fh=1)
     expected = forecaster.clone().fit(y_first, fh=1).update(y_second).predict()
 
     with pytest.warns(UserWarning, match="did not tune again"):
         gscv.update(y_second)
 
     assert deep_equals(gscv.predict(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("remember_data", [True, False])
+@pytest.mark.parametrize("n_first, window_length", [(2, 1), (5, 2), (5, 4)])
+@pytest.mark.parametrize("is_panel", [True, False])
+def test_update_full_refit_on_few_dates(
+    is_panel, n_first, window_length, remember_data
+):
+    """Test that update tunes again if few dates are not enough to infer their freq."""
+    # the first five dates, from Monday to Friday, also look like daily data
+    dates = pd.bdate_range("2024-01-01", periods=9)
+    y = pd.DataFrame({"y": np.arange(9.0) ** 2}, index=dates)
+    batches = [y, y[:n_first]]
+    # data for update has no frequency
+    for start, end in [(n_first, n_first + 2), (n_first + 2, 9)]:
+        batches += [y[start:end].set_axis(pd.DatetimeIndex(list(dates[start:end])))]
+    if is_panel:
+        batches = [pd.concat({"a": batch, "b": batch + 1}) for batch in batches]
+    y, y_first, y_second, y_third = batches
+    gscv = _tuner_of_one_candidate(NaiveForecaster(), window_length)
+    gscv.set_config(remember_data=remember_data)
+    expected = gscv.clone().fit(y, fh=1)
+
+    gscv.fit(y_first, fh=1).update(y_second).update(y_third)
+
+    assert gscv.best_score_ == expected.best_score_
+    pd.testing.assert_frame_equal(gscv.predict(), expected.predict())
 
 
 @pytest.mark.skipif(
@@ -787,11 +852,11 @@ def test_update_predict_full_refit_on_data_of_fit(remember_data):
     pd.testing.assert_series_equal(y_pred, expected)
 
 
-def _tuner_of_one_candidate(forecaster):
+def _tuner_of_one_candidate(forecaster, window_length=10):
     """Return a tuner that always selects forecaster as it is."""
     return ForecastingGridSearchCV(
         forecaster,
-        cv=SlidingWindowSplitter(fh=1, window_length=10),
+        cv=SlidingWindowSplitter(fh=1, window_length=window_length),
         param_grid={},
         update_behaviour="full_refit",
     )
