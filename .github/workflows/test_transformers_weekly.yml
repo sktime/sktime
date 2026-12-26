@@ -49,6 +49,15 @@ jobs:
                   print(f"Skipping {name}: {e}")
                   continue
 
+              test_name = "test_fit_transform_output"
+              if est_class.get_class_tag("tests:skip_all") is True:
+                  print(f"Skipping {name}: tests:skip_all")
+                  continue
+              skip_by_name = est_class.get_class_tag("tests:skip_by_name") or []
+              if test_name in skip_by_name:
+                  print(f"Skipping {name}: tests:skip_by_name includes {test_name}")
+                  continue
+
               matrix_data.append({
                   "name": name,
                   "python_version": py_ver
