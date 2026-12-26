@@ -24,6 +24,7 @@ from sktime.transformations.boxcox import BoxCoxTransformer
 from sktime.transformations.compose import FitInTransform
 from sktime.transformations.exponent import ExponentTransformer
 from sktime.transformations.padder import PaddingTransformer
+from sktime.transformations.signature import SignatureMoments
 from sktime.transformations.summarize import SummaryTransformer
 from sktime.transformations.tsfresh import (
     TSFreshFeatureExtractor,
@@ -302,7 +303,7 @@ def test_panel_in_primitives_out_not_supported_fit_in_transform(backend):
     X output from fit/transform should be Table
     """
     # one example for a transformer which supports Series internally but not Panel
-    cls = SummaryTransformer
+    cls = SignatureMoments
     est = cls.create_test_instance()
     est.set_config(**backend.copy())
     # ensure cls is a good example, if this fails, choose another example
@@ -829,7 +830,7 @@ def test_series_to_primitives_hierarchical():
     """
     # case 1
     # example of Series-to-Primitives not supporting Hierarchical
-    cls_vectorizes = SummaryTransformer
+    cls_vectorizes = SignatureMoments
     est = cls_vectorizes.create_test_instance()
     # ensure cls is a good example, if this fails, choose another example
     #   (if this changes, it may be due to implementing more scitypes)

@@ -12,6 +12,7 @@ import pytest
 from sktime.tests.test_switch import run_test_for_class
 from sktime.transformations.summarize import SummaryTransformer
 from sktime.transformations.summarize._window import ALLOWED_SUM_FUNCS
+from sktime.utils._testing.hierarchical import _make_hierarchical
 from sktime.utils._testing.series import _make_series
 
 # Test individual summary functions + lists and tuples of all summary functions
@@ -125,3 +126,54 @@ def test_summarize_no_lossy_setitem():
     transformer = SummaryTransformer()
     transformer.fit(data)
     assert True  # Reaching here means no LossySetitemError was raised
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SummaryTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("hierarchy_levels", [(4,), (2, 3)])
+@pytest.mark.parametrize("n_columns", [1, 2])
+@pytest.mark.parametrize("max_timepoints", [8, 12])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"summary_function": ALLOWED_SUM_FUNCS, "quantiles": None},
+        {"summary_function": None, "quantiles": (0.1, 0.25)},
+        {"summary_function": ("count", "mad"), "flatten_transform_index": False},
+    ],
+)
+def test_summary_transformer_panel_same_as_series(
+    hierarchy_levels, n_columns, max_timepoints, params
+):
+    """Test that panel and hierarchical data are summarized same as single series."""
+    X = _make_hierarchical(
+        hierarchy_levels=hierarchy_levels,
+        n_columns=n_columns,
+        min_timepoints=8,
+        max_timepoints=max_timepoints,
+        random_state=0,
+    )
+    # reverse order of instances, output should be in order of appearance
+    X = X.sort_index(ascending=[False] * len(hierarchy_levels) + [True])
+    instances = X.index.droplevel(-1).unique()
+    transformer = SummaryTransformer(**params)
+
+    Xt = transformer.fit_transform(X)
+
+    single = [transformer.clone().fit_transform(X.loc[ix]) for ix in instances]
+    expected = pd.concat(single).set_axis(instances)
+    pd.testing.assert_frame_equal(Xt, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SummaryTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_summary_transformer_panel_large_offset():
+    """Test that dispersion of panel data is accurate if the mean is large."""
+    X = np.random.default_rng(0).normal(size=(5, 1, 50)) + 1e9
+    Xt = SummaryTransformer(summary_function="std", quantiles=None).fit_transform(X)
+    expected = np.std(X[:, 0, :], axis=1, ddof=1)
+    np.testing.assert_allclose(Xt["std"], expected, rtol=1e-12)
