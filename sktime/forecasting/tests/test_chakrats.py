@@ -453,6 +453,62 @@ def test_chakrats_panel_rejects_entire_update_before_changing_any_series():
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("groups", [["B", "A"], ["A"], ["A", "C"]])
+@pytest.mark.parametrize("remember_data", [False, True])
+def test_chakrats_panel_checks_covariate_groups_before_update(groups, remember_data):
+    """Missing or reordered groups must not drop or swap a series' covariates."""
+    index = pd.MultiIndex.from_product([["A", "B"], range(80)])
+    y = pd.DataFrame({"y": np.arange(len(index), dtype=float)}, index=index)
+    X = y.rename(columns={"y": "x"})
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=remember_data).fit(y, X=X)
+    new_y = pd.DataFrame(
+        {"y": [80.0, 160.0]}, pd.MultiIndex.from_product([["A", "B"], [80]])
+    )
+    new_X = pd.DataFrame(
+        {"x": np.arange(len(groups), dtype=float)},
+        pd.MultiIndex.from_product([groups, [80]]),
+    )
+
+    with pytest.raises(ValueError, match="fitted series"):
+        f.update(new_y, X=new_X)
+    assert f.cutoff[0] == 79
+    if remember_data:
+        pd.testing.assert_frame_equal(f._y, y)
+        pd.testing.assert_frame_equal(f._X, X)
+    for child in f.forecasters_.iloc[:, 0]:
+        assert child.cutoff[0] == 79
+        assert child._cur_X.index[-1] == 79
+
+    f.update(new_y, X=new_y.rename(columns={"y": "x"}))
+    assert [child._cur_X.iloc[-1, 0] for child in f.forecasters_.iloc[:, 0]] == [
+        80.0,
+        160.0,
+    ]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_array_covariates_cannot_cross_panel_boundaries():
+    """Equal total lengths do not imply one covariate row per target row."""
+    index = pd.MultiIndex.from_product([["A", "B"], range(80)])
+    y = pd.DataFrame({"y": np.arange(len(index), dtype=float)}, index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(y, X=y.rename(columns={"y": "x"}))
+    rows = pd.MultiIndex.from_tuples([("A", 80), ("B", 80), ("B", 81), ("B", 82)])
+    batch = pd.DataFrame({"y": [80.0, 160.0, 161.0, 162.0]}, index=rows)
+    with pytest.raises(ValueError, match="length for each series"):
+        f.update(batch, X=np.arange(4.0).reshape(2, 1, 2))
+    assert f.cutoff[0] == 79
+    assert all(child.cutoff[0] == 79 for child in f.forecasters_.iloc[:, 0])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("remember_data", [False, True])
 def test_chakrats_array_updates_preserve_fitted_columns(remember_data):
     """An unlabelled batch appends positionally to named targets and covariates."""

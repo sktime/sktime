@@ -70,7 +70,8 @@ class ChakraTSForecaster(BaseForecaster):
         compacted, ``update`` raises ``ValueError`` for revisions before the
         most recent window. To revise earlier observations, call
         ``set_config(remember_data=True)`` before ``fit``. Arrays without
-        time stamps are appended after the cutoff.
+        time stamps are appended after the cutoff. For panel updates, both
+        targets and covariates must follow the fitted series order.
     device : str, default="cpu"
         Device for inference, e.g., ``"cpu"``, ``"cuda"`` or ``"mps"``.
     license_accepted : bool, default=False
@@ -213,22 +214,27 @@ class ChakraTSForecaster(BaseForecaster):
         if len(self._cur_y) < len(y) or self._window_start is not None:
             self._window_start = y.index[-self._context_length]
 
+    def _check_panel_order(self, data):
+        """Check group keys before vectorization pairs the slices by position."""
+        from sktime.datatypes import prepare_VectorizedDF
+
+        schema, frame = prepare_VectorizedDF(data, is_scitype=self._y_schema.is_scitype)
+        if not schema.get_iter_indices()[0].equals(self.forecasters_.index):
+            raise ValueError("Update series must match the fitted series in order.")
+        return schema, frame
+
     def _validate_update(self, y, has_X):
         """Check every series before the parent or any child commits an update."""
-        from sktime.datatypes import get_cutoff, prepare_VectorizedDF
+        from sktime.datatypes import get_cutoff
 
         # Panel fits clone the parent configuration into each series forecaster.
         fitted = self.forecasters_.iat[0, 0] if self._is_vectorized else self
         if fitted._remember_data != self.get_config()["remember_data"]:
             raise ValueError("Refit after changing remember_data.")
         if self._is_vectorized:
-            schema, frame = prepare_VectorizedDF(
-                y, is_scitype=self._y_schema.is_scitype
-            )
+            schema, frame = self._check_panel_order(y)
             children = self.forecasters_.iloc[:, 0]
-            if not schema.get_iter_indices()[0].equals(children.index):
-                raise ValueError("Update series must match the fitted series in order.")
-            for child, (_, _, part) in zip(children, schema.items(frame)):
+            for child, (_, _, part) in zip(children, schema.items(frame), strict=True):
                 child._validate_update(part, has_X)
             return
         if has_X != (self._cur_X is not None):
@@ -276,7 +282,15 @@ class ChakraTSForecaster(BaseForecaster):
             if isinstance(X, np.ndarray):
                 X = self._array_batch(X, target=False)
                 if isinstance(y, (pd.Series, pd.DataFrame)) and len(X) == len(y):
+                    if self._is_vectorized and not X.index.droplevel(-1).equals(
+                        y.index.droplevel(-1)
+                    ):
+                        raise ValueError(
+                            "X and y must match in length for each series."
+                        )
                     X.index = y.index
+            elif self._is_vectorized and X is not None:
+                self._check_panel_order(X)
         result = super()._check_X_y(X, y, y_inner_mtype, multivariate)
         if array_type:
             # Predictions follow the last input's container, even after labelling.
