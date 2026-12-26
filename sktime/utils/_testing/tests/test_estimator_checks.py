@@ -12,6 +12,15 @@ from sktime.utils._testing.estimator_checks import (
 
 df_num = pd.DataFrame({"a": [1.0, 2.0, np.nan], "b": [4, 5, 6]})
 df_str = pd.DataFrame({"a": ["x", "y", "z"], "b": [4, 5, 6]})
+df_missing = pd.DataFrame(
+    {
+        "object": pd.Series(["x", np.nan], dtype="object"),
+        "string": pd.Series(["x", pd.NA], dtype="string"),
+        "category": pd.Series(["x", np.nan], dtype="category"),
+        "boolean": pd.Series([True, pd.NA], dtype="boolean"),
+        "Int64": pd.Series([1, pd.NA], dtype="Int64"),
+    }
+)
 df_nested = pd.DataFrame({"a": [pd.Series([1.0, 2.0]), pd.Series([3.0, 4.0])]})
 
 
@@ -20,7 +29,7 @@ df_nested = pd.DataFrame({"a": [pd.Series([1.0, 2.0]), pd.Series([3.0, 4.0])]})
     reason="run test only if anything in sktime.utils._testing has changed",
 )
 @pytest.mark.parametrize("func", [_assert_array_almost_equal, _assert_array_equal])
-@pytest.mark.parametrize("df", [df_num, df_str, df_nested])
+@pytest.mark.parametrize("df", [df_num, df_str, df_missing, df_nested])
 def test_assert_array_equal_same_frame(func, df):
     """Test that equal data frames pass the comparison."""
     func(df, df.copy())
@@ -40,6 +49,9 @@ def test_assert_array_equal_same_frame(func, df):
         (df_num, df_num[["a"]]),
         (df_num[["b"]].iloc[:1], df_num[["b"]].iloc[[0, 0]]),
         (df_str, df_str.replace("x", "w")),
+        (df_missing[["object"]], df_missing[["object"]].fillna("y")),
+        (df_missing[["boolean"]], df_missing[["boolean"]].fillna(False)),
+        (df_missing[["string"]], df_missing[["string"]].replace("x", "w")),
         (df_nested, df_nested.iloc[::-1]),
     ],
 )

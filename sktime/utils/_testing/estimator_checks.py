@@ -138,6 +138,14 @@ def _compare_frame(func, x, y, **kwargs):
         for i in range(x.shape[1]):
             xc = x.iloc[:, i]
             yc = y.iloc[:, i]
+
+            # missing values are not equal to each other for some dtypes, e.g., object
+            x_na = xc.isna().to_numpy()
+            y_na = yc.isna().to_numpy()
+            np.testing.assert_array_equal(x_na, y_na)
+            xc = xc[~x_na]
+            yc = yc[~y_na]
+
             if is_numeric_dtype(xc) and is_numeric_dtype(yc):
                 func(xc.to_numpy(), yc.to_numpy(), **kwargs)
             else:
