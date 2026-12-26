@@ -62,3 +62,42 @@ def test_fixed_param_cost_intervals_away_from_boundaries():
     np.testing.assert_allclose(
         cost.evaluate(X, cuts), _expected_costs(X, cuts, mean, scale, 5.0), rtol=1e-9
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MultivariateTCost),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fixed_param_cost_intervals_far_apart():
+    """Costs are correct if intervals are separated by gaps, in any order."""
+    X = np.random.default_rng(42).standard_t(df=4, size=(500, 3))
+    mean, scale = _make_params(3)
+    cuts = np.array([[490, 500], [0, 10], [5, 12], [200, 201]])
+
+    cost = MultivariateTCost(param=(mean, scale), fixed_dof=5.0)
+
+    np.testing.assert_allclose(
+        cost.evaluate(X, cuts), _expected_costs(X, cuts, mean, scale, 5.0), rtol=1e-9
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MultivariateTCost),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("value", [np.nan, np.inf, 1e200])
+def test_fixed_param_cost_non_finite_stays_local(value):
+    """Non-finite contributions only affect the intervals which contain them."""
+    X = np.random.default_rng(42).standard_t(df=4, size=(30, 1))
+    X[10] = value
+    # the first four intervals do not contain sample 10, the last two do
+    cuts = np.array([[0, 10], [11, 30], [11, 12], [5, 9], [0, 30], [10, 11]])
+    mean, scale = np.zeros(1), np.eye(1)
+
+    cost = MultivariateTCost(param=(mean, scale), fixed_dof=5.0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        costs = cost.evaluate(X, cuts)
+
+    expected = _expected_costs(X, cuts[:4], mean, scale, 5.0)
+    np.testing.assert_allclose(costs[:4], expected, rtol=1e-9)
+    assert not np.any(np.isfinite(costs[4:]))

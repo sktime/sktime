@@ -324,11 +324,22 @@ def _mv_t_cost_fixed_params(starts, ends, X, mean, inv_scale, log_det_scale, dof
     if len(starts) == 0:
         return np.zeros((0, 1))
 
-    # only the samples covered by the intervals are needed
-    first, last = np.min(starts), np.max(ends)
-    centered = X[first:last] - mean
     p = X.shape[1]
+    n_samples = ends - starts
+    first, last = np.min(starts), np.max(ends)
 
+    if last - first <= np.sum(n_samples):
+        X = X[first:last]
+        starts, ends = starts - first, ends - first
+    else:
+        # intervals are far apart: skip the gaps by joining the intervals' samples
+        joined_ends = np.cumsum(n_samples)
+        joined_starts = joined_ends - n_samples
+        shifts = np.repeat(starts - joined_starts, n_samples)
+        X = X[np.arange(joined_ends[-1]) + shifts]
+        starts, ends = joined_starts, joined_ends
+
+    centered = X - mean
     mahal_sq = np.sum((centered @ inv_scale) * centered, axis=1)
     exponent = 0.5 * (dof + p)
     log_kernel = -exponent * np.log1p(mahal_sq / dof)
@@ -339,10 +350,16 @@ def _mv_t_cost_fixed_params(starts, ends, X, mean, inv_scale, log_det_scale, dof
         - 0.5 * log_det_scale
     )
 
-    sums = col_cumsum(log_kernel.reshape(-1, 1), init_zero=True)
-    interval_sums = sums[ends - first] - sums[starts - first]
-    n_samples = (ends - starts).reshape(-1, 1)
-    return -2.0 * (n_samples * log_normalizer + interval_sums)
+    if np.all(np.isfinite(log_kernel)):
+        sums = col_cumsum(log_kernel.reshape(-1, 1), init_zero=True)[:, 0]
+        interval_sums = sums[ends] - sums[starts]
+    else:
+        # cumulative sums would spread nan and inf to all later intervals
+        interval_sums = np.array(
+            [np.sum(log_kernel[s:e]) for s, e in zip(starts, ends)]
+        )
+
+    return -2.0 * (n_samples * log_normalizer + interval_sums).reshape(-1, 1)
 
 
 class MultivariateTCost(BaseCost):
