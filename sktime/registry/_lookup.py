@@ -114,6 +114,12 @@ def all_estimators(
           at least one element of ``search_value`` satisfies the above conditions,
           applied to ``tag_value``.
 
+        Filtering uses class tags, as returned by ``klass.get_class_tag``.
+        The tags of an instance can differ, as they may depend on its parameters.
+        For instance, ``"capability:pred_int"`` is ``True`` for the class
+        ``TransformedTargetForecaster``, but for an instance it depends on the
+        forecaster in the pipeline. To check an instance, use its ``get_tag`` method.
+
     exclude_estimators: str, list of str, optional (default=None)
         Names of estimators to exclude.
 
