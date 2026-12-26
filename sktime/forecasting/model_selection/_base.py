@@ -334,14 +334,14 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
         )
         self._pool_is_complete = is_pooled and has_index and fits_in_pool
         extends_pool = self.is_fitted and self._pool_is_complete
-        y_seen = update_data(self._y) if extends_pool else None
+        freq = _get_freq(update_data(self._y)) if extends_pool else None
         super()._update_y_X(y=y, X=X, enforce_index_type=enforce_index_type)
         # with remember_data, the call above has already added y and X to the pool
         if self._pool_is_complete and not remember_data:
             self._update_stream_data_pool(y, X)
-        # with a new gap, fit can fail, for example as dates then have no frequency
+        # with a gap, fit or predict can fail, as then dates have no frequency
         if extends_pool:
-            self._y, self._pool_is_complete = _keep_freq(self._y, y_seen)
+            self._y, self._pool_is_complete = _keep_freq(self._y, freq)
 
     def _update(self, y, X=None, update_params=True):
         """Update time series to incremental training data.
@@ -384,9 +384,9 @@ class BaseGridSearch(_StreamDataPoolMixin, _DelegatedForecaster):
                     "updated the best forecaster. To tune again on all data seen, y "
                     "and X must not be numpy arrays, also not inside the forecaster, "
                     "and must have the same type, columns, index type and level names "
-                    "as in fit. X must be passed every time or never, new data must "
-                    "not leave a gap in the time index, no series in y may end before "
-                    "data seen earlier, and update_behaviour must not change.",
+                    "as in fit. X must be passed every time or never, the time index "
+                    "must not have a gap, no series in y may end before data seen "
+                    "earlier, and update_behaviour must not change.",
                     obj=self,
                 )
             self.best_forecaster_.update(y=y, X=X, update_params=update_params)
@@ -420,22 +420,6 @@ def _get_format(data):
     )
 
 
-def _keep_freq(pool, y_seen):
-    """Set frequency of dates in pool to that of y_seen, and check for new gaps."""
-    freq = _get_freq(y_seen)
-    if freq is not None:
-        is_panel = isinstance(pool.index, pd.MultiIndex)
-        index = pool.index.remove_unused_levels() if is_panel else pool.index
-        # this is a copy without the frequency that pandas can set in the pool
-        dates = pd.DatetimeIndex(index.levels[-1] if is_panel else index, freq=None)
-        try:
-            dates.freq = freq
-        except ValueError:  # dates in pool do not have this frequency
-            return pool, False
-        pool = pool.set_axis(index.set_levels(dates, level=-1) if is_panel else dates)
-    return pool, _get_series_with_gaps(pool) <= _get_series_with_gaps(y_seen)
-
-
 def _get_freq(data):
     """Get the frequency that is set for the dates in data, None if there is none."""
     is_panel = isinstance(data.index, pd.MultiIndex)
@@ -443,22 +427,31 @@ def _get_freq(data):
     return times.freq if isinstance(times, pd.DatetimeIndex) else None
 
 
-def _get_series_with_gaps(data):
-    """Get the names of the series in data with a gap in the time index."""
-    freq = _get_freq(data)
-
-    def has_gap(times):
-        if not isinstance(times, pd.DatetimeIndex):
-            return len(np.unique(np.diff(times.astype("int64")))) > 1
-        if freq is not None:
-            return len(times) < len(pd.date_range(times[0], times[-1], freq=freq))
+def _keep_freq(pool, freq):
+    """Set frequency of dates in pool to freq, and check that no series has a gap."""
+    index = pool.index
+    levels = [index.get_level_values(i) for i in range(index.nlevels)]
+    times = levels.pop()
+    if isinstance(times, pd.DatetimeIndex):
+        # this is a copy without the frequency that pandas can set in the pool
+        dates = pd.DatetimeIndex(times.unique().sort_values(), freq=None)
         # infer_freq needs at least three dates
-        return len(times) > 2 and pd.infer_freq(times) is None
+        if freq is None and len(dates) > 2 and pd.infer_freq(dates) is None:
+            return pool, False
+        try:
+            dates.freq = freq
+        except ValueError:  # dates in pool do not have this frequency
+            return pool, False
+        times = dates.get_indexer(times)
+        if levels:
+            codes = [*index.codes[:-1], times]
+            dates = pd.MultiIndex([*index.levels[:-1], dates], codes, names=index.names)
+        pool = pool.set_axis(dates)
 
-    times = data.index.get_level_values(-1)
-    levels = list(range(data.index.nlevels - 1))
-    series = data.groupby(level=levels).indices if levels else {None: slice(None)}
-    return {name for name, rows in series.items() if has_gap(times[rows])}
+    # without a gap, all steps between the time points of a series are the same
+    by = levels or np.zeros(len(pool))
+    steps = pd.Series(times.astype("int64")).groupby(by).diff()
+    return pool, (steps.groupby(by).nunique() <= 1).all()
 
 
 def _ends_with(pool, y):

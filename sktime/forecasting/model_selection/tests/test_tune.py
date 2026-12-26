@@ -643,9 +643,12 @@ def test_update_full_refit_with_X_of_horizon(remember_data):
     not run_test_for_class(ForecastingGridSearchCV),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_update_full_refit_with_gap_and_X():
+@pytest.mark.parametrize("has_old_gap", [True, False])
+def test_update_full_refit_with_gap_and_X(has_old_gap):
     """Test that update does not tune again if X lacks a time point to forecast."""
     y, X = load_longley()
+    if has_old_gap:
+        y, X = y.drop(y.index[1]), X.drop(X.index[1])
     gscv = _exogenous_tuner().set_params(cv=SingleWindowSplitter(fh=1, window_length=8))
     gscv.fit(y[:12], X=X[:12], fh=1)
     expected = gscv.best_forecaster_.clone().fit(y[:12], X=X[:12], fh=1)
@@ -721,6 +724,7 @@ def test_update_full_refit_if_forecaster_uses_numpy(remember_data, start):
         "only_update_numpy",
         "gap_after_two_dates",
         "new_gap_in_one_series",
+        "new_gap_and_old_gap_filled",
     ],
 )
 def test_update_full_refit_if_y_does_not_continue_data(case):
@@ -765,6 +769,11 @@ def test_update_full_refit_if_y_does_not_continue_data(case):
         y = y.to_timestamp().to_frame()
         y_first = pd.concat({"a": y[:14].drop(y.index[6]), "b": y[:14]})
         y_second = pd.concat({"a": y[14:16], "b": y[15:17]})
+    elif case == "new_gap_and_old_gap_filled":
+        window_length = 4
+        y = y.reset_index(drop=True).to_frame()
+        y_first = pd.concat({"a": y[:14].drop(6), "b": y[:14]})
+        y_second = pd.concat({"a": y.loc[[6, 15, 16]], "b": y[14:17]})
     gscv = _tuner_of_one_candidate(forecaster, window_length).fit(y_first, fh=1)
     expected = forecaster.clone().fit(y_first, fh=1).update(y_second).predict()
 
@@ -800,6 +809,55 @@ def test_update_full_refit_on_few_dates(
     expected = gscv.clone().fit(y, fh=1)
 
     gscv.fit(y_first, fh=1).update(y_second).update(y_third)
+
+    assert gscv.best_score_ == expected.best_score_
+    pd.testing.assert_frame_equal(gscv.predict(), expected.predict())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("is_panel", [True, False])
+def test_update_full_refit_with_gap_in_dates_of_fit(is_panel):
+    """Test that update works as for the best forecaster if data of fit has a gap."""
+    y = load_airline()[:30].to_timestamp().to_frame()
+    if is_panel:
+        y = pd.concat({"a": y, "b": y + 1})
+    times = y.index.get_level_values(-1)
+    dates = times.unique()
+    y_first = y[(times < dates[20]) & (times != dates[5])]
+    y_second = y[times >= dates[20]]
+    forecaster = NaiveForecaster()
+    gscv = _tuner_of_one_candidate(forecaster)
+    gscv.set_params(cv=SingleWindowSplitter(fh=1, window_length=8))
+    gscv.fit(y_first, fh=1)
+    expected = forecaster.clone().fit(y_first, fh=1).update(y_second).predict()
+
+    with pytest.warns(UserWarning, match="did not tune again"):
+        gscv.update(y_second)
+
+    pd.testing.assert_frame_equal(gscv.predict(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ForecastingGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("is_panel", [True, False])
+def test_update_full_refit_if_y_fills_gap(is_panel):
+    """Test that update tunes again if new data fill the only gap in data of fit."""
+    y = load_airline()[:30].to_timestamp().to_frame()
+    is_new = (y.index == y.index[5]) | (y.index >= y.index[20])
+    batches = [y, y[~is_new], y[is_new]]
+    if is_panel:
+        batches = [pd.concat({"a": batch, "b": batch + 1}) for batch in batches]
+    y, y_first, y_second = batches
+    gscv = _tuner_of_one_candidate(NaiveForecaster())
+    gscv.set_params(cv=SingleWindowSplitter(fh=1, window_length=8))
+    expected = gscv.clone().fit(y, fh=1)
+
+    gscv.fit(y_first, fh=1).update(y_second)
 
     assert gscv.best_score_ == expected.best_score_
     pd.testing.assert_frame_equal(gscv.predict(), expected.predict())
