@@ -301,6 +301,101 @@ def test_chakrats_windowed_updates_match_full_history():
     not run_test_for_class(ChakraTSForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("row", [0, 91])
+def test_chakrats_reject_old_correction_before_updating(row):
+    """Neither a retained minimum nor a discarded row is in the recent window."""
+    y = pd.Series(np.arange(100.0), name="y")
+    y.iloc[:2] = [0.5, 1.5]
+    X = pd.DataFrame({"x": np.arange(104.0)})
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(y, X=X.iloc[:100])
+    before = f.predict(fh=[1, 2, 3], X=X.iloc[100:])
+    cutoff, targets, covariates = f.cutoff, f._cur_y.copy(), f._cur_X.copy()
+
+    correction = pd.DataFrame({"y": [2.0, 100.0]}, index=[row, 100])
+    with pytest.raises(ValueError, match="remember_data=True"):
+        f.update(correction, X=X.loc[correction.index])
+
+    pd.testing.assert_index_equal(f.cutoff, cutoff)
+    pd.testing.assert_frame_equal(f._cur_y, targets)
+    pd.testing.assert_frame_equal(f._cur_X, covariates)
+    pd.testing.assert_series_equal(f.predict(fh=[1, 2, 3], X=X.iloc[100:]), before)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "remember_data, rows, end", [(False, [92], 100), (True, [0, 100], 101)]
+)
+@pytest.mark.parametrize("with_X", [False, True])
+def test_chakrats_correction_matches_refit(remember_data, rows, end, with_X):
+    """Correct the first row of the window or use full history to revise the past."""
+    index = pd.date_range("2020-01-01", periods=104, freq="D")
+    y = pd.Series(np.arange(101.0), index=index[:101])
+    y.iloc[:2] = [0.5, 1.5]
+    X = pd.DataFrame({"x": np.arange(104.0)}, index=index)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.set_config(remember_data=remember_data)
+    f.fit(y.iloc[:100].copy(), X=X.iloc[:100].copy() if with_X else None)
+
+    # Replacing 0.5 must not hide 1.5 and turn on integer rounding.
+    y.iloc[rows[0]] = 2.0
+    X.iloc[rows[0], 0] = -1.0
+    f.update(y.iloc[rows], X=X.iloc[rows] if with_X else None)
+    refit = f.clone().fit(y.iloc[:end], X=X.iloc[:end] if with_X else None)
+    future = X.iloc[end:] if with_X else None
+    pd.testing.assert_series_equal(
+        f.predict(fh=[1, 2, 3], X=future), refit.predict(fh=[1, 2, 3], X=future)
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_cannot_recover_discarded_history_by_changing_config():
+    """The base forecaster needs to remember the data from the start."""
+    y = pd.Series(np.arange(101.0))
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    f.fit(y.iloc[:100])
+    f.set_config(remember_data=True)
+    with pytest.raises(ValueError, match="remember_data"):
+        f.update(y.iloc[[0, 100]])
+    assert f.cutoff[0] == 99
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dated", [False, True])
+def test_chakrats_array_updates_append_after_compaction(dated):
+    """Unlabelled batches append even though their converted index starts at zero."""
+    y = np.arange(104.0)
+    f = ChakraTSForecaster(model_path=None, max_context=8, license_accepted=True)
+    if dated:
+        idx = pd.date_range("2020-01-01", periods=len(y), freq="D")
+        f.fit(
+            pd.Series(y[:100], index=idx[:100]),
+            X=pd.DataFrame({"x": y[:100]}, index=idx[:100]),
+        )
+        f.update(y[100:], X=y[100:, None])
+        pd.testing.assert_index_equal(f._cur_X.index, f._cur_y.index)
+        assert f.cutoff[0] == idx[-1]
+    else:
+        f.fit(y[:100])
+        f.update(y[100:])
+        assert f.cutoff[0] == 103
+    assert len(f._cur_y) <= 10
+    np.testing.assert_array_equal(f._cur_y.iloc[-8:, 0], y[-8:])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_chakrats_categorical_covariates_with_new_categories():
     """Categorical X keeps its labels when the future has categories fit didn't see."""
     y = _airline_train(log=True)

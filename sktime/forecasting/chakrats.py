@@ -66,7 +66,11 @@ class ChakraTSForecaster(BaseForecaster):
         For successive updates with no covariates or aligned numeric covariates,
         the forecaster keeps this window (at least one patch) and up to two
         older observations per target for clipping and rounding. Categorical
-        covariates need the full history for encoding.
+        covariates need the full history for encoding. Once history has been
+        compacted, ``update`` raises ``ValueError`` for revisions before the
+        most recent window. To revise earlier observations, call
+        ``set_config(remember_data=True)`` before ``fit``. Arrays without
+        time stamps are appended after the cutoff.
     device : str, default="cpu"
         Device for inference, e.g., ``"cpu"``, ``"cuda"`` or ``"mps"``.
     license_accepted : bool, default=False
@@ -198,8 +202,50 @@ class ChakraTSForecaster(BaseForecaster):
             window = min(window, self.max_context)
         # Even a short forecast reads at least one patch at each scale.
         self._context_length = max(window, max(info["patch_sizes"]))
-        self._cur_y, self._cur_X = _compact_context(y, X, self._context_length)
+        self._remember_data = self.get_config()["remember_data"]
+        self._window_start = None
+        self._store_context(y, X)
         return self
+
+    def _store_context(self, y, X):
+        """Track the complete window separately from older clipping/rounding rows."""
+        self._cur_y, self._cur_X = _compact_context(y, X, self._context_length)
+        if len(self._cur_y) < len(y) or self._window_start is not None:
+            self._window_start = y.index[-self._context_length]
+
+    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
+        """Reject unsafe revisions before the base class changes metadata or cutoff."""
+        from sktime.datatypes import get_cutoff
+
+        updating = y is not None and self.is_fitted and not self._is_vectorized
+        if updating:
+            if self._remember_data != self.get_config()["remember_data"]:
+                raise ValueError("Refit after changing remember_data.")
+            if (X is None) != (self._cur_X is None):
+                raise ValueError(
+                    "update needs X exactly when fit had X, so the covariates stay "
+                    "aligned with the targets"
+                )
+            if (
+                self._window_start is not None
+                and not self._remember_data
+                and not isinstance(y, np.ndarray)
+                and get_cutoff(y, reverse_order=True) < self._window_start
+            ):
+                raise ValueError(
+                    f"Cannot revise observations before {self._window_start}. "
+                    "Call set_config(remember_data=True) before fit to retain "
+                    "the full history."
+                )
+        result = super()._check_X_y(X, y, y_inner_mtype, multivariate)
+        if updating and isinstance(y, np.ndarray):
+            # Unindexed batches append. Conversion otherwise starts each at zero.
+            X_inner, y_inner, _, _ = result
+            for data, frame in ((y, y_inner), (X, X_inner)):
+                if isinstance(data, np.ndarray):
+                    steps = ForecastingHorizon(range(1, len(frame) + 1))
+                    frame.index = steps.to_absolute_index(self.cutoff)
+        return result
 
     def _update(self, y, X=None, update_params=True):
         """Extend the stored context with new observations; the model is unchanged.
@@ -220,15 +266,19 @@ class ChakraTSForecaster(BaseForecaster):
         """
         from sktime.datatypes import update_data
 
-        if (X is None) != (self._cur_X is None):
-            raise ValueError(
-                "update needs X exactly when fit had X, so the covariates stay "
-                "aligned with the targets"
-            )
-        y = update_data(self._cur_y, y)
-        if X is not None:
-            X = update_data(self._cur_X, X)
-        self._cur_y, self._cur_X = _compact_context(y, X, self._context_length)
+        if self._remember_data:
+            # BaseForecaster has already merged the corrections into the full data.
+            y = self._y
+            if X is not None:
+                X = self._X
+        else:
+            y = update_data(self._cur_y, y)
+            if X is not None:
+                X = update_data(self._cur_X, X)
+        # A sparse correction batch can end early or have a different frequency.
+        # Derive the cutoff from the complete, merged window in either case.
+        self._set_cutoff_from_y(y.iloc[-self._context_length :])
+        self._store_context(y, X)
         return self
 
     def _run_forecast(self, fh, X):
