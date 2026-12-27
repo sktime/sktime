@@ -631,8 +631,9 @@ def test_owa_aggregate_then_ratio():
     y_pred = np.array([100.0, 100.05, 100.0])
 
     # Naive2 forecasts for this y_train (SeasonalityACF sp=1, NaiveForecaster last).
+    # Out-of-sample forecast repeats the last training value (100.0).
     # To check the definition of Naive2, check class OverallWeightedAverage.
-    y_pred_naive2 = np.array([100.0, 100.0, 100.1])
+    y_pred_naive2 = np.array([100.0, 100.0, 100.0])
 
     # MASE denominator: mean absolute lag-1 difference in training (sp=1).
     mase_scale = np.abs(np.diff(y_train)).mean()
@@ -657,6 +658,34 @@ def test_owa_aggregate_then_ratio():
     assert np.isfinite(owa)
     assert owa < 100
     assert np.allclose(owa, expected_owa)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_owa_numpy_matches_dated_series():
+    """Regression test: plain numpy arrays match dated Series out-of-sample OWA."""
+    from sktime.performance_metrics.forecasting import OverallWeightedAverage
+
+    if not _check_estimator_deps(OverallWeightedAverage, severity="none"):
+        pytest.skip("OverallWeightedAverage dependencies not available.")
+
+    y_train = np.array([90, 95, 100, 110, 105, 100])
+    y_true = np.array([100, 110, 105, 120])
+    y_pred = np.array([102, 108, 107, 118])
+    owa = OverallWeightedAverage(sp=1)
+
+    score_np = owa(y_true, y_pred, y_train=y_train)
+
+    days = pd.date_range("2020-01-01", periods=10, freq="D")
+    score_pd = owa(
+        pd.Series(y_true, index=days[6:]),
+        pd.Series(y_pred, index=days[6:]),
+        y_train=pd.Series(y_train, index=days[:6]),
+    )
+
+    assert np.isclose(score_np, score_pd)
 
 
 @pytest.mark.skipif(

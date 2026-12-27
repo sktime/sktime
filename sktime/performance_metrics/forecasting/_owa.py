@@ -129,6 +129,16 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
             Deseasonalizer(sp=self.sp, model="additive"),
         ) * NaiveForecaster(strategy="last")
 
+    def _check_ys(self, y_true, y_pred, multioutput, multilevel, **kwargs):
+        y_train = kwargs.get("y_train")
+        self._raw_array_input = (
+            isinstance(y_true, np.ndarray)
+            and isinstance(y_train, np.ndarray)
+            and y_true.ndim <= 2
+            and y_train.ndim <= 2
+        )
+        return super()._check_ys(y_true, y_pred, multioutput, multilevel, **kwargs)
+
     def _predict_naive2(self, y_train, y_true):
         """Fit Naive-2 on training data and predict for the test horizon."""
         index = y_true.index
@@ -138,11 +148,20 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
         else:
             fh_index = index
 
-        fh = ForecastingHorizon(fh_index, is_relative=False)
+        use_relative_fh = getattr(self, "_raw_array_input", False)
+        if use_relative_fh:
+            # Plain numpy arrays carry no time index, so coercion starts both
+            # y_train and y_true at 0. Forecast out-of-sample after y_train.
+            fh = ForecastingHorizon(range(1, len(fh_index) + 1), is_relative=True)
+        else:
+            fh = ForecastingHorizon(fh_index, is_relative=False)
 
         naive2 = self._make_naive2_forecaster()
         naive2.fit(y_train, fh=fh)
-        return naive2.predict(fh)
+        y_pred_naive2 = naive2.predict(fh)
+        if use_relative_fh:
+            y_pred_naive2 = y_pred_naive2.set_axis(y_true.index, axis=0)
+        return y_pred_naive2
 
     def _compute_owa(self, y_true, y_pred, y_train, **kwargs):
         """Compute aggregate OWA from model and Naive-2 benchmark forecasts."""
