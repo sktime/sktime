@@ -1,5 +1,6 @@
 """Tests for comparison of git refs."""
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -37,6 +38,15 @@ def repo(tmp_path_factory):
     path = tmp_path_factory.mktemp("clone") / "sktime"
     _git("clone", "--shared", "--no-tags", str(REPO), str(path), cwd=REPO)
     _git("tag", "base", cwd=path)
+
+    _git("switch", "-c", "old", cwd=path)
+    utils = path / "sktime" / "utils"
+    shutil.copy(utils / "profiling" / "_classifier.py", utils / "_profiling.py")
+    shutil.rmtree(utils / "profiling")
+    (utils / "_profiling.py").rename(utils / "profiling.py")
+    _git("add", "-A", cwd=path)
+    _git("commit", "--no-verify", "-m", "profiling as module", cwd=path)
+    _git("switch", "-", cwd=path)
 
     naive = path / "sktime" / "forecasting" / "naive" / "__init__.py"
     with open(naive, "a") as f:
@@ -76,6 +86,19 @@ def test_compare_refs(repo):
         ["git", "worktree", "list"], cwd=repo, capture_output=True, text=True
     )
     assert len(worktrees.stdout.splitlines()) == 1
+
+
+def test_compare_refs_without_harness(repo):
+    """Test comparing with a ref where profiling is a module, as before the harness."""
+    res = compare_refs(
+        "old",
+        "base",
+        "NaiveForecaster",
+        scenarios=["ForecasterFitPredictUnivariateNoXEarlyFh"],
+        repeats=1,
+        repo=repo,
+    )
+    assert res["parity"].dropna().tolist() == ["equal"]
 
 
 def test_compare_refs_custom_scenario(repo):
