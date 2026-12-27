@@ -154,7 +154,9 @@ def _parallel_build_trees(
                 curr_sample_weight *= compute_sample_weight("auto", y, indices)
         elif class_weight == "balanced_subsample":
             curr_sample_weight *= compute_sample_weight("balanced", y, indices)
-        tree.fit(X, y)
+        # The weights apply to series, not to individual rows of the panel.
+        step_name = tree.steps[-1][0]
+        tree.fit(X, y, **{f"{step_name}__sample_weight": curr_sample_weight})
     else:
         tree.fit(X, y)
 

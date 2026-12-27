@@ -212,6 +212,9 @@ def test_tsf_panel_oob():
     from_array = ComposableTimeSeriesForestClassifier(**params).fit(values, labels)
     from_frame = ComposableTimeSeriesForestClassifier(**params).fit(panel, labels)
 
+    # Each tree must train on six draws, even though the panel has 120 rows.
+    for tree in from_frame.estimators_:
+        assert tree.steps[-1][1].tree_.weighted_n_node_samples[0] == 6
     assert from_frame.feature_importances_.index.equals(dates)
     np.testing.assert_allclose(from_frame.oob_decision_function_.sum(axis=1), 1)
     np.testing.assert_allclose(
@@ -224,6 +227,25 @@ def test_tsf_panel_oob():
     # The panel has 120 rows but only 12 instances available to sample.
     with pytest.raises(ValueError, match="max_samples"):
         from_frame.set_params(max_samples=13).fit(panel, labels)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_tsf_oob_empty_subset():
+    """Trees drawing every series have no out-of-bag predictions to contribute."""
+    values = np.random.default_rng(42).normal(size=(4, 1, 10))
+    labels = np.array([0, 1, 0, 1])
+    index = pd.MultiIndex.from_product([list("abcd"), range(10)])
+    panel = pd.DataFrame({"x": values.ravel()}, index=index)
+    params = dict(n_estimators=20, bootstrap=True, oob_score=True, random_state=1)
+    from_array = ComposableTimeSeriesForestClassifier(**params).fit(values, labels)
+    from_frame = ComposableTimeSeriesForestClassifier(**params).fit(panel, labels)
+    np.testing.assert_allclose(from_frame.oob_decision_function_.sum(axis=1), 1)
+    np.testing.assert_allclose(
+        from_frame.oob_decision_function_, from_array.oob_decision_function_
+    )
 
 
 @pytest.mark.skipif(

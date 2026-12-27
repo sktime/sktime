@@ -486,6 +486,8 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
             unsampled_indices = _generate_unsampled_indices(
                 final_estimator.random_state, n_samples, n_samples_bootstrap
             )
+            if unsampled_indices.size == 0:
+                continue
             p_estimator = estimator.predict_proba(self._subset(X, unsampled_indices))
 
             if self.n_outputs_ == 1:
@@ -495,7 +497,8 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
                 predictions[k][unsampled_indices, :] += p_estimator[k]
 
         for k in range(self.n_outputs_):
-            if (predictions[k].sum(axis=1) == 0).any():
+            totals = predictions[k].sum(axis=1, keepdims=True)
+            if (totals == 0).any():
                 warn(
                     "Some inputs do not have OOB scores. "
                     "This probably means too few trees were used "
@@ -503,7 +506,10 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
                     obj=self,
                 )
 
-            decision = predictions[k] / predictions[k].sum(axis=1)[:, np.newaxis]
+                # An instance never left out has no out-of-bag probability.
+                totals[totals == 0] = np.nan
+
+            decision = predictions[k] / totals
             oob_decision_function.append(decision)
             oob_score += np.mean(y[:, k] == np.argmax(predictions[k], axis=1), axis=0)
 
