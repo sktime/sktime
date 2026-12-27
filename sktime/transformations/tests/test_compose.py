@@ -258,6 +258,20 @@ def test_featureunion_orders_panel_time_index_within_instances(
     )
 
 
+@pytest.mark.parametrize("dtype", ["category", "object"])
+def test_featureunion_validates_time_order_with_missing_instance_label(dtype):
+    """Keep valid instance order and reject reversed times in the missing group."""
+    labels = pd.Index(["b", None, None, "a"], dtype=dtype)
+    index = pd.MultiIndex.from_arrays([labels, [2, 1, 2, 1]])
+    X = pd.DataFrame({"value": [20, 10, 21, 11]}, index=index)
+    union = FeatureUnion([("x", ColumnSelect(columns=["value"])), ("y", YtoX())])
+
+    pd.testing.assert_index_equal(union.fit_transform(X, X).index, index)
+    reversed_times = X.iloc[[0, 2, 1, 3]]
+    with pytest.raises(TypeError, match="must be sorted monotonically increasing"):
+        union.fit_transform(reversed_times, reversed_times)
+
+
 def test_featureunion_orders_time_index_with_missing_instance_label():
     """Include rows with a missing instance label in time ordering."""
     X = pd.DataFrame(

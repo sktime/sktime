@@ -481,6 +481,17 @@ def test_scitype_infer(scitype, mtype, fixture_index):
         ), f"scitype {scitype} not correctly identified for fixture {fixture_index}"
 
 
+@pytest.mark.parametrize("dtype", ["category", "object"])
+def test_panel_time_order_with_missing_instance_label(dtype):
+    """Check time order within the missing instance as well as named instances."""
+    labels = pandas.Index(["b", None, "b", None], dtype=dtype)
+    index = pandas.MultiIndex.from_arrays([labels, [2, 1, 3, 2]])
+    panel = pandas.DataFrame({"value": [20, 10, 30, 21]}, index=index)
+
+    assert check_is_mtype(panel, "pd-multiindex")
+    assert not check_is_mtype(panel.iloc[[0, 3, 2, 1]], "pd-multiindex")
+
+
 def test_object_support_for_series_scitype() -> None:
     """Test that passing object dtype does not fail series scitype check."""
 
