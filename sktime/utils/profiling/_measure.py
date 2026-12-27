@@ -140,7 +140,9 @@ def _summarize(raw):
 
 
 def _prepare(est):
-    """Coerce est to an instance, with all random_state parameters set to 42."""
+    """Coerce est to an instance, with all random_state parameters fixed."""
+    from sktime.utils.random_state import set_random_state
+
     if not hasattr(est, "clone"):
         return est
     if isclass(est):
@@ -149,12 +151,8 @@ def _prepare(est):
         except TypeError:
             est = est.create_test_instance()
     est = est.clone()
-    seeds = {
-        key: 42
-        for key in est.get_params(deep=True)
-        if key == "random_state" or key.endswith("__random_state")
-    }
-    return est.set_params(**seeds) if seeds else est
+    set_random_state(est, 42)
+    return est
 
 
 def _pickle_calls(scenario, est):
