@@ -54,7 +54,7 @@ class SampleWeightGenerator(Protocol):
     >>> y_true = np.array([1, 2, 3, 4, 5])
     >>> weights = weight_gen(y_true)
     >>> print(weights)
-    [1. 1. 1. 1. 1.]
+    [1 1 1 1 1]
     """
 
     def __call__(self, y_true, y_pred=None, **kwargs):
