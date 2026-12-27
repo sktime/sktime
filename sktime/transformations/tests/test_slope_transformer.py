@@ -114,6 +114,23 @@ def test_gradient_of_integer_interval_wider_than_dtype(values):
     not run_test_for_class(SlopeTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+def test_gradient_keeps_small_endpoint_difference(dtype):
+    """A large middle value must not make distinct endpoints look equal."""
+    middle = 2**60
+    values = np.array([0, middle, 1], dtype=dtype)
+    # For three points, twice the centered cross product is 2*(last-first).
+    w = (2 * middle**2 - 2 * middle - 4) / 3
+    expected = (w + math.hypot(w, 2)) / 2
+    transformer = SlopeTransformer()
+    np.testing.assert_allclose(transformer._get_gradient(values), expected)
+    np.testing.assert_allclose(transformer._get_gradient(values[::-1]), -expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("num_intervals,corr_series_length", [(2, 2), (5, 5), (8, 8)])
 def test_output_dimensions(num_intervals, corr_series_length):
     """Test output dimensions."""
