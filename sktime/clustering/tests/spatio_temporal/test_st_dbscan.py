@@ -1,6 +1,7 @@
 """Tests for spatio-temporal DBSCAN."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.clustering.spatio_temporal import STDBSCAN
@@ -133,3 +134,25 @@ def test_st_dbscan_data_with_noise(frame_size, sparse_matrix_threshold):
     y_pred_renamed = _rename_labels(X, centers_origin, y_pred, n_labels)
 
     assert np.all(y_pred_renamed[y_pred != -1] == y_true[y_pred != -1])
+
+
+@pytest.mark.parametrize(
+    "coords, n_times",
+    [
+        # stationary objects: spatial distance is zero between time points
+        ([[0.0, 0.0], [10.0, 10.0]], 4),
+        # single time point: temporal distance is zero between objects
+        ([[0.0, 0.0], [0.1, 0.0], [10.0, 10.0], [10.1, 10.0]], 1),
+    ],
+)
+def test_st_dbscan_sparse_keeps_zero_distances(coords, n_times):
+    """Test that points at zero distance are neighbors in the sparse version."""
+    index = pd.MultiIndex.from_product([range(len(coords)), range(n_times)])
+    X = pd.DataFrame(np.repeat(coords, n_times, axis=0), index=index)
+
+    params = {"eps1": 1, "eps2": 2, "min_samples": 2}
+    dense = STDBSCAN(**params).fit(X)
+    sparse = STDBSCAN(**params, sparse_matrix_threshold=1).fit(X)
+
+    assert set(dense.labels_) == {0, 1}
+    np.testing.assert_array_equal(sparse.labels_, dense.labels_)

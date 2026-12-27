@@ -216,24 +216,26 @@ class STDBSCAN(BaseClusterer):
             nn_spatial.fit(X.values)
             euc_sp = nn_spatial.radius_neighbors_graph(X.values, mode="distance")
 
-            # Compute sparse matrix for temporal distance
+            # Compute sparse matrix for temporal neighbors
             nn_time = NearestNeighbors(
                 metric=self.metric, radius=self.eps2, n_jobs=self.n_jobs
             )
             nn_time.fit(time_index.reshape(n, 1))
             time_sp = nn_time.radius_neighbors_graph(
-                time_index.reshape(n, 1), mode="distance"
+                time_index.reshape(n, 1), mode="connectivity"
             )
 
-            # combine both sparse matrices and filter by time distance matrix
-            row = time_sp.nonzero()[0]
-            column = time_sp.nonzero()[1]
+            # find pairs that are neighbors in both space and time
+            # uses connectivity, as distances can be zero for neighbors
+            is_neighbor = euc_sp.copy()
+            is_neighbor.data[:] = 1
+            row, column = is_neighbor.multiply(time_sp).nonzero()
             v = np.array(euc_sp[row, column])[0]
 
             # create sparse distance matrix
+            # explicitly stored zeros are neighbors at distance zero, do not remove
             dist_sp = coo_matrix((v, (row, column)), shape=(n, n))
             dist_sp = dist_sp.tocsc()
-            dist_sp.eliminate_zeros()
 
             self.dbscan_ = DBSCAN(
                 eps=self.eps1, min_samples=self.min_samples, metric="precomputed"
