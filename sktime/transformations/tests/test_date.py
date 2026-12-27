@@ -431,7 +431,7 @@ def test_fit_transform_no_warnings():
 )
 def test_datetime_features_millisecond_of_second():
     """Regression test for issue #11817: millisecond_of_second calculation."""
-    # Timestamps sorted monotonically with known microsecond and expected millisecond values
+    # Timestamps with known microsecond and expected millisecond values
     # 0 microseconds       -> 0 milliseconds
     # 123,456 microseconds -> 123 milliseconds
     # 500,000 microseconds -> 500 milliseconds
