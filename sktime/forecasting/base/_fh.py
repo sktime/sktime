@@ -953,6 +953,14 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             # coerce back to DatetimeIndex after operation
             # preserve the format of DatetimeIndex, see #5186
             absolute = [cutoff[0] + _to_offset(r) for r in relative]
+            if _is_calendar_offset(fh._freq):
+                # the index moves one offset at a time, so a day clipped in a short
+                # month stays clipped, and cutoff + r * offset can be off the grid
+                periods = max(max(relative), 0) + 1
+                grid = pd.date_range(cutoff[0], periods=periods, freq=fh._freq)
+                absolute = [
+                    grid[r] if r > 0 else date for r, date in zip(relative, absolute)
+                ]
             # this try-except block is a workaround for what seems like a bug in pandas
             # when trying to convert a PeriodIndex to a DatetimeIndex with a frequency
             # of type month-begin, which should be supported, a ValueError is raised
@@ -1000,6 +1008,15 @@ def _check_cutoff(cutoff, index):
         assert isinstance(cutoff, (pd.Timestamp, pd.DatetimeIndex))
 
 
+def _is_calendar_offset(freq):
+    """Check if freq is a pd.DateOffset made of months and years only."""
+    return (
+        type(freq) is pd.DateOffset
+        and bool(freq.kwds)
+        and set(freq.kwds) <= {"months", "years"}
+    )
+
+
 def _coerce_to_period(x, freq=None):
     """Coerce pandas time index to a alternative pandas time index.
 
@@ -1031,14 +1048,10 @@ def _coerce_to_period(x, freq=None):
         freq = f"{freq.n}Q"
     elif isinstance(freq, pd.offsets.YearBegin):
         freq = f"{freq.n}Y"
-    elif (
-        type(freq) is pd.DateOffset
-        and freq.kwds
-        and set(freq.kwds) <= {"months", "years"}
-    ):
+    elif _is_calendar_offset(freq):
         # e.g., monthly data starting mid-month, there is no string alias for this
         months = freq.kwds.get("months", 0) + 12 * freq.kwds.get("years", 0)
-        freq = f"{freq.n * months}M"
+        freq = f"{int(freq.n * months)}M"
     return x.to_period(freq)
 
 

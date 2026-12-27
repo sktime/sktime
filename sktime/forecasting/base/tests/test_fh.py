@@ -1134,3 +1134,30 @@ def test_forecast_mid_month_date_offset_freq():
         y_pred = f.fit(y, fh=fh).predict()
         _assert_index_equal(y_pred.index, expected)
         assert np.isfinite(y_pred).all()
+
+
+@pytest.mark.parametrize("cutoff_date", ["2020-10-29", "2020-10-30", "2020-10-31"])
+def test_fh_date_offset_freq_short_month(cutoff_date):
+    """Test that horizons stay on the index grid across February.
+
+    The index moves one offset at a time, so a day clipped in a short month stays
+    clipped, and cutoff + 2 * offset is not on the grid.
+    """
+    freq = pd.DateOffset(months=1)
+    index = pd.date_range(cutoff_date, periods=8, freq=freq)
+    cutoff = index[3:4]  # in January 2021, the day before the clipping
+
+    fh_abs = ForecastingHorizon([1, 2, 4]).to_absolute(cutoff)
+    _assert_index_equal(fh_abs.to_pandas(), index[[4, 5, 7]])
+    assert list(fh_abs.to_relative(cutoff)) == [1, 2, 4]
+
+
+@pytest.mark.parametrize("freq", [pd.DateOffset(months=1.0), pd.DateOffset(years=1.0)])
+def test_fh_date_offset_freq_float(freq):
+    """Test DateOffset freq given with a whole number as float."""
+    index = pd.date_range("2020-01-15", periods=6, freq=freq)
+    cutoff = index[3:4]
+
+    fh_abs = ForecastingHorizon([1, 2]).to_absolute(cutoff)
+    assert list(fh_abs.to_relative(cutoff)) == [1, 2]
+    assert list(fh_abs.to_absolute_int(index[0], cutoff)) == [4, 5]
