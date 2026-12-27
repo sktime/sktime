@@ -37,6 +37,7 @@ Average losses
 
     MeanAbsoluteError
     MeanSquaredError
+    MeanSquaredLogError
     MedianAbsoluteError
     MedianSquaredError
 
