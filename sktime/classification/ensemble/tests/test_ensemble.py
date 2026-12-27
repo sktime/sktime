@@ -249,6 +249,75 @@ def test_tsf_oob_empty_subset():
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestClassifier),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+class TestComposableForestSampling:
+    """Regression tests for series-level sampling and custom pipeline inputs."""
+
+    @pytest.mark.parametrize("max_samples", [0, -1, 0.0, -0.1, 1.5, np.nan])
+    def test_invalid_sample_size(self, max_samples):
+        """Invalid sample sizes must not be rounded to a usable draw count."""
+        clf = ComposableTimeSeriesForestClassifier(
+            n_estimators=1, bootstrap=True, max_samples=max_samples
+        )
+        with pytest.raises(ValueError, match="max_samples"):
+            clf.fit(X, y)
+
+    @pytest.mark.parametrize("max_samples", [True, "0.5"])
+    def test_invalid_sample_type(self, max_samples):
+        """Reject non-numeric sample sizes, including booleans."""
+        clf = ComposableTimeSeriesForestClassifier(
+            n_estimators=1, bootstrap=True, max_samples=max_samples
+        )
+        with pytest.raises(TypeError, match="max_samples"):
+            clf.fit(X, y)
+
+    @pytest.mark.parametrize("bootstrap", [False, True])
+    def test_custom_pipeline(self, bootstrap):
+        """Use the specified tree and preserve nested input at fit and predict."""
+
+        def unpack(frame):
+            return np.stack([series.to_numpy() for series in frame.iloc[:, 0]])
+
+        panel = pd.DataFrame({"x": [pd.Series([i] * 5) for i in range(8)]})
+        labels = np.arange(8) % 2
+        estimator = Pipeline(
+            [
+                ("unpack", FunctionTransformer(unpack)),
+                ("tree", DecisionTreeClassifier()),
+            ]
+        )
+        clf = ComposableTimeSeriesForestClassifier(
+            estimator=estimator, n_estimators=2, bootstrap=bootstrap, random_state=1
+        )
+        clf.fit(panel, labels)
+        assert "unpack" in clf.estimators_[0].named_steps
+        assert clf.predict_proba(panel).shape == (8, 2)
+
+    def test_class_weight_without_bootstrap(self):
+        """Balanced weights give equal probabilities for identical series."""
+        panel = np.ones((8, 1, 10))
+        labels = np.array([0] * 6 + [1] * 2)
+        clf = ComposableTimeSeriesForestClassifier(
+            n_estimators=1, class_weight="balanced", random_state=0
+        ).fit(panel, labels)
+        np.testing.assert_allclose(clf.predict_proba(panel), 0.5)
+
+    def test_oob_score_uses_only_votes(self):
+        """Training instances without predictions must not count as class zero."""
+        panel = np.random.default_rng(1).normal(size=(12, 1, 10))
+        labels = np.arange(12) % 2
+        clf = ComposableTimeSeriesForestClassifier(
+            n_estimators=1, bootstrap=True, oob_score=True, random_state=1
+        ).fit(panel, labels)
+        proba = clf.oob_decision_function_
+        voted = np.isfinite(proba).all(axis=1)
+        assert voted.any() and not voted.all()
+        assert clf.oob_score_ == np.mean(proba[voted].argmax(axis=1) == labels[voted])
+
+
+@pytest.mark.skipif(
     not run_test_for_class(BaggingClassifier),
     reason="run test only if soft dependency present and increment test module",
 )

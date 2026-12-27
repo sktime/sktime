@@ -24,8 +24,8 @@ from sktime.utils.warnings import warn
 def _get_n_samples_bootstrap(n_samples, max_samples):
     """Get the number of samples in a bootstrap sample.
 
-    Copy of the private ``scikit-learn`` function of the same name, as in
-    ``scikit-learn`` 1.4 to 1.8, before ``scikit-learn`` 1.9 changed its signature.
+    Use the rounding behavior of ``scikit-learn`` 1.4 to 1.8, validating
+    the sample size here since the forest does not use sklearn's fit method.
 
     Parameters
     ----------
@@ -47,14 +47,17 @@ def _get_n_samples_bootstrap(n_samples, max_samples):
     if max_samples is None:
         return n_samples
 
+    if isinstance(max_samples, bool) or not isinstance(max_samples, Real):
+        raise TypeError("max_samples must be an integer, a float or None.")
+
     if isinstance(max_samples, Integral):
-        if max_samples > n_samples:
-            msg = "`max_samples` must be <= n_samples={} but got value {}"
-            raise ValueError(msg.format(n_samples, max_samples))
+        if not 1 <= max_samples <= n_samples:
+            raise ValueError(f"Integer max_samples must be between 1 and {n_samples}.")
         return max_samples
 
-    if isinstance(max_samples, Real):
-        return max(round(n_samples * max_samples), 1)
+    if not 0 < max_samples <= 1:
+        raise ValueError("Fractional max_samples must be in (0, 1].")
+    return max(round(n_samples * max_samples), 1)
 
 
 def _generate_sample_indices(random_state, n_samples, n_samples_bootstrap):
@@ -132,8 +135,7 @@ def _parallel_build_trees(
     if verbose > 1:
         print("building tree %d of %d" % (tree_idx + 1, n_trees))  # noqa: T201
 
-    # name of step of final estimator in pipeline
-    final_estimator = tree.steps[-1][1]
+    step_name, final_estimator = tree.steps[-1]
 
     if forest.bootstrap:
         n_samples = y.shape[0]
@@ -154,11 +156,13 @@ def _parallel_build_trees(
                 curr_sample_weight *= compute_sample_weight("auto", y, indices)
         elif class_weight == "balanced_subsample":
             curr_sample_weight *= compute_sample_weight("balanced", y, indices)
-        # The weights apply to series, not to individual rows of the panel.
-        step_name = tree.steps[-1][0]
-        tree.fit(X, y, **{f"{step_name}__sample_weight": curr_sample_weight})
-    else:
-        tree.fit(X, y)
+        sample_weight = curr_sample_weight
+
+    # Weights apply to whole series, including when only class weights are used.
+    fit_params = {}
+    if sample_weight is not None:
+        fit_params[f"{step_name}__sample_weight"] = sample_weight
+    tree.fit(X, y, **fit_params)
 
     return tree
 

@@ -28,18 +28,18 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
     """Time Series Forest Classifier as described in [1]_.
 
     A time series forest is an adaptation of the random
-    forest for time-series data. It that fits a number of decision tree
+    forest for time-series data. It fits a number of decision tree
     classifiers on various sub-samples of a transformed dataset and uses
     averaging to improve the predictive accuracy and control over-fitting.
-    The sub-sample size is always the same as the original input sample size
-    but the samples are drawn with replacement if ``bootstrap=True`` (default).
+    With ``bootstrap=True``, each tree samples series with replacement.
 
     Parameters
     ----------
-    estimator : Pipeline
-        A pipeline consisting of series-to-tabular transformations
-        and a decision tree classifier as final estimator.
-    n_estimators : integer, optional (default=200)
+    estimator : Pipeline, default=None
+        A pipeline consisting of series-to-tabular transformations and a
+        decision tree classifier as final estimator. User-supplied pipelines
+        receive a nested DataFrame with one row per series.
+    n_estimators : integer, optional (default=100)
         The number of trees in the forest.
     max_depth : integer or None, optional (default=None)
         The maximum depth of the tree. If None, then nodes are expanded until
@@ -143,10 +143,10 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
         If bootstrap is True, the number of samples to draw from X
         to train each base estimator.
 
-        - If None (default), then draw ``X.shape[0]`` samples.
-        - If int, then draw ``max_samples`` samples.
-        - If float, then draw ``max_samples * X.shape[0]`` samples. Thus,
-          ``max_samples`` should be in the interval ``(0, 1)``.
+        - If None (default), draw as many samples as there are series.
+        - If int, draw ``max_samples`` series, between 1 and the number of series.
+        - If float, draw this fraction of the series, rounded to the nearest
+          integer with a minimum of one. The fraction must be in ``(0, 1]``.
 
     Attributes
     ----------
@@ -166,7 +166,8 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
         The normalised feature values at each time index of
         the time series forest
     oob_score_ : float
-        Score of the training dataset obtained using an out-of-bag estimate.
+        Accuracy on series with at least one out-of-bag vote, or NaN if
+        no series received a vote.
     oob_decision_function_ : array of shape = [n_samples, n_classes]
         Decision function computed with out-of-bag estimate on the training
         set. If n_estimators is small it might be possible that a data point
@@ -252,7 +253,7 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
 
         # Pass on params.
         super().__init__(
-            base_estimator=None,
+            base_estimator=estimator,
             n_estimators=n_estimators,
             estimator_params=None,
             bootstrap=bootstrap,
@@ -265,6 +266,9 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
             max_samples=max_samples,
         )
         BaseClassifier.__init__(self)
+        if estimator is not None:
+            # Existing user pipelines may read individual Series from cells.
+            self.set_tags(X_inner_mtype="nested_univ")
 
         # We need to add is-fitted state when inheriting from scikit-learn
         self._is_fitted = False
@@ -498,7 +502,8 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
 
         for k in range(self.n_outputs_):
             totals = predictions[k].sum(axis=1, keepdims=True)
-            if (totals == 0).any():
+            voted = totals[:, 0] > 0
+            if not voted.all():
                 warn(
                     "Some inputs do not have OOB scores. "
                     "This probably means too few trees were used "
@@ -511,7 +516,10 @@ class ComposableTimeSeriesForestClassifier(BaseTimeSeriesForest, BaseClassifier)
 
             decision = predictions[k] / totals
             oob_decision_function.append(decision)
-            oob_score += np.mean(y[:, k] == np.argmax(predictions[k], axis=1), axis=0)
+            if voted.any():
+                oob_score += np.mean(y[voted, k] == decision[voted].argmax(axis=1))
+            else:
+                oob_score = np.nan
 
         if self.n_outputs_ == 1:
             self.oob_decision_function_ = oob_decision_function[0]
