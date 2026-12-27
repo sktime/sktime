@@ -5,6 +5,8 @@
 __author__ = ["mloning", "fkiraly"]
 __all__ = ["TabularToSeriesAdaptor"]
 
+from inspect import signature
+
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
@@ -272,6 +274,11 @@ class TabularToSeriesAdaptor(BaseTransformer):
             X = prep_skl_df(X)
 
         if not self._trafo_has_X:
+            has_y, _ = self._trafo_has_param_and_default(method, "y")
+            if method == "inverse_transform" and not has_y:
+                # argument can have another name, e.g., Y in LabelBinarizer
+                params = signature(self.transformer.inverse_transform).parameters
+                return {next(iter(params)): X}
             return {"y": X}
 
         pass_y = self.pass_y
