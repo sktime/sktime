@@ -1885,8 +1885,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             mean_absolute_percentage_error,
         )
 
+        y_pred = self.predict(fh, X)
+        effective_fh = self._fh if fh is None else fh
+        if (
+            isinstance(effective_fh, ForecastingHorizon)
+            and effective_fh.instances is not None
+        ):
+            matched_instances = self._resolve_fh_instances(effective_fh)
+            if isinstance(getattr(y, "index", None), pd.MultiIndex):
+                y = _filter_df_by_instances(y, matched_instances, context="y")
+
         # specify non-symmetric explicitly as it changed in the past
-        return mean_absolute_percentage_error(y, self.predict(fh, X), symmetric=False)
+        return mean_absolute_percentage_error(y, y_pred, symmetric=False)
 
     def get_fitted_params(self, deep=True):
         """Get fitted parameters.

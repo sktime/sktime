@@ -1105,3 +1105,90 @@ def test_fh_instances_error_cases():
     ).fit(y_panel, fh=[1, 2])
     with pytest.raises(ValueError, match="different forecasting horizon"):
         fcst_req.predict(fh=ForecastingHorizon([1, 2, 3], instances=["h0_0"]))
+
+
+def test_fh_instances_score():
+    """Test BaseForecaster.score with fh.instances on Panel and Hierarchical y."""
+    from sklearn.linear_model import LinearRegression
+
+    from sktime.forecasting.compose import DirectReductionForecaster
+    from sktime.forecasting.naive import NaiveForecaster
+    from sktime.performance_metrics.forecasting import (
+        mean_absolute_percentage_error,
+    )
+    from sktime.utils._testing.hierarchical import _make_hierarchical
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(3,),
+        max_timepoints=8,
+        min_timepoints=8,
+        same_cutoff=True,
+    )
+    y_train = y_panel.groupby(level=0).head(6)
+    y_test = y_panel.groupby(level=0).tail(2)
+
+    fcst = NaiveForecaster(strategy="last").fit(y_train)
+    fh_sub = ForecastingHorizon([1, 2], instances=["h0_2", "h0_0"])
+    score_full = fcst.score(y_test, fh=fh_sub)
+    y_pred_sub = fcst.predict(fh=fh_sub)
+    y_test_ordered = pd.concat([y_test.loc[["h0_2"]], y_test.loc[["h0_0"]]], axis=0)
+    expected = mean_absolute_percentage_error(
+        y_test_ordered, y_pred_sub, symmetric=False
+    )
+    assert np.isclose(score_full, expected)
+
+    # Already-subsetted y (even in original sorted order) matches requested order
+    y_test_sub_sorted = y_test.loc[["h0_0", "h0_2"]]
+    assert np.isclose(fcst.score(y_test_sub_sorted, fh=fh_sub), expected)
+
+    # fh=None reuses instances stored on self._fh during fit()
+    fcst_fit_fh = NaiveForecaster(strategy="last").fit(y_train, fh=fh_sub)
+    assert np.isclose(fcst_fit_fh.score(y_test), expected)
+
+    # Missing requested instance in y raises a clear error
+    with pytest.raises(ValueError, match="not found in y"):
+        fcst.score(y_test.loc[["h0_0"]], fh=fh_sub)
+
+    # requires-fh-in-fit=True global forecaster with score(y_test, fh=fh_sub)
+    fcst_glob = DirectReductionForecaster(
+        LinearRegression(),
+        window_length=2,
+        X_treatment="shifted",
+        pooling="global",
+        windows_identical=True,
+    ).fit(y_train, fh=[1, 2])
+    expected_glob = mean_absolute_percentage_error(
+        y_test_ordered, fcst_glob.predict(fh=fh_sub), symmetric=False
+    )
+    assert np.isclose(fcst_glob.score(y_test, fh=fh_sub), expected_glob)
+
+    # Hierarchical data with shorter prefix selector
+    y_hier = _make_hierarchical(
+        hierarchy_levels=(2, 2),
+        max_timepoints=8,
+        min_timepoints=8,
+        same_cutoff=True,
+    )
+    y_hier_train = y_hier.groupby(level=[0, 1]).head(6)
+    y_hier_test = y_hier.groupby(level=[0, 1]).tail(2)
+    fcst_hier = NaiveForecaster(strategy="mean").fit(y_hier_train)
+    fh_hier = ForecastingHorizon([1, 2], instances=["h0_1"])
+    expected_hier = mean_absolute_percentage_error(
+        y_hier_test.xs("h0_1", level=0, drop_level=False),
+        fcst_hier.predict(fh=fh_hier),
+        symmetric=False,
+    )
+    assert np.isclose(fcst_hier.score(y_hier_test, fh=fh_hier), expected_hier)
+
+    # fh.instances=None and Series inputs retain existing behavior
+    assert np.isclose(
+        fcst.score(y_test, fh=[1, 2]),
+        mean_absolute_percentage_error(
+            y_test, fcst.predict(fh=[1, 2]), symmetric=False
+        ),
+    )
+    from sktime.utils._testing.series import _make_series
+
+    y_ser = _make_series(n_timepoints=10)
+    fcst_ser = NaiveForecaster(strategy="last").fit(y_ser.iloc[:8])
+    assert isinstance(float(fcst_ser.score(y_ser.iloc[8:], fh=[1, 2])), float)
