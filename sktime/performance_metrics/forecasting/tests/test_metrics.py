@@ -792,3 +792,29 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     by_index = metric.evaluate_by_index(y_true, y_pred, sample_weight=w)
     assert np.allclose(by_index.to_numpy(), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+def test_medase_evaluate_by_index():
+    """MdASE by index is absolute error / median naive error, weighted once."""
+    from sktime.performance_metrics.forecasting import MedianAbsoluteScaledError
+
+    # absolute seasonal naive errors on y_train for sp=1 are 2, 1, 2, 1, 2
+    # so the median is 2, while the mean is 1.6
+    y_train = pd.Series([1.0, 3.0, 2.0, 4.0, 3.0, 5.0])
+    y_true = pd.Series([1.0, 2.0, 4.0, 3.0, 5.0])
+    y_pred = pd.Series([1.5, 2.0, 3.0, 3.0, 6.0])
+    metric = MedianAbsoluteScaledError(sp=1)
+
+    by_index = metric.evaluate_by_index(y_true, y_pred, y_train=y_train)
+    expected = np.array([0.25, 0.0, 0.5, 0.0, 0.5])
+    assert np.allclose(by_index.to_numpy(), expected)
+
+    w = np.array([1.0, 2.0, 3.0, 1.0, 2.0])
+    weighted = metric.evaluate_by_index(
+        y_true, y_pred, y_train=y_train, sample_weight=w
+    )
+    assert np.allclose(weighted.to_numpy(), expected * w)
