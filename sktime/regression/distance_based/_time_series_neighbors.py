@@ -42,7 +42,7 @@ class KNeighborsTimeSeriesRegressor(_BaseKnnTimeSeriesEstimator, BaseRegressor):
 
     Parameters
     ----------
-    n_neighbors : int (default: 5)
+    n_neighbors : int (default: 1)
         Number of nearest neighbors to be considered for the decision.
 
     weights : str or callable, optional (default: 'uniform')
