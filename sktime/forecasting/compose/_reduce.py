@@ -1736,7 +1736,8 @@ def make_reduction(
         y across the window length, suitable features will be generated directly from
         the past raw observations. Currently only supports WindowSummarizer (or a list
         of WindowSummarizers) to generate features e.g. the mean of the past 7
-        observations. Currently only works for RecursiveTimeSeriesRegressionForecaster.
+        observations. Requires ``window_length=None``, ``pooling="global"``, a tabular
+        ``estimator`` and ``strategy`` "recursive" or "direct".
 
     pooling: str {"local", "global"}, optional
         Specifies whether separate models will be fit at the level of each instance
