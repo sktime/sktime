@@ -1,9 +1,11 @@
 """Golden-output regression tests for the KronosForecaster."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.kronos import KronosForecaster
 from sktime.tests.test_switch import run_test_for_class
 
@@ -118,3 +120,43 @@ def test_kronos_airline_predictions_match_source_reference(
         rtol=1e-5,
         atol=1e-4,
     )
+
+
+@pytest.mark.parametrize("calendar", ["integer", "datetime", "period"])
+def test_kronos_sparse_horizon(monkeypatch, calendar):
+    """The second and fifth bars must be drawn from five autoregressive steps."""
+    from sktime.libs.kronos import KronosPredictor
+
+    index = pd.RangeIndex(10, 22)
+    if calendar == "datetime":
+        index = pd.date_range("2025-01-06 09:15", periods=12, freq="5min")
+    elif calendar == "period":
+        index = pd.period_range("2025-01-06", periods=12, freq="D")
+    y = pd.DataFrame({"close": np.arange(12, dtype=float)}, index=index)
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    monkeypatch.setattr(KronosPredictor, "__init__", lambda self, *a, **kw: None)
+    calls = []
+
+    def predict(self, df, x_timestamp, y_timestamp, pred_len):
+        calls.append((pred_len, y_timestamp))
+        return pd.DataFrame({"open": np.arange(1, pred_len + 1)})
+
+    monkeypatch.setattr(KronosPredictor, "predict", predict)
+    model = KronosForecaster().fit(y)
+    dense = model.predict(fh=[1, 2, 3, 4, 5])
+    expected = dense.iloc[[1, 4]]
+    fh = [2, 5]
+    if calendar == "period":
+        fh = ForecastingHorizon(expected.index, is_relative=False)
+    sparse = model.predict(fh=fh)
+    pd.testing.assert_frame_equal(sparse, expected, check_freq=False)
+    assert calls[1][0] == 5
+    pd.testing.assert_series_equal(calls[1][1], calls[0][1])
+
+
+def test_kronos_insample(monkeypatch):
+    """Do not label future model outputs as observations from the training set."""
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    model = KronosForecaster().fit(pd.Series(np.arange(12, dtype=float)))
+    with pytest.raises(NotImplementedError, match="in-sample"):
+        model.predict(fh=[0, 2])

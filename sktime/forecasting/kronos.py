@@ -11,7 +11,7 @@ from copy import deepcopy
 import numpy as np
 import pandas as pd
 
-from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
 
@@ -84,7 +84,9 @@ class KronosForecaster(BaseForecaster):
     should contain OHLC columns, and may optionally contain volume and amount.
     For relative forecasting horizons with datetime-like indices, provide a
     sensible regular index/frequency so future timestamps line up with the data.
-    If the calendar is irregular, pass an absolute forecasting horizon.
+    For a sparse future horizon on a regular grid, Kronos generates every
+    intermediate bar up to the last requested step, then selects the requested
+    rows. In-sample prediction is not supported.
 
     References
     ----------
@@ -146,7 +148,7 @@ class KronosForecaster(BaseForecaster):
         "capability:multivariate": True,
         "capability:exogenous": False,
         "requires-fh-in-fit": False,
-        "capability:insample": True,
+        "capability:insample": False,
         "capability:pretrain": False,
         "authors": ["shiyu-coder", "geetu040"],
         "maintainers": ["geetu040"],
@@ -290,8 +292,18 @@ class KronosForecaster(BaseForecaster):
 
         x_index = self.context_.index
         y_index = fh.to_absolute_index(self.cutoff)
+        # Kronos generates one bar per step. Passing only the requested
+        # timestamps would label steps 1 and 2 as e.g. steps 2 and 5.
+        positions = fh.to_indexer(self.cutoff)
+        n_steps = positions[-1] + 1
+        prediction_index = y_index
+        if n_steps != len(y_index):
+            dense_fh = ForecastingHorizon(
+                np.arange(1, n_steps + 1), is_relative=True, freq=fh.freq
+            )
+            prediction_index = dense_fh.to_absolute_index(self.cutoff)
         x_timestamp = self._to_timestamps(x_index)
-        y_timestamp = self._to_timestamps(y_index)
+        y_timestamp = self._to_timestamps(prediction_index)
 
         import torch
 
@@ -326,7 +338,7 @@ class KronosForecaster(BaseForecaster):
                 and original not in out.columns
                 and internal in pred_df.columns
             ):
-                out[original] = pred_df[internal].to_numpy()
+                out[original] = pred_df[internal].to_numpy()[positions]
         out = out[self.output_columns_]
 
         return out
