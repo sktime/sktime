@@ -7,6 +7,8 @@ Classes named as ``*Error`` or ``*Loss`` return a value to minimize:
 the lower the better.
 """
 
+import numpy as np
+
 from sktime.performance_metrics.forecasting._base import (
     BaseForecastingErrorMetricFunc,
     _ScaledMetricTags,
@@ -28,9 +30,15 @@ class MedianAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetricFun
     .. math::
         \text{MdASE} =
         \frac{\text{median}\left(|y_i - \widehat{y}_i|\right)}
-        {\frac{1}{m-s} \sum_{j=s+1}^{m} |y_j^{\text{train}} - y_{j-s}^{\text{train}}|}
+        {\text{median}\left(
+        |y_j^{\text{train}} - y_{j-s}^{\text{train}}|\right)_{j=s+1}^{m}}
 
     where :math:`s` is the seasonal periodicity (`sp`).
+
+    ``evaluate_by_index`` returns, at a time index :math:`t_i`,
+    the absolute error at that time index divided by the same denominator,
+    :math:`|y_i - \widehat{y}_i|` divided by the median absolute
+    seasonal-naive error on the training series.
 
     MdASE output is non-negative floating point. The best value is 0.0.
 
@@ -143,6 +151,58 @@ class MedianAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetricFun
             multilevel=multilevel,
             by_index=by_index,
         )
+
+    def _evaluate_by_index(self, y_true, y_pred, **kwargs):
+        """Return the metric evaluated at each time point.
+
+        private _evaluate_by_index containing core logic, called from evaluate_by_index
+
+        Parameters
+        ----------
+        y_true : pandas.DataFrame with RangeIndex, integer index, or DatetimeIndex
+            Ground truth (correct) target values.
+            Time series in sktime ``pd.DataFrame`` format for ``Series`` type.
+
+        y_pred : pandas.DataFrame with RangeIndex, integer index, or DatetimeIndex
+            Predicted values to evaluate.
+            Time series in sktime ``pd.DataFrame`` format for ``Series`` type.
+
+        y_train : pandas.DataFrame with RangeIndex, integer index, or DatetimeIndex
+            Training data used to calculate the seasonal-naive scaling error.
+            Time series in sktime ``pd.DataFrame`` format for ``Series`` type.
+
+        Returns
+        -------
+        loss : pd.Series or pd.DataFrame
+            Calculated metric, by time point.
+
+            * pd.Series if self.multioutput="uniform_average" or array-like;
+              index is equal to index of y_true;
+              entry at index i is metric at time i, averaged over variables.
+            * pd.DataFrame if self.multioutput="raw_values";
+              index and columns equal to those of y_true;
+              i,j-th entry is metric at time i, at variable j.
+        """
+        y_train = kwargs["y_train"]
+        multioutput = self.multioutput
+        sp = self.sp
+
+        raw_values = (y_true - y_pred).abs()
+
+        # median absolute error of the seasonal-naive forecast on y_train,
+        # per variable - the denominator of MdASE, as in median_absolute_scaled_error
+        y_train = np.asarray(y_train, dtype=float)
+        if y_train.ndim == 1:
+            y_train = y_train.reshape(-1, 1)
+        naive_diff = np.abs(y_train[sp:] - y_train[:-sp])
+        naive_error = np.median(naive_diff, axis=0)
+
+        eps = np.finfo(np.float64).eps
+        raw_values = raw_values / np.maximum(naive_error, eps)
+
+        raw_values = self._get_weighted_df(raw_values, **kwargs)
+
+        return self._handle_multioutput(raw_values, multioutput)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
