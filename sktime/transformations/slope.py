@@ -190,6 +190,10 @@ class SlopeTransformer(BaseTransformer):
         if r == 0:
             # remove nans
             m = 0
+        elif w < 0:
+            # Rationalize the numerator to avoid subtracting nearly equal
+            # magnitudes for an almost horizontal fit.
+            m = r / (math.hypot(w, r) - w)
         else:
             # Gradient is defined as (w+sqrt(w^2+r^2))/r
             m = (w + math.sqrt(w**2 + r**2)) / r

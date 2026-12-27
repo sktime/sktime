@@ -148,6 +148,27 @@ def test_gradient_keeps_extended_precision():
     not run_test_for_class(SlopeTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+def test_gradient_of_nearly_horizontal_interval(dtype):
+    """A small nonzero slope should retain its magnitude and direction."""
+    n = 1024
+    values = np.zeros(n, dtype=dtype)
+    values[n // 2] = 1
+    # The centered cross product is 1/2. Compute the principal axis angle
+    # independently of the quadratic formula used by the transformer.
+    xx = n * (n**2 - 1) / 12
+    yy = 1 - 1 / n
+    expected = math.tan(math.atan2(1, xx - yy) / 2)
+    transformer = SlopeTransformer()
+    for series, sign in [(values, 1), (values[::-1], -1)]:
+        actual = transformer._get_gradient(series)
+        np.testing.assert_allclose(actual, sign * expected, rtol=1e-12, atol=0)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("num_intervals,corr_series_length", [(2, 2), (5, 5), (8, 8)])
 def test_output_dimensions(num_intervals, corr_series_length):
     """Test output dimensions."""
