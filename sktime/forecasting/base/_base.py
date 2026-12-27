@@ -1717,20 +1717,31 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         # check fh and coerce to ForecastingHorizon, if not already passed in fit
         fh = self._check_fh(fh)
+        matched_instances = self._resolve_fh_instances(fh)
+        inner_fh = self._strip_fh_instances(fh)
 
         # checks and conversions complete, pass to inner update_predict_single
         if not self._is_vectorized:
-            y_pred = self._update_predict_single(
-                y=y_inner, X=X_inner, fh=fh, update_params=update_params
+            X_checked = self._validate_global_X_for_instances(
+                X_inner, matched_instances
             )
+            saved_fh = self._fh
+            try:
+                y_pred = self._update_predict_single(
+                    y=y_inner, X=X_checked, fh=inner_fh, update_params=update_params
+                )
+            finally:
+                self._fh = saved_fh
         else:
             y_pred = self._vectorize(
                 "update_predict_single",
                 y=(y_inner, y_schema),
                 X=(X_inner, X_schema),
-                fh=fh,
+                fh=inner_fh,
                 update_params=update_params,
             )
+
+        y_pred = self._filter_output_by_instances(y_pred, matched_instances)
 
         # convert to output mtype, identical with last y mtype seen
         y_pred = convert_to(

@@ -1192,3 +1192,15 @@ def test_fh_instances_score():
     y_ser = _make_series(n_timepoints=10)
     fcst_ser = NaiveForecaster(strategy="last").fit(y_ser.iloc[:8])
     assert isinstance(float(fcst_ser.score(y_ser.iloc[8:], fh=[1, 2])), float)
+
+    # update_predict_single supports fh.instances for vectorized and global forecasters
+    from sktime.forecasting.dummy_global import DummyGlobalForecaster
+
+    y_panel_tr = y_panel.groupby(level=0).head(6)
+    y_panel_upd = y_panel.groupby(level=0).tail(2)
+    for cls in (NaiveForecaster, DummyGlobalForecaster):
+        f_ups = cls().fit(y_panel_tr)
+        p_ups = f_ups.update_predict_single(y_panel_upd, fh=fh_sub)
+        assert list(p_ups.index.droplevel(-1).unique()) == ["h0_2", "h0_0"]
+        assert f_ups.fh.instances == ("h0_2", "h0_0")
+        assert f_ups.predict().equals(p_ups)
