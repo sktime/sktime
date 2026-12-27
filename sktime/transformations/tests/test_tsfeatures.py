@@ -98,3 +98,35 @@ def test_tsfeatures_with_panel_data():
     assert Xt.shape[0] == 5
     assert Xt.shape[1] > 0  # Has features
     assert Xt.dtypes.apply(lambda x: np.issubdtype(x, np.number)).all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TSFeaturesTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "index_type, freq, seasonal_period",
+    [
+        ("period", "M", 12),
+        ("period", "Q", 4),
+        ("period", "D", 1),
+        ("datetime", "MS", 12),
+        ("datetime", "QS", 4),
+        ("datetime", "W", 1),
+    ],
+)
+def test_tsfeatures_seasonal_period_from_index(index_type, freq, seasonal_period):
+    """Test that the seasonal period is taken from the frequency of the index.
+
+    Failure case: any PeriodIndex was treated as daily, and a DatetimeIndex with
+    start-of-period or anchored frequency, e.g., "MS" or "W-SUN", raised an error.
+    """
+    from tsfeatures.tsfeatures import frequency
+
+    make_index = pd.period_range if index_type == "period" else pd.date_range
+    index = make_index("2000-01-01", periods=48, freq=freq)
+    X = pd.Series(np.arange(48.0), index=index)
+
+    Xt = TSFeaturesTransformer(features=[frequency]).fit_transform(X)
+
+    assert Xt["frequency"].iloc[0] == seasonal_period

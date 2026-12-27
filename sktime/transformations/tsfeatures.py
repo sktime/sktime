@@ -140,8 +140,8 @@ class TSFeaturesTransformer(BaseTransformer):
         ----------
         X : Series
             A single univariate time series with 1 column.
-            If the index is not a DatetimeIndex, a default daily DatetimeIndex
-            will be created.
+            If the index is neither a DatetimeIndex nor a PeriodIndex,
+            the series is assumed to be daily.
         y : None
             Ignored. Present only for interface compatibility.
 
@@ -153,7 +153,6 @@ class TSFeaturesTransformer(BaseTransformer):
             row for the input time series.
         """
         from tsfeatures import tsfeatures as tsfeatures_func
-        from tsfeatures.utils import FREQS
 
         features_to_use = (
             self.features if self.features is not None else self._get_default_features()
@@ -186,7 +185,10 @@ class TSFeaturesTransformer(BaseTransformer):
             }
         )
 
-        freq = FREQS.get(pd.infer_freq(datetime_index))
+        if isinstance(X.index, pd.PeriodIndex):
+            freq = self._get_seasonal_period(X.index.freqstr)
+        else:
+            freq = self._get_seasonal_period(pd.infer_freq(datetime_index))
 
         # Extract features
         Xt = tsfeatures_func(
@@ -201,6 +203,31 @@ class TSFeaturesTransformer(BaseTransformer):
             Xt = Xt.drop(columns=["unique_id"])
 
         return Xt
+
+    @staticmethod
+    def _get_seasonal_period(freqstr):
+        """Get the seasonal period used by tsfeatures for a pandas frequency string.
+
+        Parameters
+        ----------
+        freqstr : str or None
+            pandas frequency string, e.g., "M", "MS", "QE-DEC", "W-SUN", "h".
+
+        Returns
+        -------
+        int or None
+            Seasonal period, None if ``freqstr`` is None or not known to tsfeatures.
+        """
+        from tsfeatures.utils import FREQS
+
+        if freqstr is None:
+            return None
+
+        # remove the anchor, e.g., "W-SUN" -> "W", and start/end, e.g., "MS" -> "M"
+        base = freqstr.split("-")[0].upper()
+        if base in ("MS", "ME", "QS", "QE", "YS", "YE"):
+            base = base[0]
+        return FREQS.get(base)
 
     def _get_default_features(self):
         """Get default feature functions from tsfeatures."""
