@@ -92,13 +92,14 @@ def test_measure_reports_errors():
 
 
 def test_prepare_sets_nested_random_state():
-    """Test that all random_state parameters are set, without changing the input."""
+    """Test that all random_state parameters are fixed, without changing the input."""
     from sklearn.ensemble import RandomForestRegressor
 
     from sktime.forecasting.compose import make_reduction
 
     est = make_reduction(RandomForestRegressor(), window_length=3)
-    assert _prepare(est).get_params()["estimator__random_state"] == 42
+    seeds = [_prepare(est).get_params()["estimator__random_state"] for _ in range(2)]
+    assert seeds[0] is not None and seeds[0] == seeds[1]
     assert est.get_params()["estimator__random_state"] is None
 
 

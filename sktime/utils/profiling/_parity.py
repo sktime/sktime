@@ -274,7 +274,9 @@ def check_parity(
         see ``measure``
     repeats : int, optional, default = 3
         number of timed runs per scenario
-    rtol, atol, exact, check_type, check_index
+    rtol, atol : float, optional, default = 1e-12
+        see ``compare_outputs``
+    exact, check_type, check_index : bool, optional
         see ``compare_outputs``
     raise_exceptions : bool, optional, default = False
         whether to raise an ``AssertionError`` unless parity is "equal" in all rows
