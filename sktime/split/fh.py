@@ -17,8 +17,10 @@ class ForecastingHorizonSplitter(BaseSplitter):
     of training and test folds.
 
     For a relative horizon, offsets count observations, even on an irregular
-    index. The largest offset selects the last observation, so the training
-    cutoff is at position :math:`c = n - 1 - \max H`.
+    index. The cutoff position is :math:`c = n - 1 - \max H`. The following
+    rules assume that the cutoff and every test position are within the
+    series, i.e., :math:`0 \leq c < n` and :math:`0 \leq c + h < n` for
+    every :math:`h \in H`. The largest offset selects the last observation.
 
     * The training fold contains positions :math:`0, \ldots, c`, inclusive.
     * The test fold contains positions :math:`c + h` for :math:`h \in H`.
@@ -51,6 +53,14 @@ class ForecastingHorizonSplitter(BaseSplitter):
     [0, 1, 2, 3, 4, 5]
     >>> test.tolist()
     [6, 7]
+
+    Negative and zero offsets can put training observations in the test fold.
+    Here the cutoff is at position 5.
+
+    >>> splitter = ForecastingHorizonSplitter(fh=[-1, 0, 2])
+    >>> train, test = next(splitter.split(y))
+    >>> train.tolist(), test.tolist()
+    ([0, 1, 2, 3, 4, 5], [4, 5, 7])
 
     For an irregular index, relative offsets still count observations.
     Use ``split_loc`` to see the corresponding index labels.
