@@ -115,3 +115,32 @@ def test_load_no_warning_on_version_match(to_file, has_version_tag, tmp_path):
         loaded = _save_load(forecaster, to_file, tmp_path)
 
     assert isinstance(loaded, NaiveForecaster)
+
+
+def test_fit_in_sklearn_pipeline():
+    """Tests that sktime estimators can be fitted as steps of an sklearn Pipeline.
+
+    Failure case of bug #11408, where ``scikit-learn>=1.9`` meta-estimators, e.g.,
+    ``Pipeline``, failed to fit ``sktime`` components, since ``reset`` in ``fit``
+    deleted the ``_parent_callback_ctx`` attribute they set on the components.
+    """
+    from sklearn.pipeline import Pipeline, make_pipeline
+    from sklearn.tree import DecisionTreeClassifier
+
+    from sktime.classification.dummy import DummyClassifier
+    from sktime.datasets import load_unit_test
+    from sktime.transformations.reduce import Tabularizer
+
+    X, y = load_unit_test(return_X_y=True)
+
+    transformer_pipe = make_pipeline(Tabularizer(), DecisionTreeClassifier())
+    classifier_pipe = Pipeline([("clf", DummyClassifier())])
+
+    for pipe in [transformer_pipe, classifier_pipe]:
+        pipe.fit(X, y)
+        sktime_step = pipe.steps[0][1]
+
+        assert sktime_step.is_fitted
+        assert not hasattr(sktime_step, "_parent_callback_ctx")
+
+    assert len(transformer_pipe.predict(X)) == len(y)
