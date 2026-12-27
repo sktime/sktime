@@ -224,10 +224,11 @@ class TSFeaturesTransformer(BaseTransformer):
             return None
 
         # remove the anchor, e.g., "W-SUN" -> "W", and start/end, e.g., "MS" -> "M"
-        base = freqstr.split("-")[0].upper()
+        # case matters here: "MS" is month start, "ms" is milliseconds
+        base = freqstr.split("-")[0]
         if base in ("MS", "ME", "QS", "QE", "YS", "YE"):
             base = base[0]
-        return FREQS.get(base)
+        return FREQS.get(base.upper())
 
     def _get_default_features(self):
         """Get default feature functions from tsfeatures."""

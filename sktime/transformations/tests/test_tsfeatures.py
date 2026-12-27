@@ -110,6 +110,7 @@ def test_tsfeatures_with_panel_data():
         ("period", "M", 12),
         ("period", "Q", 4),
         ("period", "D", 1),
+        ("period", "ms", 1),
         ("datetime", "MS", 12),
         ("datetime", "QS", 4),
         ("datetime", "W", 1),
