@@ -131,6 +131,23 @@ def test_gradient_keeps_small_endpoint_difference(dtype):
     not run_test_for_class(SlopeTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant < 61,
+    reason="longdouble cannot resolve unit steps at 2**60 on this platform",
+)
+def test_gradient_keeps_extended_precision():
+    """A float64 conversion would merge all four values into the offset."""
+    values = np.longdouble(2**60) + np.array([-2, -1, 1, 2], dtype=np.longdouble)
+    expected = (5 + math.sqrt(221)) / 14
+    transformer = SlopeTransformer()
+    np.testing.assert_allclose(transformer._get_gradient(values), expected)
+    np.testing.assert_allclose(transformer._get_gradient(values[::-1]), -expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SlopeTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("num_intervals,corr_series_length", [(2, 2), (5, 5), (8, 8)])
 def test_output_dimensions(num_intervals, corr_series_length):
     """Test output dimensions."""

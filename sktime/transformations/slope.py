@@ -159,7 +159,11 @@ class SlopeTransformer(BaseTransformer):
             w = yy - xx
             r = n * sum((2 * i - n + 1) * y for i, y in enumerate(values))
         else:
-            Y = Y.astype(float)
+            # Promote narrow floats without discarding a wider input mantissa.
+            if np.issubdtype(Y.dtype, np.floating):
+                Y = Y.astype(np.promote_types(Y.dtype, np.float64), copy=False)
+            else:
+                Y = Y.astype(float)
             # Create a list that contains 1,2,3,4,...,len(Y) for the x coordinates.
             X = [(i + 1) for i in range(len(Y))]
 
