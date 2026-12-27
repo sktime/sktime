@@ -941,6 +941,19 @@ def test_fh_instances_probabilistic_and_predict_proba():
     for out in (q_sub, i_sub, v_sub, p_sub):
         assert list(out.index.droplevel(-1).unique()) == ["h0_2", "h0_0"]
 
+    # Nested probabilistic fallback calls must preserve self._fh.instances
+    for meth in ("predict_quantiles", "predict_interval", "predict_proba"):
+        f_keep = _DummyProbaPanelForecaster().fit(
+            y_panel, fh=ForecastingHorizon([1, 2], instances=["h0_2"])
+        )
+        _ = getattr(f_keep, meth)()
+        assert f_keep.fh.instances == ("h0_2",)
+        assert list(f_keep.predict().index.droplevel(-1).unique()) == ["h0_2"]
+        fh_new = ForecastingHorizon([1, 2], instances=["h0_0"])
+        _ = getattr(f_keep, meth)(fh=fh_new)
+        assert f_keep.fh.instances == ("h0_0",)
+        assert list(f_keep.predict().index.droplevel(-1).unique()) == ["h0_0"]
+
     # Also test global exog predict_quantiles / predict_interval / predict_proba
     X_full = _make_hierarchical(
         hierarchy_levels=(3,),
@@ -1204,3 +1217,90 @@ def test_fh_instances_score():
         assert list(p_ups.index.droplevel(-1).unique()) == ["h0_2", "h0_0"]
         assert f_ups.fh.instances == ("h0_2", "h0_0")
         assert f_ups.predict().equals(p_ups)
+
+
+def test_fh_instances_column_vec_and_requires_fh_semantics():
+    """Test column-only global vectorization and requires-fh-in-fit semantics."""
+    from sklearn.linear_model import LinearRegression
+
+    from sktime.forecasting.compose import DirectReductionForecaster
+    from sktime.utils._testing.hierarchical import _make_hierarchical
+
+    # 1. Column-only vectorized multivariate Panel global forecaster
+    y_mv = _make_hierarchical(
+        hierarchy_levels=(3,),
+        max_timepoints=12,
+        min_timepoints=12,
+        n_columns=2,
+        same_cutoff=True,
+    )
+    y_mv_tr = y_mv.groupby(level=0).head(10)
+    y_mv_upd = y_mv.groupby(level=0).tail(2)
+    fh_sub = ForecastingHorizon([1, 2], instances=["h0_2", "h0_0"])
+
+    f_mv = DirectReductionForecaster(
+        LinearRegression(), window_length=3, pooling="global"
+    ).fit(y_mv_tr, fh=[1, 2])
+    assert f_mv._is_vectorized and f_mv._y_schema.iter_indices[0] is None
+    p_mv_full = f_mv.predict()
+    p_mv_sub = f_mv.predict(fh=fh_sub)
+    expected_mv = pd.concat([p_mv_full.loc[["h0_2"]], p_mv_full.loc[["h0_0"]]], axis=0)
+    assert list(p_mv_sub.columns) == ["c0", "c1"]
+    assert p_mv_sub.equals(expected_mv)
+
+    p_mv_ups = f_mv.update_predict_single(y_mv_upd, fh=fh_sub)
+    assert list(p_mv_ups.index.droplevel(-1).unique()) == ["h0_2", "h0_0"]
+
+    X_mv = _make_hierarchical(
+        hierarchy_levels=(3,),
+        max_timepoints=14,
+        min_timepoints=14,
+        same_cutoff=True,
+    )
+    f_mv_x = DirectReductionForecaster(
+        LinearRegression(), window_length=3, pooling="global"
+    ).fit(y_mv_tr, X=X_mv.loc[y_mv_tr.index], fh=[1, 2])
+    p_mv_x_full = f_mv_x.predict(X=X_mv)
+    p_mv_x_sub = f_mv_x.predict(fh=fh_sub, X=X_mv)
+    expected_mv_x = pd.concat(
+        [p_mv_x_full.loc[["h0_2"]], p_mv_x_full.loc[["h0_0"]]], axis=0
+    )
+    assert p_mv_x_sub.equals(expected_mv_x)
+    with pytest.raises(ValueError, match="not found in exogenous"):
+        f_mv_x.predict(fh=fh_sub, X=X_mv.loc[["h0_2"]])
+    with pytest.raises(ValueError, match="require all fitted instances"):
+        f_mv_x.predict(
+            fh=ForecastingHorizon([1, 2], instances=["h0_2"]),
+            X=X_mv.loc[["h0_2"]],
+        )
+
+    # 2. requires-fh-in-fit=True preserves fitted relative time semantics
+    y_int = pd.Series(np.arange(10, dtype=float), index=pd.RangeIndex(10))
+    f_req_ser = DirectReductionForecaster(LinearRegression(), window_length=3).fit(
+        y_int, fh=[1, 2]
+    )
+    p_req_ser = f_req_ser.predict(fh=ForecastingHorizon([1, 2], is_relative=False))
+    assert p_req_ser.index.tolist() == [10, 11]
+    assert p_req_ser.equals(f_req_ser.predict())
+
+    y_panel_int = _make_hierarchical(
+        hierarchy_levels=(3,),
+        max_timepoints=10,
+        min_timepoints=10,
+        index_type="range",
+        same_cutoff=True,
+    )
+    f_req_pan = DirectReductionForecaster(
+        LinearRegression(), window_length=3, pooling="global"
+    ).fit(y_panel_int, fh=[1, 2])
+    p_req_sub = f_req_pan.predict(
+        fh=ForecastingHorizon([1, 2], is_relative=False, instances=["h0_2", "h0_0"])
+    )
+    assert list(p_req_sub.index.droplevel(-1).unique()) == ["h0_2", "h0_0"]
+    assert p_req_sub.index.get_level_values(-1).unique().tolist() == [13, 14]
+    assert f_req_pan.fh.instances is None
+    p_req_all = f_req_pan.predict()
+    assert list(p_req_all.index.droplevel(-1).unique()) == ["h0_0", "h0_1", "h0_2"]
+    assert p_req_sub.equals(
+        pd.concat([p_req_all.loc[["h0_2"]], p_req_all.loc[["h0_0"]]], axis=0)
+    )

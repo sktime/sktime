@@ -68,6 +68,7 @@ from sktime.datatypes._dtypekind import DtypeKind
 from sktime.forecasting.base._fh import (
     ForecastingHorizon,
     _filter_df_by_instances,
+    _instances_equal,
     _resolve_instances,
     _typed_key,
 )
@@ -311,7 +312,15 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         iter_row_ix = self._y_schema.iter_indices[0]
         if iter_row_ix is None:
-            _resolve_instances(None, matched_instances)
+            if self._fitted_instance_index is None:
+                _resolve_instances(None, matched_instances)
+            X_inner, X_schema = X if isinstance(X, tuple) else (X, None)
+            X_checked = self._validate_global_X_for_instances(
+                X_inner, matched_instances
+            )
+            pred_X = (X_checked, X_schema) if isinstance(X, tuple) else X_checked
+            inner_fh = self._strip_fh_instances(fh)
+            return self._y_schema, self.forecasters_, pred_X, inner_fh, True
 
         if self._y_schema.iterate_as == "Series":
             target_row_ix = matched_instances
@@ -369,9 +378,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 X_inner, matched_instances
             )
             inner_fh = self._strip_fh_instances(fh)
-            res = getattr(self, f"_{methodname}")(
-                fh=inner_fh, X=X_checked, **method_kwargs
-            )
+            prev_fh = self._fh
+            try:
+                res = getattr(self, f"_{methodname}")(
+                    fh=inner_fh, X=X_checked, **method_kwargs
+                )
+            finally:
+                self._fh = prev_fh
             return self._filter_output_by_instances(res, matched_instances)
         return self._vectorize(
             methodname,
@@ -1258,6 +1271,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         inner_fh = self._strip_fh_instances(fh)
 
         # pass to inner _predict_proba
+        prev_fh = self._fh
         try:  # try/except for handling notification about missing skpro softdep
             pred_dist = self._predict_proba(fh=inner_fh, X=X_checked, marginal=marginal)
         except ImportError as e:
@@ -1265,6 +1279,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 raise ImportError(msg)
             else:
                 raise e
+        finally:
+            self._fh = prev_fh
 
         return self._filter_dist_by_instances(pred_dist, matched_instances)
 
@@ -1733,10 +1749,16 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             finally:
                 self._fh = saved_fh
         else:
+            X_checked = (
+                self._validate_global_X_for_instances(X_inner, matched_instances)
+                if matched_instances is not None
+                and self._y_schema.iter_indices[0] is None
+                else X_inner
+            )
             y_pred = self._vectorize(
                 "update_predict_single",
                 y=(y_inner, y_schema),
-                X=(X_inner, X_schema),
+                X=(X_checked, X_schema),
                 fh=inner_fh,
                 update_params=update_params,
             )
@@ -2459,6 +2481,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 )
                 # in case C. fh is optional in fit:
                 # this is fine, nothing to check/raise
+            effective_fh = self._fh
 
         # B. fh is passed
         else:
@@ -2479,6 +2502,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             #     this means fh needs not be same and can be overwritten
             if not requires_fh or not self._fh or not self.is_fitted:
                 self._fh = fh
+                effective_fh = fh
             # there is one error condition:
             # - fh is mandatory in fit, i.e., fh in predict must be same if passed
             # - fh already passed, and estimator is fitted
@@ -2496,8 +2520,11 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                     "If you want to change the forecasting "
                     "horizon, please re-fit the forecaster. " + msg
                 )
-            # if existing one and new match, ignore new one
-        effective_fh = self._fh if fh is None else fh
+            # if existing one and new match, preserve fitted time semantics
+            elif _instances_equal(fh.instances, self._fh.instances):
+                effective_fh = self._fh
+            else:
+                effective_fh = self._fh._new(instances=fh.instances)
         in_sample_pred = (
             self.get_tag("capability:insample")
             if not pred_int

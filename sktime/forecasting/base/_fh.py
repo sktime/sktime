@@ -594,7 +594,7 @@ class ForecastingHorizon:
         if is_relative is None:
             is_relative = self._is_relative
         if freq is None:
-            freq = self._freq
+            freq = getattr(self, "_freq", None)
         if instances is _UNSET:
             instances = self._instances
         return type(self)(

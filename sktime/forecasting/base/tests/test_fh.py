@@ -1100,6 +1100,8 @@ def test_fh_instances_construction_conversions_and_equality():
     fh_inst = ForecastingHorizon([0, 1, 2], instances=["b", "a", "b"])
     assert fh_inst.instances == ("b", "a")
     assert "instances=('b', 'a')" in repr(fh_inst)
+    assert fh_none.copy().equals(fh_none)
+    assert fh_inst.copy().equals(fh_inst)
 
     fh_bool_int = ForecastingHorizon([1, 2], instances=[True, 1, True])
     assert fh_bool_int.instances == (True, 1)
