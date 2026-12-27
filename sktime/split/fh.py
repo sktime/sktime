@@ -44,6 +44,17 @@ class ForecastingHorizonSplitter(BaseSplitter):
     >>> import pandas as pd
     >>> from sktime.forecasting.base import ForecastingHorizon
     >>> from sktime.split import ForecastingHorizonSplitter
+    >>> y = pd.Series(range(8))
+    >>> splitter = ForecastingHorizonSplitter(fh=2)
+    >>> train, test = next(splitter.split(y))
+    >>> train.tolist()
+    [0, 1, 2, 3, 4, 5]
+    >>> test.tolist()
+    [6, 7]
+
+    For an irregular index, relative offsets still count observations.
+    Use ``split_loc`` to see the corresponding index labels.
+
     >>> y = pd.Index([1, 3, 7, 8, 10, 31, 32, 40, 60, 110])
     >>> splitter = ForecastingHorizonSplitter(fh=[2, 5])
     >>> train, test = next(splitter.split_loc(y))
