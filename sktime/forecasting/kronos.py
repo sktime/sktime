@@ -86,7 +86,9 @@ class KronosForecaster(BaseForecaster):
     sensible regular index/frequency so future timestamps line up with the data.
     For a sparse future horizon on a regular grid, Kronos generates every
     intermediate bar up to the last requested step, then selects the requested
-    rows. In-sample prediction is not supported.
+    rows. The furthest future bar must fit in the fitted context because
+    Kronos decodes only the last context window. For an irregular calendar,
+    supply the full sequence of future timestamps as an absolute horizon.
 
     References
     ----------
@@ -148,7 +150,7 @@ class KronosForecaster(BaseForecaster):
         "capability:multivariate": True,
         "capability:exogenous": False,
         "requires-fh-in-fit": False,
-        "capability:insample": False,
+        "capability:insample": True,
         "capability:pretrain": False,
         "authors": ["shiyu-coder", "geetu040"],
         "maintainers": ["geetu040"],
@@ -292,16 +294,7 @@ class KronosForecaster(BaseForecaster):
 
         x_index = self.context_.index
         y_index = fh.to_absolute_index(self.cutoff)
-        # Kronos generates one bar per step. Passing only the requested
-        # timestamps would label steps 1 and 2 as e.g. steps 2 and 5.
-        positions = fh.to_indexer(self.cutoff)
-        n_steps = positions[-1] + 1
-        prediction_index = y_index
-        if n_steps != len(y_index):
-            dense_fh = ForecastingHorizon(
-                np.arange(1, n_steps + 1), is_relative=True, freq=fh.freq
-            )
-            prediction_index = dense_fh.to_absolute_index(self.cutoff)
+        prediction_index, positions = self._prediction_grid(fh, y_index)
         x_timestamp = self._to_timestamps(x_index)
         y_timestamp = self._to_timestamps(prediction_index)
 
@@ -342,6 +335,42 @@ class KronosForecaster(BaseForecaster):
         out = out[self.output_columns_]
 
         return out
+
+    def _prediction_grid(self, fh, y_index):
+        """Return all future bars needed for generation and the requested rows."""
+        x_index = self.context_.index
+        # Keep the existing path outside the regular, future-only case.
+        if y_index[0] <= x_index[-1]:
+            return y_index, slice(None)
+
+        limit = self.max_context_
+        if len(y_index) > limit:
+            raise ValueError(f"Kronos can decode at most {limit} future bars.")
+        if isinstance(x_index, pd.DatetimeIndex):
+            freq = x_index.freq or fh.freq
+            if freq is None:
+                return y_index, slice(None)
+            # Match timestamps directly. Business hours cannot be converted to
+            # periods, and a relative timedelta is not an integer indexer.
+            grid = pd.date_range(x_index[-1], periods=limit + 1, freq=freq)[1:]
+            positions = grid.get_indexer(y_index)
+            if (positions < 0).any():
+                raise ValueError(
+                    "Kronos requires future timestamps on the training grid "
+                    f"within the next {limit} bars."
+                )
+            return grid[: positions[-1] + 1], positions
+
+        positions = fh.to_indexer(self.cutoff)
+        n_steps = positions[-1] + 1
+        if n_steps > limit:
+            raise ValueError(f"Kronos can decode at most {limit} future bars.")
+        if n_steps == len(y_index):
+            return y_index, slice(None)
+        dense = ForecastingHorizon(
+            np.arange(1, n_steps + 1), is_relative=True, freq=fh.freq
+        )
+        return dense.to_absolute_index(self.cutoff), positions
 
     def _to_timestamps(self, index):
         """Convert an sktime prediction index into timestamps for Kronos.

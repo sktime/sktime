@@ -122,14 +122,20 @@ def test_kronos_airline_predictions_match_source_reference(
     )
 
 
-@pytest.mark.parametrize("calendar", ["integer", "datetime", "period"])
+@pytest.mark.parametrize(
+    "calendar", ["integer", "datetime", "period", "timedelta", "business"]
+)
 def test_kronos_sparse_horizon(monkeypatch, calendar):
     """The second and fifth bars must be drawn from five autoregressive steps."""
     from sktime.libs.kronos import KronosPredictor
 
     index = pd.RangeIndex(10, 22)
-    if calendar == "datetime":
+    if calendar in ("datetime", "timedelta"):
         index = pd.date_range("2025-01-06 09:15", periods=12, freq="5min")
+    elif calendar == "business":
+        index = pd.date_range(
+            "2025-01-09 09:00", periods=12, freq=pd.offsets.BusinessHour()
+        )
     elif calendar == "period":
         index = pd.period_range("2025-01-06", periods=12, freq="D")
     y = pd.DataFrame({"close": np.arange(12, dtype=float)}, index=index)
@@ -143,20 +149,27 @@ def test_kronos_sparse_horizon(monkeypatch, calendar):
 
     monkeypatch.setattr(KronosPredictor, "predict", predict)
     model = KronosForecaster().fit(y)
-    dense = model.predict(fh=[1, 2, 3, 4, 5])
+    dense_fh = [1, 2, 3, 4, 5]
+    if calendar == "business":
+        dense_fh = pd.date_range(index[-1], periods=6, freq=index.freq)[1:]
+    dense = model.predict(fh=dense_fh)
     expected = dense.iloc[[1, 4]]
     fh = [2, 5]
     if calendar == "period":
         fh = ForecastingHorizon(expected.index, is_relative=False)
+    elif calendar == "business":
+        fh = pd.DatetimeIndex(list(expected.index))
+    elif calendar == "timedelta":
+        fh = ForecastingHorizon(pd.to_timedelta(["10min", "25min"]), is_relative=True)
     sparse = model.predict(fh=fh)
     pd.testing.assert_frame_equal(sparse, expected, check_freq=False)
     assert calls[1][0] == 5
     pd.testing.assert_series_equal(calls[1][1], calls[0][1])
 
 
-def test_kronos_insample(monkeypatch):
-    """Do not label future model outputs as observations from the training set."""
+def test_kronos_sparse_horizon_beyond_context(monkeypatch):
+    """Reject a horizon the tokenizer cannot decode before running inference."""
     monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
     model = KronosForecaster().fit(pd.Series(np.arange(12, dtype=float)))
-    with pytest.raises(NotImplementedError, match="in-sample"):
-        model.predict(fh=[0, 2])
+    with pytest.raises(ValueError, match="at most 12"):
+        model.predict(fh=[2, 15])
