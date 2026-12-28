@@ -776,11 +776,28 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
         params = estimator.get_params()
 
         test_params = object_class.get_test_params()
-        if isinstance(test_params, list):
-            test_params = test_params[0]
-        test_params = test_params.keys()
+        if isinstance(test_params, dict):
+            test_params = [test_params]
 
-        init_params = [param for param in init_params if param.name not in test_params]
+        # Equal estimators can differ in fitted state, e.g. after cloning.
+        reserved_params = object_class.get_class_tag("reserved_params", [])
+        for kwargs in test_params:
+            fitted = {
+                name: value.is_fitted
+                for name, value in kwargs.items()
+                if isinstance(value, BaseEstimator) and name not in reserved_params
+            }
+            if not fitted:
+                continue
+            stored = object_class(**kwargs).get_params(deep=False)
+            for name, was_fitted in fitted.items():
+                msg = f"{object_class.__name__}.__init__ parameter {name!r}"
+                assert stored[name] is kwargs[name], f"{msg} was replaced"
+                assert stored[name].is_fitted == was_fitted, (
+                    f"{msg} changed fitted state"
+                )
+
+        init_params = [p for p in init_params if p.name not in test_params[0]]
 
         allowed_param_types = [
             str,
@@ -807,7 +824,6 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
             else:
                 assert type(param.default) in allowed_param_types
 
-            reserved_params = object_class.get_class_tag("reserved_params", [])
             if param.name not in reserved_params:
                 param_value = params[param.name]
                 if isinstance(param_value, np.ndarray):
