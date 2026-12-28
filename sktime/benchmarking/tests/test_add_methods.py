@@ -205,6 +205,22 @@ class TestBenchmarkAddMethods:
         # Check that the default class name was generated as the ID
         assert results_df.loc[0, "model_id"] == "DummyClassifier"
 
+    @pytest.mark.parametrize("method", ["add", "add_estimator"])
+    def test_list_preserves_same_class_estimators(self, method):
+        """Register each configuration in order, even with a shared class name."""
+        benchmark = ClassificationBenchmark()
+        models = [DummyClassifier(strategy=s) for s in ("prior", "most_frequent")]
+
+        with pytest.warns(UserWarning, match="new id is DummyClassifier_2"):
+            getattr(benchmark, method)(models)
+
+        registered = benchmark.estimators.entities
+        assert list(registered) == ["DummyClassifier", "DummyClassifier_2"]
+        assert [model.strategy for model in registered.values()] == [
+            "prior",
+            "most_frequent",
+        ]
+
     def test_unsupported_tuple_length(self):
         """Test that passing length-2 tuples (old estimator/ID behavior) fails."""
         benchmark = ClassificationBenchmark()
