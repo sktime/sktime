@@ -87,8 +87,10 @@ class KronosForecaster(BaseForecaster):
     For a sparse future horizon on a regular grid, Kronos generates every
     intermediate bar up to the last requested step, then selects the requested
     rows. The furthest future bar must fit in the fitted context because
-    Kronos decodes only the last context window. For an irregular calendar,
-    supply the full sequence of future timestamps as an absolute horizon.
+    Kronos decodes only the last context window. If an absolute datetime
+    horizon extends outside that grid (e.g. the next trading session), supply
+    every future bar in order. The timestamps then define the complete
+    calendar. Use relative steps to require regular-grid expansion.
 
     References
     ----------
@@ -355,6 +357,10 @@ class KronosForecaster(BaseForecaster):
             grid = pd.date_range(x_index[-1], periods=limit + 1, freq=freq)[1:]
             positions = grid.get_indexer(y_index)
             if (positions < 0).any():
+                # Intraday spacing alone cannot tell us which hours a market
+                # is open. Do not invent bars over a session break.
+                if not fh.is_relative:
+                    return y_index, slice(None)
                 raise ValueError(
                     "Kronos requires future timestamps on the training grid "
                     f"within the next {limit} bars."
