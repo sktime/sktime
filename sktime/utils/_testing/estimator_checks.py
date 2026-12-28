@@ -9,7 +9,12 @@ from inspect import isclass, signature
 
 import numpy as np
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
+from pandas.api.types import (
+    infer_dtype,
+    is_extension_array_dtype,
+    is_numeric_dtype,
+    is_object_dtype,
+)
 from pandas.testing import assert_frame_equal, assert_series_equal
 from sklearn.utils.validation import check_random_state
 
@@ -88,6 +93,27 @@ def _make_tabular_X(n_instances=20, n_columns=1, return_numpy=True, random_state
         return pd.DataFrame(X)
 
 
+def _is_numeric_column(column):
+    """Check whether a column contains numeric or boolean scalars."""
+    return is_numeric_dtype(column) or (
+        is_object_dtype(column)
+        and infer_dtype(column, skipna=True)
+        in {
+            "integer",
+            "floating",
+            "mixed-integer-float",
+            "complex",
+            "boolean",
+        }
+    )
+
+
+def _non_missing_values(column, missing):
+    """Extract numeric values without losing integer precision."""
+    dtype = object if is_extension_array_dtype(column.dtype) else None
+    return column.iloc[~missing].to_numpy(dtype=dtype)
+
+
 def _compare_nested_frame(func, x, y, **kwargs):
     """Compare two pandas DataFrames, including nested DataFrames.
 
@@ -139,8 +165,17 @@ def _compare_nested_frame(func, x, y, **kwargs):
             xc = x.iloc[:, i]
             yc = y.iloc[:, i]
 
-            if is_numeric_dtype(xc) and is_numeric_dtype(yc):
-                func(xc.to_numpy(), yc.to_numpy(), **kwargs)
+            if _is_numeric_column(xc) and _is_numeric_column(yc):
+                x_missing = xc.isna().to_numpy()
+                y_missing = yc.isna().to_numpy()
+
+                np.testing.assert_array_equal(x_missing, y_missing)
+
+                func(
+                    _non_missing_values(xc, x_missing),
+                    _non_missing_values(yc, y_missing),
+                    **kwargs,
+                )
             else:
                 assert_series_equal(
                     xc.reset_index(drop=True),

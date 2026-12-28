@@ -75,3 +75,51 @@ def test_interval_dataframe_comparison():
     x = pd.DataFrame({"a": [pd.Interval(0, 1)]})
 
     _assert_array_almost_equal(x, x.copy())
+
+
+@pytest.mark.parametrize(
+    "compare",
+    [_assert_array_equal, _assert_array_almost_equal],
+)
+@pytest.mark.parametrize(
+    "dtype, values",
+    [
+        ("Int64", [1, pd.NA]),
+        ("Float64", [1.5, pd.NA]),
+        ("boolean", [True, pd.NA]),
+    ],
+)
+def test_nullable_dataframe_comparison(compare, dtype, values):
+    """Test comparison of nullable numeric columns."""
+    x = pd.DataFrame({"a": pd.Series(values, dtype=dtype)})
+
+    compare(x, x.copy())
+
+    y = x.fillna(values[0])
+
+    with pytest.raises(AssertionError):
+        compare(x, y)
+
+
+def test_object_float_dataframe_comparison():
+    """Preserve numerical tolerance for object-dtype floats."""
+    x = pd.DataFrame({"a": pd.Series([1.0, 2.0], dtype=object)})
+    y = pd.DataFrame({"a": pd.Series([1.0000001, 2.0000001], dtype=object)})
+
+    _assert_array_almost_equal(x, y, decimal=6)
+
+    with pytest.raises(AssertionError):
+        _assert_array_equal(x, y)
+
+
+@pytest.mark.parametrize(
+    "compare",
+    [_assert_array_equal, _assert_array_almost_equal],
+)
+def test_nullable_integer_precision(compare):
+    """Ensure large nullable integers retain their precision."""
+    x = pd.DataFrame({"a": pd.Series([2**60, pd.NA], dtype="Int64")})
+    y = pd.DataFrame({"a": pd.Series([2**60 + 1, pd.NA], dtype="Int64")})
+
+    with pytest.raises(AssertionError):
+        compare(x, y)
