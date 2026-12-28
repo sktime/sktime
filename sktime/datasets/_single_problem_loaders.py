@@ -1162,7 +1162,7 @@ def load_macroeconomic():
     -----
     US Macroeconomic Data for 1959Q1 - 2009Q3.
 
-    Dimensionality:     multivariate, 14
+    Dimensionality:     multivariate, 12
     Series length:      203
     Frequency:          Quarterly
     Number of cases:    1
