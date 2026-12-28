@@ -890,7 +890,19 @@ def test_mase_sample_weight():
 )
 @pytest.mark.parametrize(
     "bad_sp",
-    [0, -1, -2, 1.5, True, False, np.bool_(True), np.timedelta64(1, "D"), "1"],
+    [
+        0,
+        -1,
+        -2,
+        1.5,
+        2.0,
+        None,
+        True,
+        False,
+        np.bool_(True),
+        np.timedelta64(1, "D"),
+        "1",
+    ],
 )
 def test_mase_invalid_sp_raises(bad_sp):
     """MeanAbsoluteScaledError and mean_absolute_scaled_error reject invalid sp."""
