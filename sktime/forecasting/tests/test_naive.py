@@ -508,7 +508,7 @@ def test_naive_seasonal_last_datetime_index_without_freq(freq, fh, tz):
 )
 @pytest.mark.parametrize("set_freq", [True, False])
 @pytest.mark.parametrize("is_relative", [True, False])
-@pytest.mark.parametrize("fh", [[1, 2, 3, 8], [-28, -4, 0, 2]])
+@pytest.mark.parametrize("fh", [[1, 2, 3, 8], [-28, -4, 0, 2], [-31, -30, 1, 2]])
 @pytest.mark.parametrize(
     "start, freq, tz",
     [
@@ -522,22 +522,27 @@ def test_naive_seasonal_last_datetime_index_without_freq(freq, fh, tz):
         ("2024-11-02 10:00", "h", "America/New_York"),
         # daylight saving time starts in the forecasting horizon
         ("2024-03-08 21:00", "h", "America/New_York"),
+        # daylight saving time starts between the horizon and the observed range
+        ("2024-03-10 01:00", "h", "America/New_York"),
     ],
 )
 def test_naive_seasonal_last_datetime_index_positions(
     start, freq, tz, fh, is_relative, set_freq
 ):
     """Test that seasons are counted in time steps, and time stamps are preserved."""
-    full_index = pd.date_range(start=start, periods=38, freq=freq, tz=tz)
-    index = full_index[:30]
+    # first two time stamps are before the observed range, last eight are after
+    full_index = pd.date_range(start=start, periods=40, freq=freq, tz=tz)
+    index = full_index[2:32]
     if not set_freq:
         index = pd.DatetimeIndex(list(index))
     y = pd.Series(np.arange(30.0), index=index)
-    expected_index = full_index[[29 + h for h in fh]]
 
     if is_relative:
-        fh_pred = fh
+        fh_pred = ForecastingHorizon(fh, is_relative=True)
+        fh_freq = ForecastingHorizon(fh, is_relative=True, freq=freq)
+        expected_index = fh_freq.to_absolute_index(full_index[[31]])
     else:
+        expected_index = full_index[[31 + h for h in fh]]
         fh_pred = ForecastingHorizon(expected_index, is_relative=False)
     y_pred = NaiveForecaster(strategy="last", sp=7).fit(y).predict(fh_pred)
 
@@ -546,6 +551,45 @@ def test_naive_seasonal_last_datetime_index_positions(
     expected = NaiveForecaster(strategy="last", sp=7).fit(y_int).predict(fh)
     np.testing.assert_array_equal(y_pred, expected)
     assert list(y_pred.index) == list(expected_index)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "freq, tz, fh, expected",
+    [
+        # horizon in a different time zone than the training data
+        (
+            "D",
+            "UTC",
+            pd.date_range("2024-01-31", periods=3, tz="UTC").tz_convert(
+                "America/New_York"
+            ),
+            [23, 24, 25],
+        ),
+        # one, and several, time stamps between two steps
+        ("D", None, pd.DatetimeIndex(["2024-01-31 06:00"]), [np.nan]),
+        (
+            "D",
+            None,
+            pd.DatetimeIndex(["2024-01-02 06:00", "2024-01-02 18:00", "2024-01-31"]),
+            [np.nan, np.nan, 23],
+        ),
+        ("h", None, pd.DatetimeIndex(["2024-01-02 06:30"]), [np.nan]),
+        # distant horizon, about two million hourly steps after the start
+        ("h", None, pd.DatetimeIndex(["2024-01-02 06:00", "2261-01-01"]), [23, 24]),
+    ],
+)
+def test_naive_seasonal_last_absolute_horizon(freq, tz, fh, expected):
+    """Test absolute horizons that are not a continuation of the training index."""
+    index = pd.date_range("2024-01-01", periods=30, freq=freq, tz=tz)
+    y = pd.Series(np.arange(30.0), index=index)
+    fh_pred = ForecastingHorizon(fh, is_relative=False)
+    y_pred = NaiveForecaster(strategy="last", sp=7).fit(y).predict(fh_pred)
+    np.testing.assert_array_equal(y_pred, expected)
+    assert list(y_pred.index) == list(fh)
 
 
 @pytest.mark.skipif(

@@ -41,21 +41,63 @@ def _get_datetime_freq(index):
     return pd.infer_freq(index) if len(index) >= 3 else None
 
 
-def _get_integer_positions(fh, cutoff, index, freq):
-    """Return integer positions of fh, counted from the start of index.
+def _get_datetime_positions(timestamps, index, freq):
+    """Return signed integer positions of time stamps, counted from start of index.
 
-    Positions are looked up on the actual time stamps, as converting to periods
+    Positions are counted on the actual time stamps, as converting to periods
     miscounts the steps across daylight saving time transitions.
+
+    Parameters
+    ----------
+    timestamps : pd.DatetimeIndex
+        time stamps to locate, can be before, in, or after ``index``
+    index : pd.DatetimeIndex
+        regular index with frequency ``freq``
+    freq : str or pandas offset
+
+    Returns
+    -------
+    positions : np.ndarray of int
+        position of each time stamp, 0 if the time stamp is not on the grid
+    on_grid : np.ndarray of bool
+        whether the time stamp can be reached from ``index`` in steps of ``freq``
     """
-    fh_index = fh.to_absolute(cutoff).to_pandas()
-    grid = pd.date_range(index[0], max(index[-1], fh_index.max()), freq=freq)
-    positions = grid.get_indexer(fh_index)
-    # time stamps not on the grid, e.g., before the start of index
-    missing = positions == -1
-    if missing.any():
-        relative = fh.to_relative(cutoff).to_pandas().to_numpy()
-        positions[missing] = relative[missing] + len(index) - 1
-    return pd.Index(positions, dtype="int64")
+    start = index[0]
+    if timestamps.tz is not None and index.tz is not None:
+        timestamps = timestamps.tz_convert(index.tz)
+
+    offset = pd.tseries.frequencies.to_offset(freq)
+    # steps of fixed length are counted without creating all time stamps between
+    # days are excluded, as their length changes with daylight saving time
+    is_day = isinstance(offset, pd.offsets.Day)
+    if isinstance(offset, pd.offsets.Tick) and not is_day:
+        step = pd.Timedelta(offset)
+        elapsed = timestamps - start
+        on_grid = np.asarray(elapsed % step == pd.Timedelta(0))
+        positions = np.asarray(elapsed // step)
+    else:
+        grid = pd.date_range(start, max(start, timestamps.max()), freq=offset)
+        n_before = 0
+        while grid[0] > timestamps.min():
+            n_before = max(1, 2 * n_before)
+            before = pd.date_range(end=start, periods=n_before + 1, freq=offset)
+            grid = before.append(grid[grid >= start][1:])
+        positions = grid.get_indexer(timestamps)
+        on_grid = positions != -1
+        positions = positions - n_before
+
+    return np.where(on_grid, positions, 0).astype("int64"), on_grid
+
+
+def _get_fh_positions(fh, cutoff, index, freq):
+    """Return integer positions of fh and whether they are on the grid of index."""
+    fh_relative = fh.to_pandas()
+    if fh.is_relative and pd.api.types.is_integer_dtype(fh_relative):
+        cutoff_position, _ = _get_datetime_positions(cutoff[-1:], index, freq)
+        positions = fh_relative.to_numpy() + cutoff_position[0]
+        return positions, np.ones(len(positions), dtype=bool)
+    fh_absolute = fh.to_absolute(cutoff).to_pandas()
+    return _get_datetime_positions(fh_absolute, index, freq)
 
 
 class NaiveForecaster(_BaseWindowForecaster):
@@ -413,7 +455,8 @@ class NaiveForecaster(_BaseWindowForecaster):
         # conversion to periods requires freq, and loses time of day and time zone
         inferred_freq = _get_datetime_freq(_y.index) if sp > 1 else None
         if inferred_freq is not None:
-            pivot_index = _get_integer_positions(fh, cutoff, _y.index, inferred_freq)
+            positions, on_grid = _get_fh_positions(fh, cutoff, _y.index, inferred_freq)
+            pivot_index = pd.Index(positions)
             _y = _y.reset_index(drop=True)
             lagger = Lag(1, keep_column_names=True)
 
@@ -444,6 +487,10 @@ class NaiveForecaster(_BaseWindowForecaster):
             y_pred = y_pred.reindex(pivot_index)
             # convert to pd.Series from pd.DataFrame
             y_pred = y_pred.iloc[:, 0]
+
+        # time stamps between two steps do not belong to any season
+        if inferred_freq is not None:
+            y_pred = y_pred.where(on_grid)
 
         y_pred.index = expected_index
         y_pred.name = _y.name
