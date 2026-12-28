@@ -41,6 +41,14 @@ def _get_datetime_freq(index):
     return pd.infer_freq(index) if len(index) >= 3 else None
 
 
+def _to_nanoseconds(index):
+    """Return time stamps as python integers, which can not overflow."""
+    values = index.to_numpy()
+    unit_ns = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
+    factor = unit_ns[np.datetime_data(values.dtype)[0]]
+    return values.astype("int64").astype(object) * factor
+
+
 def _get_datetime_positions(timestamps, index, freq):
     """Return signed integer positions of time stamps, counted from start of index.
 
@@ -62,26 +70,43 @@ def _get_datetime_positions(timestamps, index, freq):
     on_grid : np.ndarray of bool
         whether the time stamp can be reached from ``index`` in steps of ``freq``
     """
-    start = index[0]
-    if timestamps.tz is not None and index.tz is not None:
-        timestamps = timestamps.tz_convert(index.tz)
+    # time stamps with and without time zone can not be compared
+    if (timestamps.tz is None) != (index.tz is None):
+        n = len(timestamps)
+        return np.zeros(n, dtype="int64"), np.zeros(n, dtype=bool)
 
+    first = index[:1]
     offset = pd.tseries.frequencies.to_offset(freq)
-    # steps of fixed length are counted without creating all time stamps between
-    # days are excluded, as their length changes with daylight saving time
-    is_day = isinstance(offset, pd.offsets.Day)
-    if isinstance(offset, pd.offsets.Tick) and not is_day:
-        step = pd.Timedelta(offset)
-        elapsed = timestamps - start
-        on_grid = np.asarray(elapsed % step == pd.Timedelta(0))
-        positions = np.asarray(elapsed // step)
+    is_daily = isinstance(offset, (pd.offsets.Day, pd.offsets.Week))
+    is_elapsed = isinstance(offset, pd.offsets.Tick) and not is_daily
+    if index.tz is not None:
+        # steps shorter than a day are counted in elapsed time, others in local time
+        count_tz = "UTC" if is_elapsed else index.tz
+        timestamps = timestamps.tz_convert(count_tz).tz_localize(None)
+        first = first.tz_convert(count_tz).tz_localize(None)
+
+    if is_daily or is_elapsed:
+        # steps of fixed length
+        if is_elapsed:
+            step = offset.nanos
+        else:
+            n_days = 7 if isinstance(offset, pd.offsets.Week) else 1
+            step = offset.n * n_days * 24 * 3600 * 10**9
+        stamps_ns, first_ns = _to_nanoseconds(timestamps), _to_nanoseconds(first)[0]
+        on_grid = (stamps_ns % step == first_ns % step).astype(bool)
+        positions = stamps_ns // step - first_ns // step
     else:
+        # steps of varying length, e.g., months or business days
+        start = first[0]
         grid = pd.date_range(start, max(start, timestamps.max()), freq=offset)
         n_before = 0
-        while grid[0] > timestamps.min():
-            n_before = max(1, 2 * n_before)
-            before = pd.date_range(end=start, periods=n_before + 1, freq=offset)
-            grid = before.append(grid[grid >= start][1:])
+        if timestamps.min() < start:
+            earliest = timestamps.min().normalize() + (start - start.normalize())
+            before = pd.date_range(earliest, start, freq=offset.base)
+            # multiple steps are counted backwards from start
+            before = before[before < start][::-1][offset.n - 1 :: offset.n][::-1]
+            n_before = len(before)
+            grid = before.append(grid)
         positions = grid.get_indexer(timestamps)
         on_grid = positions != -1
         positions = positions - n_before
@@ -456,6 +481,11 @@ class NaiveForecaster(_BaseWindowForecaster):
         inferred_freq = _get_datetime_freq(_y.index) if sp > 1 else None
         if inferred_freq is not None:
             positions, on_grid = _get_fh_positions(fh, cutoff, _y.index, inferred_freq)
+            # outside of the observed range, only the season of a position matters
+            # moving it next to that range avoids inexact floats in the pivot
+            n = len(_y)
+            positions = np.where(positions >= n, n + (positions - n) % sp, positions)
+            positions = np.where(positions < 0, positions % sp - sp, positions)
             pivot_index = pd.Index(positions)
             _y = _y.reset_index(drop=True)
             lagger = Lag(1, keep_column_names=True)
