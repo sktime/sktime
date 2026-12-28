@@ -1,8 +1,19 @@
+"""Tests for grouped cross-validation with TSCGridSearchCV."""
+
+__author__ = ["JeyanthRavi"]
+
 import numpy as np
+import pytest
 from sklearn.model_selection import LeaveOneGroupOut
 
 from sktime.classification.dummy import DummyClassifier
 from sktime.classification.model_selection import TSCGridSearchCV
+from sktime.tests.test_switch import run_test_for_class
+
+pytestmark = pytest.mark.skipif(
+    not run_test_for_class(TSCGridSearchCV),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 
 
 def test_leave_one_group_out_no_group_leakage():
