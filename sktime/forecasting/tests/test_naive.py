@@ -481,6 +481,31 @@ def test_naive_sp_greater_1_not_nan(freq):
     not run_test_for_class(NaiveForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("tz", [None, "UTC"])
+@pytest.mark.parametrize("fh", [[1, 2, 3, 8], [-4, 0, 2]])
+@pytest.mark.parametrize("freq", ["D", "2D", "W-TUE", MONTH_END_FREQ])
+def test_naive_seasonal_last_datetime_index_without_freq(freq, fh, tz):
+    """Test seasonal last strategy if DatetimeIndex has no freq attribute set."""
+    index = pd.date_range(start="2024-01-01", periods=30, freq=freq, tz=tz)
+    y = pd.Series(np.arange(30.0), index=index)
+    y_no_freq = pd.Series(np.arange(30.0), index=pd.DatetimeIndex(list(index)))
+    assert y_no_freq.index.freq is None
+
+    y_pred = NaiveForecaster(strategy="last", sp=7).fit(y_no_freq).predict(fh)
+    y_pred_freq = NaiveForecaster(strategy="last", sp=7).fit(y).predict(fh)
+
+    # last observed value in the same season, y counts up from 0 to 29
+    expected = [29 + h - 7 * max(1, int(np.ceil(h / 7))) for h in fh]
+    np.testing.assert_array_equal(y_pred, expected)
+    pd.testing.assert_series_equal(y_pred, y_pred_freq, check_freq=False)
+    # data passed by the user should not be changed
+    assert y_no_freq.index.freq is None
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_insample_with_numpy_input():
     """Test insample prediction with numpy input."""
     y = np.random.random(1000)

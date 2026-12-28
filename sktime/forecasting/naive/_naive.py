@@ -371,6 +371,18 @@ class NaiveForecaster(_BaseWindowForecaster):
         _y = self._cur_y
         cutoff = self.cutoff
 
+        # seasonal pivoting requires freq, which is not set if the index was
+        # created from plain time stamps, e.g., when reading from csv
+        # pd.infer_freq requires at least 3 time points
+        if (
+            sp > 1
+            and isinstance(_y.index, pd.DatetimeIndex)
+            and _y.index.freq is None
+            and len(_y) >= 3
+        ):
+            _y = _y.copy()
+            _y.index = pd.DatetimeIndex(_y.index, freq=pd.infer_freq(_y.index))
+
         if isinstance(_y.index, pd.DatetimeIndex) and hasattr(_y.index, "freq"):
             freq = _y.index.freq
         else:
