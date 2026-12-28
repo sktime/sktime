@@ -42,7 +42,7 @@ test_without_datasets: ## Run unit tests skipping sktime/datasets
 	mkdir -p ${TEST_DIR}
 	cp .coveragerc ${TEST_DIR}
 	cp setup.cfg ${TEST_DIR}
-	python -m pytest --ignore sktime/datasets
+	python -m pytest --matrixdesign True --ignore sktime/datasets
 
 test_check_suite: ## run only estimator contract tests in TestAll classes
 	-rm -rf ${TEST_DIR}

@@ -4579,6 +4579,15 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "neelpote",
+      "name": "Neel Pote",
+      "avatar_url": "https://avatars.githubusercontent.com/u/177764465?v=4",
+      "profile": "https://github.com/neelpote",
+      "contributions": [
+        "maintenance"
+      ]
     }
   ]
 }
