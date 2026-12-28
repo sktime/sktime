@@ -753,11 +753,11 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
             test_params = [test_params]
 
         # A fixture may reuse the same estimator across calls to get_test_params.
-        # Capture its fitted state before any constructor can reset it.
+        # Snapshot direct arguments before any constructor can mutate them.
         reserved_params = object_class.get_class_tag("reserved_params", [])
-        fitted_states = [
+        estimator_states = [
             {
-                name: value.is_fitted
+                name: (value.is_fitted, value.get_params(deep=False))
                 for name, value in kwargs.items()
                 if isinstance(value, BaseEstimator) and name not in reserved_params
             }
@@ -790,18 +790,20 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
         params = estimator.get_params()
 
         # An unfitted clone can compare equal to the original estimator.
-        for i, fitted in enumerate(fitted_states):
-            if not fitted:
+        for i, states in enumerate(estimator_states):
+            if not states:
                 continue
             kwargs = test_params[i]
             instance = estimator if i == 0 else object_class(**kwargs)
             stored = instance.get_params(deep=False)
-            for name, was_fitted in fitted.items():
+            for name, (was_fitted, before) in states.items():
                 msg = f"{object_class.__name__}.__init__ parameter {name!r}"
                 assert stored[name] is kwargs[name], f"{msg} was replaced"
                 assert stored[name].is_fitted == was_fitted, (
                     f"{msg} changed fitted state"
                 )
+                after = stored[name].get_params(deep=False)
+                assert deep_equals(before, after), f"{msg} changed parameters"
 
         init_params = [p for p in init_params if p.name not in test_params[0]]
 
