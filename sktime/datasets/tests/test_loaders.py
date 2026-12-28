@@ -20,4 +20,3 @@ def test_load_macroeconomic():
     y = load_macroeconomic()
     assert y.shape[1] == 12
     assert Macroeconomic.get_class_tag("n_dimensions") == y.shape[1]
-    
