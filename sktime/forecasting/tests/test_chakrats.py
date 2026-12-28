@@ -220,3 +220,41 @@ def test_chakrats_categorical_covariates_with_new_categories():
     forecaster.fit(y, X=X.iloc[:132].astype({"promo": pd.CategoricalDtype(["a", "b"])}))
     y_pred = forecaster.predict(fh=[1, 2, 3], X=X.iloc[132:])
     assert y_pred.notna().all().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_all_nan_future_covariates():
+    """All-NaN future X rows are accepted when all forecast steps are present."""
+    y = _airline_train(log=True)
+    index = load_airline().index
+    X = pd.DataFrame(
+        {
+            "a": np.arange(144, dtype=float),
+            "b": np.arange(144, 288, dtype=float),
+        },
+        index=index,
+    )
+    X.iloc[132] = np.nan  # all-NaN future row at step 1, still covers index
+    forecaster = ChakraTSForecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y, X=X.iloc[:132])
+    y_pred = forecaster.predict(fh=[1, 2, 3], X=X.iloc[132:135])
+    assert y_pred.shape == (3,)
+    assert y_pred.notna().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ChakraTSForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_chakrats_missing_future_X_step_raises():
+    """Missing timestamp in future X raises ValueError."""
+    y = _airline_train(log=True)
+    index = load_airline().index
+    X = pd.DataFrame({"num": np.arange(144, dtype=float)}, index=index)
+    forecaster = ChakraTSForecaster(model_path=None, license_accepted=True)
+    forecaster.fit(y, X=X.iloc[:132])
+    with pytest.raises(ValueError, match="X must cover every forecast step"):
+        forecaster.predict(fh=[1, 2, 3], X=X.iloc[[132, 134]])
