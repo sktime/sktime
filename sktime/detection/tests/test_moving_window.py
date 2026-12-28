@@ -39,3 +39,14 @@ def test_bottom_up_single_candidate():
     scores[20, 0] = 10.0
 
     assert _select_by_bottom_up(scores, [4, 10], 0.4) == [20]
+
+
+def test_bottom_up_rejects_close_left_neighbor():
+    """Reject candidates that are too close to a left neighbor."""
+    scores = np.zeros((50, 2))
+    scores[[10, 30], 0] = 10.0
+    scores[[13, 33], 1] = 10.0
+
+    result = _select_by_bottom_up(scores, [4, 10], 0.4)
+
+    assert result == [10, 30]
