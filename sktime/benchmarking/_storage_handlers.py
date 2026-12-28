@@ -403,7 +403,13 @@ class CSVStorageHandler(BaseStorageHandler):
         list of ResultObject
             Loaded results reconstructed from tabular rows.
         """
-        results_df = pd.read_csv(self.path)
+        # IDs are opaque resume keys, even when they look like numbers or NA.
+        results_df = pd.read_csv(
+            self.path,
+            dtype={"validation_id": str, "model_id": str},
+            keep_default_na=False,
+            na_values=[""],  # to_csv writes missing scores as empty fields
+        )
         results = []
         for ix, row in results_df.iterrows():
             folds = _get_folds(row)

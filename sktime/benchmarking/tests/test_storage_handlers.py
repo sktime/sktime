@@ -162,3 +162,34 @@ def test_benchmarking_results_unsupported_extension(tmp_path):
     path.touch()
     with pytest.raises(ValueError, match="No storage handler found"):
         BenchmarkingResults(path=str(path))
+
+
+@pytest.mark.parametrize(
+    "identifiers",
+    [
+        [("001", "01"), ("1", "1")],
+        [("NA", "null"), ("N/A", "NaN")],
+        [("True", "False"), ("False", "True")],
+    ],
+)
+def test_csv_preserves_benchmark_identifiers(tmp_path, identifiers):
+    """Reloading must keep string IDs distinct for benchmark resumption."""
+    handler = CSVStorageHandler(tmp_path / "results.csv")
+    handler.save(
+        [
+            ResultObject(
+                task_id=task_id,
+                model_id=model_id,
+                folds={
+                    i: FoldResults(scores={"accuracy": 0.75, "loss": float("nan")})
+                    for i in range(2)
+                },
+            )
+            for task_id, model_id in identifiers
+        ]
+    )
+
+    results = handler.load()
+    assert [(r.task_id, r.model_id) for r in results] == sorted(identifiers)
+    assert all(r.folds[0].scores["accuracy"] == 0.75 for r in results)
+    assert all(pd.isna(r.folds[0].scores["loss"]) for r in results)
