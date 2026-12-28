@@ -9,7 +9,8 @@ from inspect import isclass, signature
 
 import numpy as np
 import pandas as pd
-from pandas.testing import assert_frame_equal
+from pandas.api.types import is_numeric_dtype
+from pandas.testing import assert_frame_equal, assert_series_equal
 from sklearn.utils.validation import check_random_state
 
 from sktime.classification.base import BaseClassifier
@@ -88,7 +89,7 @@ def _make_tabular_X(n_instances=20, n_columns=1, return_numpy=True, random_state
 
 
 def _compare_nested_frame(func, x, y, **kwargs):
-    """Compare two nested pd.DataFrames.
+    """Compare two pandas DataFrames, including nested DataFrames.
 
     Parameters
     ----------
@@ -129,6 +130,25 @@ def _compare_nested_frame(func, x, y, **kwargs):
             # Iterate over rows, checking if individual cells are equal
             for xci, yci in zip(xc, yc):
                 func(xci, yci, **kwargs)
+
+    else:
+        if x.shape != y.shape:
+            raise AssertionError("Found inputs with different shapes")
+
+        for i in range(x.shape[1]):
+            xc = x.iloc[:, i]
+            yc = y.iloc[:, i]
+
+            if is_numeric_dtype(xc) and is_numeric_dtype(yc):
+                func(xc.to_numpy(), yc.to_numpy(), **kwargs)
+            else:
+                assert_series_equal(
+                    xc.reset_index(drop=True),
+                    yc.reset_index(drop=True),
+                    check_exact=True,
+                    check_names=False,
+                    check_dtype=False,
+                )
 
 
 def _assert_array_almost_equal(x, y, decimal=6, err_msg=""):
