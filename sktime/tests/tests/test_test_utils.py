@@ -187,6 +187,8 @@ def test_constructor_preserves_fitted_estimator(change):
     from sktime.forecasting.naive import NaiveForecaster
     from sktime.tests.test_all_estimators import TestAllObjects
 
+    fitted = NaiveForecaster().fit(pd.Series([1.0, 2.0]))
+
     class Wrapper(BaseObject):
         def __init__(self, forecaster):
             self.forecaster = forecaster.clone() if change == "clone" else forecaster
@@ -196,7 +198,7 @@ def test_constructor_preserves_fitted_estimator(change):
 
         @classmethod
         def get_test_params(cls, parameter_set="default"):
-            return {"forecaster": NaiveForecaster().fit(pd.Series([1.0, 2.0]))}
+            return {"forecaster": fitted}
 
     with pytest.raises(AssertionError, match="forecaster"):
         TestAllObjects().test_constructor(Wrapper)
