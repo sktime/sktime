@@ -99,6 +99,41 @@ def test_forecaster_with_initial_level():
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(ThetaForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("noise", [0.1, 1, 3])
+def test_theta_forecast_equals_average_of_theta_lines(noise):
+    """Check forecasts against the definition of the theta method.
+
+    The forecast is the average of the linear trend, extrapolated, and of simple
+    exponential smoothing applied to the theta=2 line, 2 * y - trend.
+    The noise levels result in different values of the smoothing parameter.
+    """
+    n = 60
+    t = np.arange(1, n + 1)
+    rng = np.random.default_rng(1)
+    y = pd.Series(100 + 0.5 * t + np.sin(t / 5) + rng.normal(0, noise, n))
+
+    f = ThetaForecaster(deseasonalize=False).fit(y)
+    # in-sample and out-of-sample
+    fh = np.array([-59, -20, -1, 0, 1, 2, 12])
+    y_pred = f.predict(fh=fh)
+
+    slope, intercept = np.polyfit(t, y, deg=1)
+    alpha = f.initial_level_
+    # levels[i] is the smoothed level of the theta=2 line after i observations
+    initial_level = f._fitted_forecaster.params["initial_level"]
+    levels = [2 * initial_level - (intercept + slope)]
+    for value in 2 * y - (intercept + slope * t):
+        levels.append(alpha * value + (1 - alpha) * levels[-1])
+    ses = np.array(levels)[np.minimum(n + fh - 1, n)]
+    expected = (intercept + slope * (n + fh) + ses) / 2
+
+    np.testing.assert_allclose(y_pred, expected, rtol=1e-8)
+
+
+@pytest.mark.skipif(
     not run_test_for_class([ThetaForecaster, ThetaModularForecaster]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
