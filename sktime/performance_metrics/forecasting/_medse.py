@@ -182,7 +182,13 @@ class MedianSquaredError(BaseForecastingErrorMetricFunc):
         """
         multioutput = self.multioutput
 
-        raw_values = (y_true.astype(float) - y_pred.astype(float)) ** 2
+        def _promote_integers(frame):
+            columns = frame.select_dtypes(include=["integer", "bool"]).columns
+            return (
+                frame.astype(dict.fromkeys(columns, float)) if len(columns) else frame
+            )
+
+        raw_values = (_promote_integers(y_true) - _promote_integers(y_pred)) ** 2
 
         if self.square_root:
             raw_values = np.sqrt(raw_values)

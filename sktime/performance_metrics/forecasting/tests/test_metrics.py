@@ -914,3 +914,23 @@ def test_median_squared_error_integer_by_index():
     y_pred = pd.DataFrame({"a": [0, 50000]}, dtype=np.int32)
     result = MedianSquaredError().evaluate_by_index(y_true, y_pred)
     np.testing.assert_allclose(result, 2500000000.0)
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).eps >= np.finfo(np.float64).eps,
+    reason="longdouble has no extra precision on this platform",
+)
+def test_median_squared_error_preserves_longdouble():
+    """Keep differences that are smaller than one float64 step."""
+    from sktime.performance_metrics.forecasting import (
+        MedianSquaredError,
+        median_squared_error,
+    )
+
+    y_true = np.full(3, 2**53, dtype=np.longdouble)
+    y_pred = y_true + 1
+    assert median_squared_error(y_true, y_pred) == 1
+    by_index = MedianSquaredError().evaluate_by_index(
+        pd.DataFrame(y_true), pd.DataFrame(y_pred)
+    )
+    np.testing.assert_allclose(by_index, 1)

@@ -1235,7 +1235,7 @@ def median_squared_error(
     np.float64(0.85)
     """  # noqa: E501
     _, y_true, y_pred, multioutput = _check_reg_targets(
-        y_true, y_pred, multioutput, dtype=[np.float64, np.float32]
+        y_true, y_pred, multioutput, dtype=[np.float64, np.float32, np.longdouble]
     )
     squared_errors = np.square(y_pred - y_true)
     if horizon_weight is None:
