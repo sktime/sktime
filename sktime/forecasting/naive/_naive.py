@@ -31,6 +31,33 @@ from sktime.utils.validation.forecasting import check_sp
 from sktime.utils.warnings import warn
 
 
+def _get_datetime_freq(index):
+    """Return set or inferred frequency of a DatetimeIndex, None if there is none."""
+    if not isinstance(index, pd.DatetimeIndex):
+        return None
+    if index.freq is not None:
+        return index.freq
+    # pd.infer_freq requires at least 3 time points
+    return pd.infer_freq(index) if len(index) >= 3 else None
+
+
+def _get_integer_positions(fh, cutoff, index, freq):
+    """Return integer positions of fh, counted from the start of index.
+
+    Positions are looked up on the actual time stamps, as converting to periods
+    miscounts the steps across daylight saving time transitions.
+    """
+    fh_index = fh.to_absolute(cutoff).to_pandas()
+    grid = pd.date_range(index[0], max(index[-1], fh_index.max()), freq=freq)
+    positions = grid.get_indexer(fh_index)
+    # time stamps not on the grid, e.g., before the start of index
+    missing = positions == -1
+    if missing.any():
+        relative = fh.to_relative(cutoff).to_pandas().to_numpy()
+        positions[missing] = relative[missing] + len(index) - 1
+    return pd.Index(positions, dtype="int64")
+
+
 class NaiveForecaster(_BaseWindowForecaster):
     """Forecast based on naive assumptions about past trends continuing.
 
@@ -371,18 +398,6 @@ class NaiveForecaster(_BaseWindowForecaster):
         _y = self._cur_y
         cutoff = self.cutoff
 
-        # seasonal pivoting requires freq, which is not set if the index was
-        # created from plain time stamps, e.g., when reading from csv
-        # pd.infer_freq requires at least 3 time points
-        if (
-            sp > 1
-            and isinstance(_y.index, pd.DatetimeIndex)
-            and _y.index.freq is None
-            and len(_y) >= 3
-        ):
-            _y = _y.copy()
-            _y.index = pd.DatetimeIndex(_y.index, freq=pd.infer_freq(_y.index))
-
         if isinstance(_y.index, pd.DatetimeIndex) and hasattr(_y.index, "freq"):
             freq = _y.index.freq
         else:
@@ -391,6 +406,17 @@ class NaiveForecaster(_BaseWindowForecaster):
         lagger = Lag(1, keep_column_names=True, freq=freq)
 
         expected_index = fh.to_absolute(cutoff).to_pandas()
+        # index used for seasonal pivoting, one entry per element of fh
+        pivot_index = expected_index
+
+        # pivot regular DatetimeIndex by integer position, not by time stamp
+        # conversion to periods requires freq, and loses time of day and time zone
+        inferred_freq = _get_datetime_freq(_y.index) if sp > 1 else None
+        if inferred_freq is not None:
+            pivot_index = _get_integer_positions(fh, cutoff, _y.index, inferred_freq)
+            _y = _y.reset_index(drop=True)
+            lagger = Lag(1, keep_column_names=True)
+
         if strategy == "last" and sp == 1:
             y_old = lagger.fit_transform(_y)
             y_new = pd.DataFrame(index=expected_index, columns=[0], dtype="float64")
@@ -405,7 +431,7 @@ class NaiveForecaster(_BaseWindowForecaster):
             y_old = _pivot_sp(_y, sp, anchor_side="end")
             y_old = lagger.fit_transform(y_old)
 
-            y_new_mask = pd.Series(index=expected_index, dtype="float64")
+            y_new_mask = pd.Series(index=pivot_index, dtype="float64")
             y_new = _pivot_sp(y_new_mask, sp, anchor=_y, anchor_side="end")
             full_y = pd.concat([y_old, y_new], keys=["a", "b"]).sort_index(level=-1)
             y_filled = full_y.ffill().bfill()
@@ -415,7 +441,7 @@ class NaiveForecaster(_BaseWindowForecaster):
             y_pred = _unpivot_sp(y_pred, template=_y)
 
             # subset to required indices
-            y_pred = y_pred.reindex(expected_index)
+            y_pred = y_pred.reindex(pivot_index)
             # convert to pd.Series from pd.DataFrame
             y_pred = y_pred.iloc[:, 0]
 

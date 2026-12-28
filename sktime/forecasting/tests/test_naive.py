@@ -506,6 +506,52 @@ def test_naive_seasonal_last_datetime_index_without_freq(freq, fh, tz):
     not run_test_for_class(NaiveForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("set_freq", [True, False])
+@pytest.mark.parametrize("is_relative", [True, False])
+@pytest.mark.parametrize("fh", [[1, 2, 3, 8], [-28, -4, 0, 2]])
+@pytest.mark.parametrize(
+    "start, freq, tz",
+    [
+        ("2024-01-01 00:00", "D", None),
+        ("2024-01-01 12:00", "D", None),
+        ("2024-01-02 12:00", "W-TUE", None),
+        ("2024-01-01 00:00", "MS", None),
+        # daylight saving time starts, or ends, in the observed time range
+        ("2024-03-20 12:00", "D", "Europe/Berlin"),
+        ("2024-03-09 00:00", "h", "America/New_York"),
+        ("2024-11-02 10:00", "h", "America/New_York"),
+        # daylight saving time starts in the forecasting horizon
+        ("2024-03-08 21:00", "h", "America/New_York"),
+    ],
+)
+def test_naive_seasonal_last_datetime_index_positions(
+    start, freq, tz, fh, is_relative, set_freq
+):
+    """Test that seasons are counted in time steps, and time stamps are preserved."""
+    full_index = pd.date_range(start=start, periods=38, freq=freq, tz=tz)
+    index = full_index[:30]
+    if not set_freq:
+        index = pd.DatetimeIndex(list(index))
+    y = pd.Series(np.arange(30.0), index=index)
+    expected_index = full_index[[29 + h for h in fh]]
+
+    if is_relative:
+        fh_pred = fh
+    else:
+        fh_pred = ForecastingHorizon(expected_index, is_relative=False)
+    y_pred = NaiveForecaster(strategy="last", sp=7).fit(y).predict(fh_pred)
+
+    # integer index has neither time of day nor time zone, used as reference
+    y_int = pd.Series(np.arange(30.0))
+    expected = NaiveForecaster(strategy="last", sp=7).fit(y_int).predict(fh)
+    np.testing.assert_array_equal(y_pred, expected)
+    assert list(y_pred.index) == list(expected_index)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_insample_with_numpy_input():
     """Test insample prediction with numpy input."""
     y = np.random.random(1000)
