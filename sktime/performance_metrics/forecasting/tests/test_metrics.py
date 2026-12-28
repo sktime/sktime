@@ -920,6 +920,18 @@ def test_linex_and_asymmetric_parameter_validation():
             right_error_penalty=1.5,
         ),
     )
+    assert np.isclose(
+        mean_asymmetric_error(
+            [0.0, 2.0],
+            [1.0, 2.0],
+            asymmetric_threshold=0.0,
+            left_error_function="absolute",
+            right_error_function="absolute",
+            left_error_penalty=Fraction(1, 2),
+            right_error_penalty=Fraction(3, 2),
+        ),
+        0.25,
+    )
 
     assert np.isclose(
         mean_linex_error(y_true, y_pred, a=np.int64(1), b=np.float64(2.0)),
@@ -940,6 +952,18 @@ def test_linex_and_asymmetric_parameter_validation():
             left_error_penalty=2,
             right_error_penalty=3.0,
         ),
+    )
+    assert np.isclose(
+        mean_asymmetric_error(
+            [0.0, 2.0],
+            [1.0, 2.0],
+            asymmetric_threshold=np.float32(0.0),
+            left_error_function="absolute",
+            right_error_function="absolute",
+            left_error_penalty=np.int64(2),
+            right_error_penalty=np.float64(3.0),
+        ),
+        1.0,
     )
 
     for bool_val in (True, False, np.bool_(True)):
