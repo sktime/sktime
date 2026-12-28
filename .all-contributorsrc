@@ -4559,6 +4559,26 @@
         "doc",
         "maintenance"
       ]
+    },
+    {
+      "login": "piyushraj44",
+      "name": "Piyush Raj",
+      "avatar_url": "https://avatars.githubusercontent.com/u/280929314?v=4",
+      "profile": "https://github.com/piyushraj44",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "aryamanDutta",
+      "name": "Aryaman Dutta",
+      "avatar_url": "https://avatars.githubusercontent.com/u/72984320?v=4",
+      "profile": "https://github.com/aryamanDutta",
+      "contributions": [
+        "code",
+        "bug",
+        "maintenance"
+      ]
     }
   ]
 }
