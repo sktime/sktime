@@ -177,8 +177,8 @@ def test_moving_window_smallest_bandwidth(bandwidth):
     scores = _transform_multiple_moving_window(
         detector._penalised_score, X, detector._bandwidth
     )
-    # the first and last 6 rows can't be split points
-    assert np.isfinite(scores[6:-6]).all()
+    # a split at row k needs 6 rows before it, and the 6 rows k, ..., k + 5 after it
+    assert np.isfinite(scores[6:-5]).all()
 
 
 def test_circular_binary_segmentation_max_interval_length():
