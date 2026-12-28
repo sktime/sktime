@@ -354,7 +354,9 @@ class KronosForecaster(BaseForecaster):
                 return y_index, slice(None)
             # Match timestamps directly. Business hours cannot be converted to
             # periods, and a relative timedelta is not an integer indexer.
-            grid = pd.date_range(x_index[-1], periods=limit + 1, freq=freq)[1:]
+            grid = pd.date_range(x_index[-1], periods=limit + 1, freq=freq)
+            # An anchored offset can roll the start forward to the first bar.
+            grid = grid[1:] if grid[0] == x_index[-1] else grid[:-1]
             positions = grid.get_indexer(y_index)
             if (positions < 0).any():
                 # Intraday spacing alone cannot tell us which hours a market

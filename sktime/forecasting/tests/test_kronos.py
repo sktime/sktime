@@ -197,3 +197,18 @@ def test_kronos_sparse_horizon_session_break(monkeypatch):
     np.testing.assert_array_equal(result["close"], [101.0, 102.0])
     with pytest.raises(ValueError, match="training grid"):
         model.predict(fh=[1, 13])
+
+
+def test_kronos_sparse_horizon_off_anchor(monkeypatch):
+    """A Saturday cutoff leaves Monday as the first business-day forecast."""
+    index = pd.DatetimeIndex(["2025-01-13", "2025-01-16", "2025-01-18"])
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    model = KronosForecaster().fit(pd.Series([1.0, 2.0, 3.0], index=index))
+    fh = ForecastingHorizon([1, 3], is_relative=True, freq="B")
+    grid, positions = model._prediction_grid(fh, fh.to_absolute_index(model.cutoff))
+    expected = pd.date_range("2025-01-20", periods=3, freq="B")
+    pd.testing.assert_index_equal(grid, expected)
+    np.testing.assert_array_equal(positions, [0, 2])
+    too_far = ForecastingHorizon([4], is_relative=True, freq="B")
+    with pytest.raises(ValueError, match="training grid"):
+        model._prediction_grid(too_far, too_far.to_absolute_index(model.cutoff))
