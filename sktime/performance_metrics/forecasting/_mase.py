@@ -171,10 +171,6 @@ class MeanAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetric):
             Training data used to calculate the naive forecasting error.
             Time series in sktime ``pd.DataFrame`` format for ``Series`` type.
 
-        sample_weight : array-like, optional
-            Sample weights applied once per time point before scaling by the naive
-            error.
-
         Returns
         -------
         loss : pd.Series or pd.DataFrame
