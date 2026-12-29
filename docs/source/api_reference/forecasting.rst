@@ -299,6 +299,7 @@ Exponential smoothing based forecasters
 
     StatsForecastAutoETS
     StatsForecastAutoCES
+    StatsForecastSeasonalExponentialSmoothing
 
 .. currentmodule:: sktime.forecasting.theta
 

@@ -11,6 +11,7 @@ __all__ = [
     "StatsForecastAutoTheta",
     "StatsForecastMSTL",
     "StatsForecastADIDA",
+    "StatsForecastSeasonalExponentialSmoothing",
 ]
 
 import numpy as np
@@ -1263,3 +1264,193 @@ class StatsForecastADIDA(_GeneralisedStatsForecastAdapter):
             return params
         else:
             return [{}, {}]
+
+
+class StatsForecastSeasonalExponentialSmoothing(_GeneralisedStatsForecastAdapter):
+    r"""StatsForecast Seasonal Exponential Smoothing model.
+
+    Direct interface to ``statsforecast.models.SeasonalExponentialSmoothing``,
+    from ``statsforecast`` [1]_ by Nixtla.
+
+    Applies simple exponential smoothing separately to each position in the seasonal
+    cycle, e.g., to all Januaries, all Februaries, etc, for monthly data with
+    ``season_length=12``. All positions share the same smoothing parameter ``alpha``.
+
+    For a series :math:`y_1, \dots, y_T` with season length :math:`s`, the smoothed
+    values are
+
+    .. math:: \hat{y}_{t+s} = \alpha y_t + (1 - \alpha) \hat{y}_t
+
+    initialized with the first observation at each position in the seasonal cycle.
+    Forecasts repeat the last :math:`s` smoothed values. This is a special case of the
+    Holt-Winters method [2]_ [3]_ without level and trend.
+
+    If the length of the series is not a multiple of ``season_length``, observations
+    from the incomplete season at the start of the series are not used.
+    If the series is shorter than ``season_length``, all forecasts are ``nan``.
+    In-sample predictions are ``nan`` where no earlier observation is
+    available at the same position in the seasonal cycle.
+
+    Parameters
+    ----------
+    season_length : int
+        Number of observations per seasonal cycle, e.g., 12 for monthly data with
+        yearly seasonality.
+    alpha : float
+        Smoothing parameter, between 0 and 1. Larger values give more weight to recent
+        observations, ``alpha=1`` is equal to the seasonal naive forecast.
+    prediction_intervals : statsforecast.utils.ConformalIntervals, default=None
+        Configuration for conformal prediction intervals. Required for interval
+        forecasts, which are not available if ``None``.
+        If its parameter ``h`` is 1, the one step ahead errors are used for all steps
+        in ``fh``. Otherwise, intervals are available up to ``h`` steps ahead.
+
+    References
+    ----------
+    .. [1]
+        https://nixtlaverse.nixtla.io/statsforecast/src/core/models.html#seasonalexponentialsmoothing
+    .. [2] Holt, C. C. (1957). Forecasting seasonals and trends by exponentially
+        weighted moving averages. ONR Research Memorandum 52,
+        Carnegie Institute of Technology.
+    .. [3] Winters, P. R. (1960). Forecasting sales by exponentially weighted moving
+        averages. Management Science, 6(3), 324-342.
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.statsforecast import (
+    ...     StatsForecastSeasonalExponentialSmoothing
+    ... )
+    >>> y = load_airline()
+    >>> forecaster = StatsForecastSeasonalExponentialSmoothing(
+    ...     season_length=12, alpha=0.5
+    ... )  # doctest: +SKIP
+    >>> forecaster.fit(y)  # doctest: +SKIP
+    StatsForecastSeasonalExponentialSmoothing(...)
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
+    """
+
+    _tags = {
+        # packaging info
+        # --------------
+        "authors": ["AzulGarza", "Soumitra-32"],
+        # AzulGarza for statsforecast SeasonalExponentialSmoothing
+        # "maintainers" inherited from _GeneralisedStatsForecastAdapter
+        # estimator type
+        # --------------
+        "category": ["statistical"],
+        "capability:exogenous": False,
+        "capability:pred_int": True,
+        "capability:pred_int:insample": False,
+        "python_dependencies": ["statsforecast>=1.6.0"],
+        # CI and test flags
+        # -----------------
+        "tests:specific": ["sktime.forecasting.tests.test_statsforecast"],
+    }
+
+    def __init__(
+        self,
+        season_length: int,
+        alpha: float,
+        prediction_intervals: object | None = None,
+    ):
+        self.season_length = season_length
+        self.alpha = alpha
+        self.prediction_intervals = prediction_intervals
+
+        super().__init__()
+
+    def _get_statsforecast_class(self):
+        """Get the class of the statsforecast forecaster."""
+        from statsforecast.models import SeasonalExponentialSmoothing
+
+        return SeasonalExponentialSmoothing
+
+    def _check_supports_pred_int(self) -> dict[str, bool]:
+        """Check if prediction intervals will work with forecaster.
+
+        Overrides the signature based check of the adapter: statsforecast computes
+        intervals only if ``prediction_intervals`` is passed, and never in-sample.
+
+        Returns
+        -------
+        dict of bool
+            Whether intervals are supported, with keys ``"int_in_sample"``, ``"int"``.
+        """
+        return {"int_in_sample": False, "int": self.prediction_intervals is not None}
+
+    def _predict_interval(self, fh, X, coverage):
+        """Compute/return prediction quantiles for a forecast.
+
+        statsforecast can compute conformal intervals only for exactly
+        ``prediction_intervals.h`` steps, unless that is 1. Hence, this computes
+        intervals for all of these steps, and then selects those in ``fh``.
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : ignored, exogeneous data is not supported
+        coverage : list of float (guaranteed not None and floats in [0,1] interval)
+           nominal coverage(s) of predictive interval(s)
+
+        Returns
+        -------
+        pred_int : pd.DataFrame
+            Interval forecasts, in the format specified in the base class.
+        """
+        if not fh.is_all_out_of_sample(self.cutoff):
+            raise NotImplementedError(
+                f"{type(self).__name__} does not support in-sample prediction "
+                "intervals, but fh contains in-sample steps."
+            )
+
+        h = self.prediction_intervals.h
+        max_step = fh.to_relative(self.cutoff)[-1]
+        if 1 < h < max_step:
+            raise ValueError(
+                f"{type(self).__name__} can compute prediction intervals only up to "
+                f"{h} steps ahead, as set by h in prediction_intervals, but fh "
+                f"contains step {max_step}. Increase h to at least {max_step}."
+            )
+
+        fh_all_steps = ForecastingHorizon(range(1, max(h, max_step) + 1))
+        pred_int = super()._predict_interval(fh_all_steps, X, coverage)
+        pred_int = pred_int.iloc[fh.to_indexer(self.cutoff)]
+        pred_int.index = fh.to_absolute_index(self.cutoff)
+        return pred_int
+
+    @classmethod
+    def get_test_params(cls, parameter_set="default"):
+        """Return testing parameter settings for the estimator.
+
+        Parameters
+        ----------
+        parameter_set : str, default="default"
+            Name of the set of test parameters to return, for use in tests. If no
+            special parameters are defined for a value, will return ``"default"`` set.
+
+        Returns
+        -------
+        params : dict or list of dict
+            Parameters to create testing instances of the class
+        """
+        del parameter_set  # to avoid being detected as unused by ``vulture`` etc.
+
+        params = [
+            {"season_length": 1, "alpha": 0.5},
+            {"season_length": 4, "alpha": 0.1},
+        ]
+
+        if _check_soft_dependencies("statsforecast", severity="none"):
+            from statsforecast.utils import ConformalIntervals
+
+            params.append(
+                {
+                    "season_length": 2,
+                    "alpha": 0.9,
+                    "prediction_intervals": ConformalIntervals(n_windows=2, h=5),
+                }
+            )
+
+        return params
