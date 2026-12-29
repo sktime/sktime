@@ -28,6 +28,7 @@ class PlateauFinder(BaseTransformer):
         Minimum lengths of segments with same value to include.
         If min_length is set to 1, the transformer can be used as a value
         finder.
+
     Examples
     --------
     >>> import numpy as np
