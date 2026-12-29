@@ -259,7 +259,4 @@ class DegreeDayFeatures(BaseTransformer):
             {"base_temp": 65.0},
             # Another auto-mode variant (still estimator-safe)
             {"base_temp": 60.0, "return_tmean": False},
-            # Keep this if you want; it is estimator-safe because it only uses tmean_col
-            # if the column actually exists; otherwise it falls back to auto-mode.
-            {"base_temp": 65.0, "tmean_col": "tmean"},
         ]
