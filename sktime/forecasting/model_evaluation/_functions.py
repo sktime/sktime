@@ -448,6 +448,15 @@ def evaluate(
     All-in-one statistical performance benchmarking utility for forecasters
     which runs a simple backtest experiment and returns a summary pd.DataFrame.
 
+    When using exogenous data, check what is known at each forecast cutoff.
+    By default, in non-global evaluation, fitting uses the training rows of
+    ``X`` and prediction receives the union of the training and test rows.
+    Non-missing values in ``X`` are treated as known. To avoid data leakage,
+    use only information available at the cutoff. For example, a holiday
+    calendar is known in advance, but tomorrow's observed temperature is not.
+    Use a weather forecast available at the cutoff or lag the observations
+    far enough to cover the forecast horizon.
+
     The experiment run is the following:
 
     In case of non-global evaluation (cv_global=None):
@@ -531,8 +540,7 @@ def evaluate(
         determines split of ``y`` and possibly ``X`` into test and train folds
         y is always split according to ``cv``, see above
 
-        * if ``cv_X`` is not passed, ``X`` splits are subset to ``loc`` equal to ``y``
-        * if ``cv_X`` is passed, ``X`` is split according to ``cv_X``
+        See ``cv_X`` for how the corresponding rows of ``X`` are selected.
 
     y : sktime time series container
         Target (endogeneous) time series used in the evaluation experiment
@@ -582,9 +590,14 @@ def evaluate(
         than the standard ``pickle`` library used in "multiprocessing".
 
     cv_X : sktime BaseSplitter descendant, optional
-        determines split of ``X`` into test and train folds
-        default is ``X`` being split to identical ``loc`` indices as ``y``
-        if passed, must have same number of splits as ``cv``
+        Determines the rows of ``X`` used for training and prediction.
+        If provided, must yield the same number of splits as ``cv``.
+        Otherwise, rows are selected by index label from the splits of ``y``:
+
+        * With ``cv_global=None``, training uses the train labels and prediction
+          uses the union of train and test labels.
+        * With ``cv_global`` set, the temporal train and test labels within
+          each held-out instance fold are used separately.
 
     backend_params : dict, optional
         additional parameters passed to the backend as config.
@@ -693,6 +706,16 @@ def evaluate(
     >>> forecaster = NaiveForecaster(strategy="mean", sp=3)
     >>> cv = ExpandingWindowSplitter(initial_window=12, step_length=6, fh=3)
     >>> results = evaluate(forecaster=forecaster, y=y, cv=cv)
+
+    Inspect the default non-global split of exogenous data. For a training
+    window at positions 1 to 3 and a forecast at 4 and 5, prediction also
+    receives the training history:
+
+    >>> from sktime.split import SingleWindowSplitter, TestPlusTrainSplitter
+    >>> cv = SingleWindowSplitter(window_length=3, fh=[1, 2])
+    >>> train, test = next(TestPlusTrainSplitter(cv).split(y.iloc[:6]))
+    >>> train.tolist(), test.tolist()
+    ([1, 2, 3], [1, 2, 3, 4, 5])
 
     To do global evaluation, provide ``cv_global`` and use forecasters supporting
     pretraining.
@@ -823,14 +846,15 @@ def evaluate(
 
         If cv_X is None, will default to
         SameLocSplitter(TestPlusTrainSplitter(cv), y)
-        i.e., X splits have same loc index as y splits.
+        i.e., X_train uses the training labels and X_test uses the union
+        of the training and test labels.
 
         Yields
         ------
         y_train : i-th train split of y as per cv
         y_test : i-th test split of y as per cv
-        X_train : i-th train split of y as per cv_X. None if X was None.
-        X_test : i-th test split of y as per cv_X. None if X was None.
+        X_train : i-th train split of X as per cv_X. None if X was None.
+        X_test : i-th test split of X as per cv_X. None if X was None.
         """
         geny = cv.split_series(y)
         if X is None:
