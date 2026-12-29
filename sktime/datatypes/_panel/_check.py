@@ -1724,6 +1724,12 @@ class PanelXarray(ScitypePanel):
             msg = f"{var_name} must have three distinct dimensions"
             return _ret(False, msg, None, return_metadata)
 
+        try:
+            kind = _pandas_dtype_to_kind(obj.dtype)
+        except TypeError:
+            msg = f"{var_name} has unsupported dtype {obj.dtype}"
+            return _ret(False, msg, None, return_metadata)
+
         axes = [obj.get_index(dim) for dim in obj.dims]
         if any(i.nlevels != 1 or not i.is_unique for i in axes):
             msg = f"{var_name} must have unique, single-level dimension indexes"
@@ -1751,7 +1757,7 @@ class PanelXarray(ScitypePanel):
         if _req("has_nans", return_metadata):
             metadata["has_nans"] = bool(obj.isnull().any())
         if _req(["dtypekind_dfip", "feature_kind"], return_metadata):
-            kinds = [_pandas_dtype_to_kind(obj.dtype)] * len(features)
+            kinds = [kind] * len(features)
             if _req("dtypekind_dfip", return_metadata):
                 metadata["dtypekind_dfip"] = kinds
             if _req("feature_kind", return_metadata):

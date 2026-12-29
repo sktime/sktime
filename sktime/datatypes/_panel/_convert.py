@@ -1237,7 +1237,22 @@ if _check_soft_dependencies("xarray", severity="none"):
         if len(obj) != len(cases) * len(time) or not obj.index.is_unique:
             raise ValueError("All instances must share the same unique time index")
         index = pd.MultiIndex.from_product([cases, time])
-        values = obj.reindex(index).to_numpy()
+        frame = obj.reindex(index)
+        values = frame.to_numpy()
+        if values.dtype.kind == "f":
+            # Compare large values as Python scalars. NumPy can round both
+            # operands on comparison and casting back can saturate at int64 max.
+            limit = 1 << (np.finfo(values.dtype).nmant + 1)
+            for i, dtype in enumerate(frame.dtypes):
+                if pd.api.types.is_integer_dtype(dtype):
+                    original = frame.iloc[:, i].to_numpy()
+                    large = (original > limit) | (original < -limit)
+                    if not np.array_equal(
+                        original[large].astype(object), values[large, i].astype(object)
+                    ):
+                        raise ValueError(
+                            "Converting to xarray would lose integer precision"
+                        )
         values = values.reshape(len(cases), len(time), len(obj.columns))
         dims = (cases.name, obj.columns.name, time.name)
         if None in dims or len(set(dims)) != 3:

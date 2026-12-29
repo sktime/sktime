@@ -81,3 +81,29 @@ def test_xarray_panel_irregular_grid(panel):
     frame.index = pd.MultiIndex.from_tuples(labels)
     with pytest.raises(ValueError, match="time index"):
         convert_to(frame, "xarray_panel")
+
+
+@pytest.mark.parametrize("metadata", [False, True, "feature_kind", "dtypekind_dfip"])
+def test_xarray_panel_unsupported_dtype(panel, metadata):
+    """Requesting metadata should not change validation or raise for complex data."""
+    result = check_is_mtype(
+        panel.astype(complex), "xarray_panel", return_metadata=metadata
+    )
+    if metadata:
+        valid, msg, _ = result
+        assert not valid and "complex" in str(msg)
+    else:
+        assert not result
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+@pytest.mark.parametrize("at_limit", [True, False])
+def test_xarray_panel_integer_precision(panel, dtype, at_limit):
+    """Accept exact mixed numeric conversions but never silently round counts."""
+    frame = convert_to(panel, "pd-multiindex")
+    frame["b"] = np.full(len(frame), 2**53, dtype=dtype)
+    result = convert_to(frame, "xarray_panel")
+    assert int(result.values[0, 0, 0]) == 2**53
+    frame.iloc[0, 0] = np.iinfo(dtype).max if at_limit else 2**53 + 1
+    with pytest.raises(ValueError, match="precision"):
+        convert_to(frame, "xarray_panel")
