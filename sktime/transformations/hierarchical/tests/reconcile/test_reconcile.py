@@ -5,9 +5,11 @@
 __author__ = ["ciaran-g"]
 
 import numpy as np
+import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
+from sktime.forecasting.naive import NaiveForecaster
 from sktime.tests.test_switch import run_test_for_class
 from sktime.transformations.hierarchical.aggregate import Aggregator
 from sktime.transformations.hierarchical.reconcile import (
@@ -131,3 +133,38 @@ def test_optimal_reconciliation_ols():
     S = _create_summing_matrix_from_index(y.index.droplevel(-1).unique())
     projection = S.T @ diff.droplevel(-1)
     assert np.allclose(projection, 0, atol=1e-10)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TopdownReconciler, MiddleOutReconciler]),
+    reason="run test only if module has changed",
+)
+@pytest.mark.parametrize("flatten", [True, False])
+@pytest.mark.parametrize(
+    "reconciler",
+    [
+        TopdownReconciler("td_fcst"),
+        TopdownReconciler("td_share"),
+        MiddleOutReconciler(1, TopdownReconciler("td_fcst")),
+        MiddleOutReconciler(1, TopdownReconciler("td_share")),
+    ],
+)
+def test_reconcilers_parent_with_single_child(reconciler, flatten):
+    """Test top-down and middle-out if a node of the hierarchy has only one child.
+
+    The last value of coherent data is a coherent forecast,
+    so reconciliation must return it unchanged, for all series.
+    """
+    index = pd.period_range("2024-01", periods=24, freq="M")
+    t = np.arange(24.0)
+    nodes = {("A", "a1"): 10 + t, ("A", "a2"): 20 + t % 3, ("B", "b1"): 40 + 2 * t}
+    y = pd.concat(
+        {k: pd.DataFrame({"y": v}, index=index) for k, v in nodes.items()},
+        names=["region", "store", "time"],
+    )
+    y = Aggregator(flatten_single_levels=flatten).fit_transform(y)
+
+    y_pred = (reconciler * NaiveForecaster()).fit(y, fh=[1]).predict()
+
+    expected = y.groupby(level=[0, 1]).last()
+    assert_frame_equal(y_pred.droplevel(-1).sort_index(), expected)
