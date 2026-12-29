@@ -11,6 +11,7 @@ from itertools import product
 import numpy as np
 import pandas as pd
 
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.base.adapters import _StatsModelsAdapter
 
 
@@ -474,6 +475,38 @@ class AutoETS(_StatsModelsAdapter):
         y_pred = self._fitted_forecaster.predict(start=start, end=end)
         y_pred.name = self._y_name
         return y_pred.loc[valid_indices]
+
+    def _predict_interval(self, fh, X, coverage):
+        """Compute/return prediction interval forecasts.
+
+        Parameters
+        ----------
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+        X : optional (default=None)
+            Exogenous variables are ignored.
+        coverage : list of float
+            nominal coverage(s) of predictive interval(s)
+
+        Returns
+        -------
+        pred_int : pd.DataFrame
+            prediction intervals, in the format of ``_StatsModelsAdapter``
+        """
+        # integer steps ahead of the cutoff, also if fh holds durations
+        fh_rel = fh.to_absolute_int(self.cutoff[-1], self.cutoff).to_numpy()
+
+        # statsmodels simulates the intervals of models without exact ones
+        # (e.g., multiplicative error) from the end of the training data, and
+        # fails if fh starts later. So start at the first step, keep fh steps.
+        if fh_rel[0] > 1:
+            fh_from_first = ForecastingHorizon(
+                np.arange(1, fh_rel[-1] + 1), is_relative=True, freq=fh.freq
+            )
+            pred_int = super()._predict_interval(fh_from_first, X, coverage)
+            return pred_int.iloc[fh_rel - 1]
+
+        return super()._predict_interval(fh, X, coverage)
 
     @staticmethod
     def _extract_conf_int(prediction_results, alpha) -> pd.DataFrame:
