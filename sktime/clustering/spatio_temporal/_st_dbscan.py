@@ -79,6 +79,7 @@ class STDBSCAN(BaseClusterer):
     ...     eps1=0.5, eps2=3, min_samples=5, metric="euclidean", n_jobs=-1
     ... )
     >>> st_dbscan.fit(X)
+    STDBSCAN(...)
     >>> predicted_labels = st_dbscan.labels_
     """
 
