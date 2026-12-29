@@ -6,6 +6,7 @@ Pipeline classifier using the Catch22 transformer and an estimator.
 __author__ = ["MatthewMiddlehurst", "RavenRudi", "fkiraly"]
 __all__ = ["Catch22Classifier"]
 
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 
 from sktime.base._base import _clone_estimator
@@ -126,6 +127,13 @@ class Catch22Classifier(_DelegatedClassifier):
 
         if estimator is None:
             estimator = RandomForestClassifier(n_estimators=200)
+
+        if random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            random_state = int(
+                np.random.RandomState().randint(0, np.iinfo(np.int32).max)
+            )
 
         estimator = _clone_estimator(estimator, random_state)
         m = getattr(estimator, "n_jobs", None)

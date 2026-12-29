@@ -129,16 +129,24 @@ class RandomIntervalClassifier(BaseClassifier):
             else self.interval_transformers
         )
 
+        random_state = self.random_state
+        if random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            random_state = int(
+                np.random.RandomState().randint(0, np.iinfo(np.int32).max)
+            )
+
         self._transformer = RandomIntervals(
             n_intervals=self.n_intervals,
             transformers=interval_transformers,
-            random_state=self.random_state,
+            random_state=random_state,
             n_jobs=self._threads_to_use,
         )
 
         self._estimator = _clone_estimator(
             RotationForest() if self.estimator is None else self.estimator,
-            self.random_state,
+            random_state,
         )
 
         m = getattr(self._estimator, "n_jobs", None)
