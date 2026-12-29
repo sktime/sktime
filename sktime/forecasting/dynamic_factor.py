@@ -160,7 +160,7 @@ class DynamicFactor(_StatsModelsAdapter):
         cov_kwds=None,
         method="lbfgs",
         maxiter=50,
-        full_output=False,
+        full_output=True,
         disp=False,
         callback=None,
         return_params=False,
