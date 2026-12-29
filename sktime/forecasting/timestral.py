@@ -93,7 +93,7 @@ class TimestralForecaster(BaseForecaster):
     Quantile forecast:
 
     >>> y_quantiles = forecaster.predict_quantiles(
-    ...     fh=[1, 2], alpha=[0.1, 0.5, 0.9]
+    ...     fh=2, alpha=[0.1, 0.5, 0.9]
     ... )  # doctest: +SKIP
     """
 

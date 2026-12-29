@@ -5,6 +5,10 @@ on:
   - cron: '0 0 * * 6'  # Sat 00:00 UTC
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
   generate-markdown-and-create-pr:
     if: ${{ github.repository == 'sktime/sktime' }}

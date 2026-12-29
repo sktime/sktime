@@ -37,6 +37,13 @@ This folder contains libraries directly distributed with, and maintained by, `sk
   Unofficial fork of the `shiyu-coder/Kronos` model code from
   https://github.com/shiyu-coder/Kronos. Licensed under MIT.
 
+* `kumo_forecast` - partial fork of NVIDIA Kumo Forecast inference, adapted
+  from [NVIDIA/Kumo-TS](https://github.com/NVIDIA/Kumo-TS) (commit
+  `ad459475d1302fc8365e7117e39837a8ecb6a7e3`, plus PR `#99` `input_mask` fix).
+  Unofficial fork of minimal inference code specific to `KumoForecaster`; no
+  official package is available on PyPI. Licensed under Apache 2.0 (with MIT
+  attribution for MOMENT-derived backbone layers).
+
 * `mira` - partial fork of MIRA, from [microsoft/MIRA](https://github.com/microsoft/MIRA).
   Unofficial fork of partial code specific to the forecaster. An official package on
   PyPI is not available. Licensed under MIT.
@@ -48,9 +55,20 @@ This folder contains libraries directly distributed with, and maintained by, `sk
 * `momentfm` - a package implementing the `momentfm` library, unofficial fork
   maintained since April 2025.
 
+* `saturn` - a package implementing the Saturn encoders.
+  Unofficial fork of the inference code from https://github.com/Forgis-Labs/Saturn
+  (commit `ec8bcd53733269be8572d021abebbb129415add5`), without the CLI.
+  An official package on PyPI is not available. Licensed under CC BY-NC-SA 4.0.
+
 * `sundial` - partial fork of Sundial, adapted from [thuml/sundial-base-128m](https://huggingface.co/thuml/sundial-base-128m).
   Unofficial fork of partial code specific to the forecaster. An official package on pypi is not available.
   Licensed under Apache 2.0.
+
+* `tempopfn` - partial fork of TempoPFN, from [automl/TempoPFN](https://github.com/automl/TempoPFN)
+  (commit `5969ec6ddbded5a8d2976d42504c1ae436a2f1b3`). Unofficial fork of inference
+  code specific to the forecaster. An official package on pypi is not available.
+  Licensed under Apache 2.0, except `_fla.py`, which is adapted from
+  [fla-org/flash-linear-attention](https://github.com/fla-org/flash-linear-attention) under the MIT license.
 
 * `time_llm` - partial fork of the `time_llm` package, from [KimMeen/time-LLM](https://github.com/KimMeen/Time-LLM). Unofficial fork of partial code
   specific to the forecaster. An official package on pypi is not available.
