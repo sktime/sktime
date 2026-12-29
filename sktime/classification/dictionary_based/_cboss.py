@@ -237,7 +237,12 @@ class ContractableBOSS(BaseClassifier):
         lowest_acc = 1
         lowest_acc_idx = 0
 
-        rng = check_random_state(self.random_state)
+        if self.random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
 
         if time_limit > 0:
             n_parameter_samples = 0
@@ -269,7 +274,11 @@ class ContractableBOSS(BaseClassifier):
                 save_words=False,
                 n_jobs=self.n_jobs,
                 feature_selection=self.feature_selection,
-                random_state=self.random_state,
+                random_state=(
+                    self.random_state
+                    if self.random_state is not None
+                    else int(np.random.RandomState().randint(0, np.iinfo(np.int32).max))
+                ),
             )
             boss.fit(X_subsample, y_subsample)
             boss._clean()
@@ -320,7 +329,12 @@ class ContractableBOSS(BaseClassifier):
         y : array-like, shape = [n_instances]
             Predicted class labels.
         """
-        rng = check_random_state(self.random_state)
+        if self.random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         return np.array(
             [
                 self.classes_[int(rng.choice(np.flatnonzero(prob == prob.max())))]

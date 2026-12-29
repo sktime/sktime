@@ -296,7 +296,12 @@ class TemporalDictionaryEnsemble(BaseClassifier):
             n_parameter_samples = self.n_parameter_samples
             contract_max_n_parameter_samples = np.inf
 
-        rng = check_random_state(self.random_state)
+        if self.random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
 
         if self.bigrams is None:
             if self.n_dims_ > 1:
@@ -344,7 +349,11 @@ class TemporalDictionaryEnsemble(BaseClassifier):
                 max_dims=self.max_dims,
                 typed_dict=self.typed_dict,
                 n_jobs=self._threads_to_use,
-                random_state=self.random_state,
+                random_state=(
+                    self.random_state
+                    if self.random_state is not None
+                    else int(np.random.RandomState().randint(0, np.iinfo(np.int32).max))
+                ),
             )
             tde.fit(X_subsample, y_subsample)
             tde._subsample = subsample
@@ -395,7 +404,12 @@ class TemporalDictionaryEnsemble(BaseClassifier):
         y : array-like, shape = [n_instances]
             Predicted class labels.
         """
-        rng = check_random_state(self.random_state)
+        if self.random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         return np.array(
             [
                 self.classes_[int(rng.choice(np.flatnonzero(prob == prob.max())))]
@@ -933,7 +947,12 @@ class IndividualTDE(BaseClassifier):
         return np.array(classes)
 
     def _test_nn(self, test_bag):
-        rng = check_random_state(self.random_state)
+        if self.random_state is None:
+            # local generator, so that a None random_state does not consume
+            # the process-global numpy RNG (see #11676)
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
 
         best_sim = -1
         nn = None
@@ -1003,7 +1022,12 @@ class IndividualTDE(BaseClassifier):
                 fin_transformers.append(transformers[i])
 
         if len(dims) > self.max_dims:
-            rng = check_random_state(self.random_state)
+            if self.random_state is None:
+                # local generator, so that a None random_state does not consume
+                # the process-global numpy RNG (see #11676)
+                rng = np.random.RandomState()
+            else:
+                rng = check_random_state(self.random_state)
             idx = rng.choice(len(dims), self.max_dims, replace=False).tolist()
             dims = [dims[i] for i in idx]
             fin_transformers = [fin_transformers[i] for i in idx]
