@@ -88,9 +88,9 @@ class ChakraTSForecaster(BaseForecaster):
     >>> y = load_airline()
     >>> forecaster = ChakraTSForecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
     >>> y_int = forecaster.predict_interval(
-    ...     fh=[1, 2, 3], coverage=0.9
+    ...     fh=3, coverage=0.9
     ... )  # doctest: +SKIP
 
     With known-future covariates, in both ``fit`` and ``predict``:
@@ -101,7 +101,7 @@ class ChakraTSForecaster(BaseForecaster):
     >>> y_tr, y_te, X_tr, X_te = temporal_train_test_split(y, X, test_size=3)
     >>> forecaster = ChakraTSForecaster(license_accepted=True)  # doctest: +SKIP
     >>> forecaster.fit(y_tr, X=X_tr)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3], X=X_te)  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3, X=X_te)  # doctest: +SKIP
     """
 
     _tags = {
