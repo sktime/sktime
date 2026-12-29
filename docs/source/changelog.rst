@@ -133,7 +133,7 @@ Datatypes, checks, conversions
 
 * [ENH] Make ``VectorizedDF`` stateless (:pr:`10802`) :user:`Faakhir30`
 * [ENH] test that check and convert do not mutate inputs (:pr:`11609`) :user:`Harshdeep-creator`
-* [ENH] class-based ``convert_dict`` registry, migrate Hierarchical and Proba conversions to ``BaseConverter`` (:pr:`11581`):user:`Ayushagrawal-cse`,  :user:`PragnyaKhandelwal`
+* [ENH] class-based ``convert_dict`` registry, migrate Hierarchical and Proba conversions to ``BaseConverter`` (:pr:`11581`) :user:`Ayushagrawal-cse`, :user:`PragnyaKhandelwal`
 
 Forecasting
 ^^^^^^^^^^^
@@ -287,7 +287,7 @@ Forecasting
 * [BUG] treat non-finite scores as failed blueprints in AutoResearchForecaster (:pr:`11682`) :user:`RobKuebler`
 * [BUG] fix ``AutoResearchForecaster`` update not updating ``best_forecaster_`` (:pr:`11686`) :user:`Vivek1106-04`
 * [BUG] fix ``FlowStateForecaster`` fails estimator suite tests on MacOS (:pr:`11532`) :user:`KrishChadha001`
-* [BUG] fix hypertrees forecaster with pandas3 (:pr:`11560`):user:`RugvedBane`,  :user:`PiyushKumar74110`
+* [BUG] fix hypertrees forecaster with pandas3 (:pr:`11560`) :user:`RugvedBane`, :user:`PiyushKumar74110`
 * [BUG] fix NaN and Inf detection logic in global pooling reduction forecasters (#11521) (:pr:`11701`) :user:`aakash1552005`
 * [BUG] Preserve the MPS availability wrapper in PatchTST test parameters (:pr:`11723`) :user:`aryamanDutta`
 
@@ -653,7 +653,7 @@ Transformations
 Test framework
 ^^^^^^^^^^^^^^
 
-* [ENH] Refactor test framework step 1: behaviour-preserving fixture rename (#10647) (:pr:`10661`):user:`Faareh-Ahmed`,  :user:`yash-sangwan`
+* [ENH] Refactor test framework step 1: behaviour-preserving fixture rename (#10647) (:pr:`10661`) :user:`Faareh-Ahmed`, :user:`yash-sangwan`
 * [ENH] Refactor test framework step 2: ``PackageConfig`` mixin and attribute alignment (#10647) (:pr:`10807`) :user:`yash-sangwan`
 * [ENH] Refactor test framework step 3: inherit fixture engine from ``skbase`` (#10647) (:pr:`10862`) :user:`yash-sangwan`
 * [ENH] Refactor test framework step 4: Inherit ``TestAllObjects`` and remove redundant test bodies (:pr:`11079`) :user:`yash-sangwan`
@@ -816,7 +816,7 @@ Time series distances and kernels
 Time series regression
 ^^^^^^^^^^^^^^^^^^^^^^
 
-* [BUG] fix missing boolean negation in ``test_multioutput`` for TSR (:pr:`10809`):user:`atikulmunna`,  :user:`fkiraly`
+* [BUG] fix missing boolean negation in ``test_multioutput`` for TSR (:pr:`10809`) :user:`atikulmunna`, :user:`fkiraly`
 * [BUG] Resolve bugs in the TapNet Tensorflow implementation (:pr:`9447`) :user:`srupat`
 * [BUG] fix ``deepcopy`` of estimators using ``SeqSelfAttentionTorch`` (:pr:`10929`) :user:`srupat`
 * [BUG] fix ``(batch, 1)`` output handling in ``BaseDeepRegressorTorch`` (:pr:`10932`) :user:`srupat`
@@ -828,7 +828,7 @@ Transformations
 
 * [BUG] reenable tests and fix tags for ``TSFreshFeatureExtractor`` (:pr:`10715`) :user:`fkiraly`
 * [BUG] fix off-by-one in ``TimeBinAggregate`` ``bin_mid`` index (#10173) (:pr:`10214`) :user:`jbbqqf`
-* [BUG] fix ``"bin_mid"`` index in ``TimeBinAggregate`` in integer case, add test coverage (:pr:`10175`):user:`fkiraly`,  :user:`Tharun-10Dragneel`
+* [BUG] fix ``"bin_mid"`` index in ``TimeBinAggregate`` in integer case, add test coverage (:pr:`10175`) :user:`fkiraly`, :user:`Tharun-10Dragneel`
 * [BUG] Fix: raise ``ValueError`` with correct message in ``RandomSamplesAugmenter`` (use f-string) (:pr:`11026`) :user:`PiyushKumar74110`
 * [BUG] fix ``PeakTimeFeature`` on panel and hierarchical input (:pr:`10919`) :user:`Chetansahney`
 
@@ -1164,7 +1164,7 @@ Maintenance
 
 * [MNT] Fix pytest failures due to skip with fixture removal in 9.0 release (:pr:`10407`) :user:`jgyasu`
 * [MNT] Update ``pytest`` requirement from ``<9.1,>=7.4`` to ``>=7.4,<9.2`` (:pr:`10414`) :user:`dependabot[bot]`
-* [MNT] testing for R based estimators (:pr:`8909`):user:`ericjb`,  :user:`fkiraly`
+* [MNT] testing for R based estimators (:pr:`8909`) :user:`ericjb`, :user:`fkiraly`
 * [MNT] Bump ``actions/checkout`` from ``6`` to ``7`` (:pr:`10431`) :user:`dependabot[bot]`
 * [MNT] lint deprecated ``_contrib`` module (:pr:`10441`) :user:`fkiraly`
 * [MNT] all-contributors update (:pr:`10499`) :user:`github-actions[bot]`
@@ -1620,7 +1620,7 @@ Transformations
 * [ENH] ``tsfeatures`` feature extraction transformer (:pr:`9107`) :user:`Faakhir30`
 * [ENH] ``DegreeDayFeatures`` transformer for heating and cooling degree days (:pr:`9231`) :user:`zstinnett3`
 * [ENH] Move  ``RandomIntervalSegmenter`` test skip config to tags (:pr:`9313`) :user:`Mohit25f101`
-* [ENH] In ``WindowSummarizer``, replaced deprecated ``pandas`` ``grouper`` with keys (:pr:`9367`):user:`marrov`,  :user:`adan-shahid`
+* [ENH] In ``WindowSummarizer``, replaced deprecated ``pandas`` ``grouper`` with keys (:pr:`9367`) :user:`marrov`, :user:`adan-shahid`
 * [ENH] Remove deprecated ``ColumnTransformer`` (:pr:`9979`) :user:`fkiraly`
 * [ENH] remove stale ``RowTransformer`` entries from test config (:pr:`10129`) :user:`Giggitycountless`
 * [ENH] remove upper ``numpy`` bound in ``MatrixProfileTransformer`` and address segmentation faults (:pr:`10339`) :user:`CloseChoice`
@@ -1708,7 +1708,7 @@ Maintenance
 * [MNT] increase ``numpy`` bound to ``<2.5`` (:pr:`9817`) :user:`fkiraly`
 * [MNT] clean up depsets for 1.0 release (:pr:`9386`) :user:`fkiraly`
 * [MNT] simplify ``all_extras`` soft dependency set (:pr:`9870`) :user:`fkiraly`
-* [MNT] Use ``uv`` date cutoffs instead of extras for old dependency version testing (:pr:`9872`):user:`zanieb`,  :user:`fkiraly`
+* [MNT] Use ``uv`` date cutoffs instead of extras for old dependency version testing (:pr:`9872`) :user:`zanieb`, :user:`fkiraly`
 * Update ``skpro`` requirement from ``<2.12.0,>=2`` to ``>=2,<2.13.0`` (:pr:`9886`) :user:`dependabot[bot]`
 * [MNT] [Dependabot](deps-dev): Update ``sphinx-issues`` requirement from ``<6.0.0`` to ``<7.0.0`` (:pr:`9907`) :user:`dependabot[bot]`
 * Update ``scikit-base`` requirement from ``<0.14.0,>=0.13.1`` to ``>=0.13.1,<1.1.0`` (:pr:`9952`) :user:`dependabot[bot]`
@@ -1983,7 +1983,7 @@ Forecasting
 * [ENH] ConvTimeNet for time series forecasting (:pr:`8963`) :user:`Tanuj-Taneja1`
 * [ENH] Use ``tirex-ts`` package for TiRex model (:pr:`8876`) :user:`martinloretzzz`
 * [ENH] improve soft dependency isolation patterns (:pr:`8997`) :user:`fkiraly`
-* [ENH] ``DMLForecaster`` for causal forecasting with confounder adjustment (:pr:`8797`):user:`geetu040`,  :user:`XAheli`
+* [ENH] ``DMLForecaster`` for causal forecasting with confounder adjustment (:pr:`8797`) :user:`geetu040`, :user:`XAheli`
 * [ENH] update ``MOIRAIForecaster`` with ``hf_xet`` requirement (:pr:`9032`) :user:`fkiraly`
 * [ENH] Align ``_predict`` method parameters ``{fh, X}`` order across BaseForecaster subclasses (:pr:`9066`) :user:`Faakhir30`
 * [ENH] ARAR forecaster (:pr:`9062`) :user:`Akai01`
@@ -2494,7 +2494,7 @@ Benchmarking, Metrics, Splitters
 * [ENH] change ``MeanAbsolutePercentageError`` parent to ``BaseForecastingErrorMetric`` (:pr:`8632`) :user:`fkiraly`
 * [ENH] ``relative_to=y_pred`` support for percentage error forecasting metric classes (:pr:`8335`) :user:`OnePunchMonk`
 * [ENH] MASE efficient ``_evaluate_by_index`` (:pr:`8611`) :user:`thearshkumar`
-* [ENH] implement efficient ``_evaluate_by_index`` for ``GeometricMeanAbsoluteError`` (:pr:`7095`):user:`KaustubhUp025`,  :user:`fkiraly`
+* [ENH] implement efficient ``_evaluate_by_index`` for ``GeometricMeanAbsoluteError`` (:pr:`7095`) :user:`KaustubhUp025`, :user:`fkiraly`
 * [ENH] Refactor Benchmarking Classes (:pr:`8666`) :user:`jgyasu`
 
 Data sets and data loaders
@@ -2556,7 +2556,7 @@ Documentation
 ~~~~~~~~~~~~~
 
 * [DOC] improve formatting and clarity in ``python_dependencies`` tag description (:pr:`8517`) :user:`fkiraly`
-* [DOC] Add guide for module-level soft dependency imports (#7690) (:pr:`8386`):user:`fkiraly`,  :user:`aarsh1a`
+* [DOC] Add guide for module-level soft dependency imports (#7690) (:pr:`8386`) :user:`fkiraly`, :user:`aarsh1a`
 * [DOC] fix import location of ``_safe_import`` in developer guide (:pr:`8577`) :user:`fkiraly`
 * [DOC] correct private docstrings for forecasting metrics (:pr:`8644`) :user:`fkiraly`
 * [DOC] fix some broken links on the "decision making" page (:pr:`8583`) :user:`fkiraly`
@@ -12941,7 +12941,7 @@ Maintenance
 *  speed up EE tests and ColumnEnsemble example (:pr:`2124`) :user:`TonyBagnall`
 *  [MNT] add xfails in `test_plotting` until #2066 is resolved (:pr:`2144`) :user:`fkiraly`
 *  [MNT] add skips to entirety of `test_plotting` until #2066 is resolved (:pr:`2147`) :user:`fkiraly`
-*  [ENH] improved `deep_equals` return message if `dict`s are discrepant (:pr:`2107`) :user:`fkiraly`
+*  [ENH] improved ``deep_equals`` return message if ``dict``\ s are discrepant (:pr:`2107`) :user:`fkiraly`
 *  [BUG] Addressing doc build issue due to failed soft dependency imports (:pr:`2170`) :user:`fkiraly`
 *  [ENH] extending `deep_equals` for `ForecastingHorizon` (:pr:`2225`) :user:`fkiraly`
 *  [ENH] unit tests for `deep_equals` utility (:pr:`2226`) :user:`fkiraly`
