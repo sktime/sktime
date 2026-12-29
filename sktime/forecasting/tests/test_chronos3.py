@@ -622,13 +622,17 @@ def test_chronos3_stored_history_is_capped(categorical):
         model_kwargs=_base_model_kwargs(),
         **kwargs,
     )
-    forecaster.fit(y.iloc[:n_fit], X=X_past.iloc[:n_fit])
+    # X given ahead of y in fit is kept, update fills the NaN below from it
+    n_ahead = 80
+    forecaster.fit(y.iloc[:n_fit], X=X_past.iloc[:n_ahead])
     assert len(forecaster._cur_y) == (n_fit if categorical else context_length)
 
     # pickling drops the pipeline, update still has to know the context length
     forecaster = pickle.loads(pickle.dumps(forecaster))
     for new in [slice(n_fit, 75), slice(75, n_hist)]:
-        forecaster.update(y.iloc[new], X=X_past.iloc[new])
+        X_new = X_past.iloc[new].copy()
+        X_new.loc[X_new.index < n_ahead, "num"] = np.nan
+        forecaster.update(y.iloc[new], X=X_new)
 
     n_stored = n_hist if categorical else context_length
     pd.testing.assert_frame_equal(forecaster._cur_y, y.tail(n_stored))

@@ -304,7 +304,8 @@ class Chronos3Forecaster(BaseForecaster):
         y = y.tail(self._max_context).copy()
         # DataFrame.copy leaves the index a view, which keeps the full one in memory
         y.index = y.index.copy(deep=True)
-        return y, None if X is None else X.loc[y.index]
+        # keep X ahead of y, update fills gaps in new X from it
+        return y, None if X is None else X[X.index >= y.index[0]]
 
     def _update(self, y, X=None, update_params=True):
         """Update forecaster with new observations by extending stored context.
