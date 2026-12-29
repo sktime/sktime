@@ -1314,7 +1314,7 @@ class StatsForecastSeasonalWindowAverage(_GeneralisedStatsForecastAdapter):
         "capability:insample": False,
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
-        "python_dependencies": ["statsforecast>=1.4.0"],
+        "python_dependencies": ["statsforecast>=1.6.0"],
     }
 
     def __init__(
@@ -1364,7 +1364,7 @@ class StatsForecastSeasonalWindowAverage(_GeneralisedStatsForecastAdapter):
         """
         del parameter_set  # to avoid being detected as unused by ``vulture`` etc.
 
-        if _check_soft_dependencies("statsforecast", severity="none"):
+        if _check_soft_dependencies("statsforecast>=1.6.0", severity="none"):
             from statsforecast.utils import ConformalIntervals
 
             params = [
