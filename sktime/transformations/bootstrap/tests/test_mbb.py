@@ -158,9 +158,12 @@ def test_get_series_name(ts):
 def test_mbb_does_not_use_global_numpy_rng():
     """A None random_state must not consume the process-global numpy RNG."""
     X = pd.DataFrame({"a": np.arange(20.0), "b": np.arange(20.0) * 2})
-    before = np.random.get_state()[1].copy()
+    before = np.random.get_state()
     mbb = MovingBlockBootstrapTransformer(block_length=3, n_series=2, random_state=None)
     mbb.fit_transform(X)
-    after = np.random.get_state()[1].copy()
+    after = np.random.get_state()
 
-    assert np.array_equal(before, after)
+    # compare the whole state, including the position inside the key array
+    assert before[0] == after[0]
+    assert np.array_equal(before[1], after[1])
+    assert before[2:] == after[2:]
