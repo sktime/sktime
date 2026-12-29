@@ -34,6 +34,15 @@ class _RecordingDetector(BaseDetector):
         return pd.Series([], dtype="int64")
 
 
+class _FailsAbove12Rows(_RecordingDetector):
+    """Detector where fit fails if X has more than 12 rows."""
+
+    def _fit(self, X, y=None):
+        if len(X) > 12:
+            raise RuntimeError("too many rows")
+        return super()._fit(X, y)
+
+
 @pytest.mark.skipif(
     not run_test_for_class(UpdateRefitsEveryDetector),
     reason="run test only if softdeps are present and incrementally (if requested)",
@@ -441,3 +450,53 @@ def test_renumbered_stored_index_forces_refit():
     assert detector.detector_ is not inner
     X_expected = pd.DataFrame({"a": range(13)}, dtype=float)
     pd.testing.assert_frame_equal(detector.detector_.fit_X_, X_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_failed_refit_keeps_old_detector_and_data():
+    """If a refit fails, the old fitted detector and the old data are kept."""
+    X = pd.DataFrame({"a": range(13)}, dtype=float)
+    y0 = pd.DataFrame({"ilocs": [2]})
+    y1 = pd.DataFrame({"ilocs": [1]})
+
+    detector = UpdateRefitsEveryDetector(_FailsAbove12Rows())
+    detector.fit(X.iloc[:10], y0)
+    inner = detector.detector_
+
+    with pytest.raises(RuntimeError, match="too many rows"):
+        detector.update(X.iloc[10:13], y1)
+
+    assert detector.detector_ is inner
+    assert detector.n_rows_last_refit_ == 10
+    pd.testing.assert_frame_equal(detector._X_pool, X.iloc[:10])
+    pd.testing.assert_frame_equal(detector._y_pool, y0)
+    detector.predict(X)
+
+    # the rows of the failed update were not stored, so they can be sent again
+    detector.update(X.iloc[10:12], y1)
+    pd.testing.assert_frame_equal(detector.detector_.fit_X_, X.iloc[:12])
+    y_expected = pd.DataFrame({"ilocs": [2, 11]})
+    pd.testing.assert_frame_equal(detector.detector_.fit_y_, y_expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("y0", [None, pd.DataFrame({"ilocs": [2]})])
+@pytest.mark.parametrize("y_bad", [pd.Series([0, 1, 0]), pd.DataFrame({"a": [1]})])
+def test_y_without_ilocs_raises(y0, y_bad):
+    """A y without an ilocs column raises a clear error in fit and update."""
+    X = pd.DataFrame({"a": range(13)}, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(_RecordingDetector())
+    with pytest.raises(ValueError, match="'ilocs' column"):
+        detector.fit(X.iloc[:10], y_bad)
+
+    detector.fit(X.iloc[:10], y0)
+    with pytest.raises(ValueError, match="'ilocs' column"):
+        detector.update(X.iloc[10:13], y_bad)
+    pd.testing.assert_frame_equal(detector._X_pool, X.iloc[:10])

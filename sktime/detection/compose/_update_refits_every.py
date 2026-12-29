@@ -116,49 +116,86 @@ class UpdateRefitsEveryDetector(BaseDetector):
         self._y_pool = None
 
     def _fit(self, X, y=None):
-        """Reset the store to ``X`` and ``y``, then fit a clone of ``detector``."""
+        """Fit a clone of ``detector``, then reset the store to ``X`` and ``y``."""
+        _check_y(y)
         # int or pd.Timedelta, np.timedelta64 is converted to pd.Timedelta
         self._refit_interval = _check_refit_interval(self.refit_interval, X.index)
 
-        self._X_pool = X
-        self._y_pool = y
-
-        self._refit()
+        self._refit(X, y)
         return self
 
+    def update(self, X, y=None):
+        """Update model with new data and optional known events.
+
+        Parameters
+        ----------
+        X : pd.DataFrame, pd.Series or np.ndarray
+            New data to update the model with (time series).
+        y : pd.DataFrame, optional
+            Known events in ``X``, one row per event, with an ``"ilocs"`` column.
+            The ``"ilocs"`` point into the ``X`` passed here.
+
+        Returns
+        -------
+        self :
+            Reference to self.
+
+        Raises
+        ------
+        ValueError
+            If ``y`` has no ``"ilocs"`` column.
+        """
+        # check here and not in _update, since BaseDetector.update
+        # already combines y with the y stored earlier, before calling _update
+        _check_y(y)
+        return super().update(X=X, y=y)
+
     def _update(self, X, y=None):
-        """Store the new data, then refit or update ``detector_``."""
+        """Refit or update ``detector_``, then store the new data."""
         index_stored = self._X_pool.index
         n_stored = len(index_stored)
-        self._X_pool = _append_X(self._X_pool, X)
-        self._y_pool = _append_y(self._y_pool, y, offset=n_stored)
+        X_pool = _append_X(self._X_pool, X)
+        y_pool = _append_y(self._y_pool, y, offset=n_stored)
 
         # labels stored in detector_ no longer match if the stored rows were
         # renumbered, e.g., after an integer index that restarts
-        renumbered = not self._X_pool.index[:n_stored].equals(index_stored)
+        renumbered = not X_pool.index[:n_stored].equals(index_stored)
 
-        if renumbered or self._time_since_last_refit() >= self._refit_interval:
-            self._refit()
+        time_since_last_refit = self._time_since_last_refit(X_pool.index)
+        if renumbered or time_since_last_refit >= self._refit_interval:
+            self._refit(X_pool, y_pool)
         else:
             # pass only the new rows, with the labels of the stored data,
             # so they continue the labels that detector_ has seen
-            X_new = self._X_pool.iloc[n_stored:]
+            X_new = X_pool.iloc[n_stored:]
             self.detector_.update(X=X_new, y=y)
+            self._X_pool = X_pool
+            self._y_pool = y_pool
         return self
 
-    def _refit(self):
-        """Fit a clone of ``detector`` on all stored data."""
-        self.detector_ = self.detector.clone()
-        self.detector_.fit(X=self._X_pool, y=self._y_pool)
-        self.n_rows_last_refit_ = len(self._X_pool)
+    def _refit(self, X, y):
+        """Fit a clone of ``detector`` on ``X`` and ``y``, then store all three.
 
-    def _time_since_last_refit(self):
-        """Return rows, or time for a ``pd.Timedelta`` interval, since last refit."""
+        Nothing is replaced before ``fit`` is done, so if ``fit`` fails,
+        the old ``detector_`` and the old stored data are kept.
+        """
+        detector = self.detector.clone()
+        detector.fit(X=X, y=y)
+
+        self.detector_ = detector
+        self._X_pool = X
+        self._y_pool = y
+        self.n_rows_last_refit_ = len(X)
+
+    def _time_since_last_refit(self, index):
+        """Return rows, or time for a ``pd.Timedelta`` interval, since last refit.
+
+        ``index`` is the index of all data, stored and new.
+        """
         n_last = self.n_rows_last_refit_
         if isinstance(self._refit_interval, pd.Timedelta):
-            index = self._X_pool.index
             return index[-1] - index[n_last - 1]
-        return len(self._X_pool) - n_last
+        return len(index) - n_last
 
     def _predict(self, X):
         """Call ``predict`` of the fitted ``detector_``."""
@@ -238,6 +275,16 @@ def _check_refit_interval(refit_interval, index):
             "the number of rows since the last refit, instead."
         )
     return refit_interval
+
+
+def _check_y(y):
+    """Raise a ``ValueError`` if ``y`` is given but has no ``"ilocs"`` column."""
+    if y is not None and "ilocs" not in getattr(y, "columns", []):
+        raise ValueError(
+            "UpdateRefitsEveryDetector: y must be a pd.DataFrame with one row per "
+            "event and an 'ilocs' column, the positions of the events in X, "
+            f"but found a {type(y).__name__} without an 'ilocs' column."
+        )
 
 
 def _append_X(X_old, X_new):
