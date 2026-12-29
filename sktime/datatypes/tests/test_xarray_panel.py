@@ -121,3 +121,12 @@ def test_complex_conversion(panel, source):
     obj = convert_to(panel, source).astype(complex)
     with pytest.raises(ValueError, match="complex"):
         convert_to(obj, "xarray_panel", as_scitype="Panel")
+
+
+@pytest.mark.parametrize("cases,time", [(0, 3), (4, 0), (0, 0)])
+def test_empty_xarray_panel_roundtrip(panel, cases, time):
+    """Retain the other axis, including its order, when there are no rows."""
+    empty = panel.isel(case=slice(cases), time=slice(time))
+    frame = convert_to(empty, "pd-multiindex")
+    assert check_is_mtype(frame, "pd-multiindex")
+    xr.testing.assert_equal(convert_to(frame, "xarray_panel"), empty)

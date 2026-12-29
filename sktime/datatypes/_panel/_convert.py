@@ -1236,7 +1236,13 @@ if _check_soft_dependencies("xarray", severity="none"):
     def from_xarray_panel_to_multiindex(obj, store=None):
         """Lay out each instance in time order, keeping its coordinate labels."""
         cases, features, time = [obj.get_index(dim) for dim in obj.dims]
-        index = pd.MultiIndex.from_product([cases, time])
+        if cases.empty or time.empty:
+            # With no rows, the levels alone must preserve the label order.
+            index = pd.MultiIndex(
+                levels=[cases, time], codes=[[], []], names=[cases.name, time.name]
+            )
+        else:
+            index = pd.MultiIndex.from_product([cases, time])
         values = obj.to_numpy().transpose(0, 2, 1)
         return pd.DataFrame(
             values.reshape(len(index), len(features)), index=index, columns=features
@@ -1244,8 +1250,11 @@ if _check_soft_dependencies("xarray", severity="none"):
 
     def from_multiindex_to_xarray_panel(obj, store=None):
         """Require a shared time axis and retain first-seen instance order."""
-        cases = obj.index.unique(0)
-        time = obj.index.unique(1)
+        if 0 in obj.index.levshape:
+            cases, time = obj.index.levels
+        else:
+            cases = obj.index.unique(0)
+            time = obj.index.unique(1)
         if len(obj) != len(cases) * len(time) or not obj.index.is_unique:
             raise ValueError("All instances must share the same unique time index")
         index = pd.MultiIndex.from_product([cases, time])
