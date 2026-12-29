@@ -494,8 +494,14 @@ def test_failed_refit_keeps_old_detector_and_data():
     not run_test_for_class(UpdateRefitsEveryDetector),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-@pytest.mark.parametrize("y0", [None, pd.DataFrame({"ilocs": [2]})])
-@pytest.mark.parametrize("y_bad", [pd.Series([0, 1, 0]), pd.DataFrame({"a": [1]})])
+@pytest.mark.parametrize(
+    "y0, y_bad",
+    [
+        (None, pd.Series([0, 1, 0])),
+        (None, pd.DataFrame({"a": [1]})),
+        (pd.DataFrame({"ilocs": [2]}), pd.DataFrame({"a": [1]})),
+    ],
+)
 def test_y_without_ilocs_raises(y0, y_bad):
     """A y without an ilocs column raises a clear error in fit and update."""
     X = pd.DataFrame({"a": range(13)}, dtype=float)

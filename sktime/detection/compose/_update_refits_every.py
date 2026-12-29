@@ -127,34 +127,9 @@ class UpdateRefitsEveryDetector(BaseDetector):
         self._refit(X, y)
         return self
 
-    def update(self, X, y=None):
-        """Update model with new data and optional known events.
-
-        Parameters
-        ----------
-        X : pd.DataFrame, pd.Series or np.ndarray
-            New data to update the model with (time series).
-        y : pd.DataFrame, optional
-            Known events in ``X``, one row per event, with an ``"ilocs"`` column.
-            The ``"ilocs"`` point into the ``X`` passed here.
-
-        Returns
-        -------
-        self :
-            Reference to self.
-
-        Raises
-        ------
-        ValueError
-            If ``y`` has no ``"ilocs"`` column.
-        """
-        # check here and not in _update, since BaseDetector.update
-        # already combines y with the y stored earlier, before calling _update
-        _check_y(y)
-        return super().update(X=X, y=y)
-
     def _update(self, X, y=None):
         """Refit or update ``detector_``, then store the new data."""
+        _check_y(y)
         index_stored = self._X_pool.index
         n_stored = len(index_stored)
         X_pool = _append_X(self._X_pool, X)
