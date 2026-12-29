@@ -73,8 +73,15 @@ def test_weighted_percentile_edge_values():
     assert _weighted_percentile(x, [5e-16, 1.0], 0) == 0.0
 
     big = 2**53 + 1
-    assert _weighted_percentile(np.array([big]), [1.0], 0) == big
-    assert _weighted_percentile(np.array([big]), [1.0], 100) == big
+    assert int(_weighted_percentile(np.array([big]), [1.0], 0)) == big
+    assert int(_weighted_percentile(np.array([big]), [1.0], 100)) == big
 
     assert _weighted_percentile(np.array([False, True]), [1, 1]) == 0.5
     assert _weighted_percentile(np.array([1e308, 1e308]), [1, 1]) == 1e308
+
+    tiny = np.nextafter(0.0, 1.0)
+    assert _weighted_percentile(np.array([tiny, 2 * tiny]), [1, 1]) == np.median(
+        [tiny, 2 * tiny]
+    )
+    # exact integer weights: repeating the values gives an odd count, median 10
+    assert _weighted_percentile(np.array([0.0, 10.0]), [2**50, 2**50 + 1]) == 10.0

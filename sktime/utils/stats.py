@@ -49,7 +49,10 @@ def _weighted_percentile(array, sample_weight, percentile=50):
         array = array.astype(np.float64)
     lower = _lower_weighted_percentile(array, sample_weight, percentile)
     upper = -_lower_weighted_percentile(-array, sample_weight, 100 - percentile)
-    return lower / 2 + upper / 2
+    # halve before adding only where the sum overflows, to keep subnormals exact
+    with np.errstate(over="ignore"):
+        mid = (lower + upper) / 2
+    return np.where(np.isinf(mid), lower / 2 + upper / 2, mid)[()]
 
 
 def _lower_weighted_percentile(array, sample_weight, percentile=50):
@@ -99,7 +102,8 @@ def _lower_weighted_percentile(array, sample_weight, percentile=50):
     # The cumulative sum carries rounding error, so a weight that should land
     # exactly on the percentile can end up just below it; treat values that
     # close as equal, so equal non-integer weights average like equal ones.
-    if percentile < 100:
+    # Integer weights sum exactly, so they keep exact comparisons.
+    if percentile < 100 and not np.all(sorted_weights == np.round(sorted_weights)):
         tol = weight_cdf.shape[0] * np.finfo(np.float64).eps * weight_cdf[-1]
         adjusted_percentile[~mask] -= tol[~mask]
 
