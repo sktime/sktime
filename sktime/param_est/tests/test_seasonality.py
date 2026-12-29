@@ -85,6 +85,19 @@ def test_explicit_acf_lags(acf_estimator, candidate, nlags):
 
 
 @pytest.mark.parametrize(
+    "candidate, ci_lags, qstat_lags",
+    [(7, [7], [7]), (14, [], [14]), ([7, 14], [7], [14, 7])],
+)
+def test_weekly_acf_candidates(acf_estimator, candidate, ci_lags, qstat_lags):
+    """Check lags 7 and 14 on four weeks of daily observations."""
+    X = np.tile([1, 1, 1, 1, 1, 0, 0], 4)
+    model = acf_estimator(candidate_sp=candidate).fit(X)
+    expected = ci_lags if acf_estimator is SeasonalityACF else qstat_lags
+    np.testing.assert_array_equal(model.sp_significant_, expected)
+    assert model.sp_ == (expected[0] if expected else 1)
+
+
+@pytest.mark.parametrize(
     "missing, nlags", [("drop", None), ("drop", 100), ("DROP", 100)]
 )
 def test_acf_drop_missing(acf_estimator, missing, nlags):
