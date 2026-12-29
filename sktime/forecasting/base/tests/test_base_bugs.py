@@ -235,3 +235,44 @@ def test_statsmodels_adapter_update_refits(forecaster):
     refitted = forecaster.clone().fit(y[:14], X=X[:14], fh=[1, 2])
 
     assert_series_equal(updated.predict(X=X[14:]), refitted.predict(X=X[14:]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base module has changed and statsmodels is present",
+)
+def test_varmax_refit_keeps_data_from_update_without_refit():
+    """Data passed with update_params=False must be used by a later refit."""
+    from pandas.testing import assert_frame_equal
+
+    from sktime.datasets import load_longley
+    from sktime.forecasting.varmax import VARMAX
+
+    _, X = load_longley()
+    y, X = X[["UNEMP", "ARMED"]], X[["GNP"]]
+
+    updated = VARMAX(order=(1, 0), maxiter=5).fit(y[:10], X=X[:10], fh=[1, 2])
+    updated.update(y[10:12], X=X[10:12], update_params=False)
+    updated.update(y[12:14], X=X[12:14], update_params=True)
+    refitted = VARMAX(order=(1, 0), maxiter=5).fit(y[:14], X=X[:14], fh=[1, 2])
+
+    assert_frame_equal(updated.predict(X=X[14:]), refitted.predict(X=X[14:]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base module has changed and statsmodels is present",
+)
+def test_autoreg_update_does_not_duplicate_fitted_param_names():
+    """Refitting in update must not add the parameter names a second time."""
+    from sktime.datasets import load_airline
+    from sktime.forecasting.auto_reg import AutoREG
+
+    y = load_airline()
+    forecaster = AutoREG(lags=2).fit(y[:-12], fh=[1])
+    names = forecaster._get_fitted_param_names()
+    forecaster.update(y[-12:])
+
+    assert forecaster._get_fitted_param_names() == names
