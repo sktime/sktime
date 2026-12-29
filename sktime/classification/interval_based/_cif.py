@@ -224,7 +224,12 @@ class CanonicalIntervalForest(BaseClassifier):
         return self
 
     def _predict(self, X) -> np.ndarray:
-        rng = check_random_state(self.random_state)
+        # local generator, so that a None random_state does not consume the
+        # process-global numpy RNG (see #11676)
+        if self.random_state is None:
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         return np.array(
             [
                 self.classes_[int(rng.choice(np.flatnonzero(prob == prob.max())))]
@@ -265,11 +270,12 @@ class CanonicalIntervalForest(BaseClassifier):
 
         c22 = Catch22(outlier_norm=True)
         rs = 255 if self.random_state == 0 else self.random_state
-        rs = (
-            None
-            if self.random_state is None
-            else (rs * 37 * (idx + 1)) % np.iinfo(np.int32).max
-        )
+        if self.random_state is None:
+            # local generator, so a None random_state does not consume the
+            # process-global numpy RNG (see #11676)
+            rs = int(np.random.RandomState().randint(0, np.iinfo(np.int32).max))
+        else:
+            rs = (rs * 37 * (idx + 1)) % np.iinfo(np.int32).max
         rng = check_random_state(rs)
 
         transformed_x = np.empty(
