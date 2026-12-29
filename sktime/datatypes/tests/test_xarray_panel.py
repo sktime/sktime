@@ -107,3 +107,17 @@ def test_xarray_panel_integer_precision(panel, dtype, at_limit):
     frame.iloc[0, 0] = np.iinfo(dtype).max if at_limit else 2**53 + 1
     with pytest.raises(ValueError, match="precision"):
         convert_to(frame, "xarray_panel")
+
+
+def test_missing_case_label(panel):
+    """Grouping a multi-index by instance would silently omit a missing label."""
+    panel = panel.assign_coords(case=[8, np.nan, 7, 2])
+    assert not check_is_mtype(panel, "xarray_panel")
+
+
+@pytest.mark.parametrize("source", ["numpy3D", "pd-multiindex"])
+def test_complex_conversion(panel, source):
+    """A conversion must not produce an invalid xarray panel."""
+    obj = convert_to(panel, source).astype(complex)
+    with pytest.raises(ValueError, match="complex"):
+        convert_to(obj, "xarray_panel", as_scitype="Panel")

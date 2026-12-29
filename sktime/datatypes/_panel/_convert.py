@@ -1221,6 +1221,18 @@ if _check_soft_dependencies("gluonts", severity="none"):
 if _check_soft_dependencies("xarray", severity="none"):
     import xarray as xr
 
+    def _make_xarray_panel(values, dims, coords=None):
+        """Validate the output axes and dtype without scanning the data."""
+        from sktime.datatypes._panel._check import PanelXarray
+
+        result = xr.DataArray(values, dims=dims, coords=coords)
+        valid, msg, _ = PanelXarray().check(
+            result, return_metadata=[], return_metadata_type="dict"
+        )
+        if not valid:
+            raise ValueError(msg)
+        return result
+
     def from_xarray_panel_to_multiindex(obj, store=None):
         """Lay out each instance in time order, keeping its coordinate labels."""
         cases, features, time = [obj.get_index(dim) for dim in obj.dims]
@@ -1258,7 +1270,7 @@ if _check_soft_dependencies("xarray", severity="none"):
         if None in dims or len(set(dims)) != 3:
             dims = ("instances", "variables", "timepoints")
         coords = [cases, obj.columns, time]
-        return xr.DataArray(
+        return _make_xarray_panel(
             values.transpose(0, 2, 1),
             dims=dims,
             coords=[idx.rename(dim) for idx, dim in zip(coords, dims)],
@@ -1268,7 +1280,7 @@ if _check_soft_dependencies("xarray", severity="none"):
         return obj.to_numpy()
 
     def from_numpy3d_to_xarray_panel(obj, store=None):
-        return xr.DataArray(obj, dims=("instances", "variables", "timepoints"))
+        return _make_xarray_panel(obj, dims=("instances", "variables", "timepoints"))
 
     convert_dict[("xarray_panel", "xarray_panel", "Panel")] = convert_identity
     convert_dict[("xarray_panel", "numpy3D", "Panel")] = from_xarray_panel_to_numpy3d

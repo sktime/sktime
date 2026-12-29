@@ -1701,9 +1701,9 @@ class PanelXarray(ScitypePanel):
 
     Axes are ordered as in numpy3D (instances, variables, time points).
     Dimension names are arbitrary. Each axis has unique labels or an implicit
-    range index. All instances share a monotonically increasing time index
-    of integers, datetimes or periods. Auxiliary coordinates and attributes
-    are not part of the panel representation.
+    range index. Case labels must not be missing. All instances share a
+    monotonically increasing time index of integers, datetimes or periods.
+    Auxiliary coordinates and attributes are not part of the panel representation.
     """
 
     _tags = {
@@ -1735,6 +1735,9 @@ class PanelXarray(ScitypePanel):
             msg = f"{var_name} must have unique, single-level dimension indexes"
             return _ret(False, msg, None, return_metadata)
         cases, features, time = axes
+        if cases.hasnans:
+            msg = f"{var_name} must not have missing case labels"
+            return _ret(False, msg, None, return_metadata)
         if not is_in_valid_index_types(time) or not time.is_monotonic_increasing:
             msg = f"{var_name} must have a valid increasing time index"
             return _ret(False, msg, None, return_metadata)
