@@ -84,6 +84,29 @@ def test_check_estimator_does_not_raise(estimator_class):
     check_estimator(estimator_instance, raise_exceptions=True, verbose=False)
 
 
+@pytest.mark.parametrize("raise_exceptions", [False, True])
+def test_check_estimator_reports_skips(raise_exceptions, capsys):
+    """A skipped check is reported without skipping the enclosing test."""
+    skipped = (
+        "test_predict_time_index_in_sample_full"
+        "[ForecastKnownValues-0-y:1cols-datetime-timedelta-True]"
+    )
+    passed = "test_constructor[ForecastKnownValues]"
+
+    results = check_estimator(
+        ForecastKnownValues,
+        fixtures_to_run=[skipped, passed],
+        raise_exceptions=raise_exceptions,
+    )
+
+    assert results.keys() == {skipped, passed}
+    assert results[skipped].startswith("SKIPPED: ForecastingHorizon with timedelta")
+    assert results[passed] == "PASSED"
+    output = capsys.readouterr().out
+    assert f"SKIPPED: {skipped} (ForecastingHorizon with timedelta" in output
+    assert "FAILED:" not in output
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.utils", "sktime.tests"])
     and not run_test_for_class(ExponentTransformer),

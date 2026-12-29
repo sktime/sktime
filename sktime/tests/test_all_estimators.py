@@ -426,11 +426,11 @@ class QuickTester(_QuickTester):
 
             keys are test/fixture strings, identical as in pytest,
             e.g., ``test[fixture]``;
-            entries are the string ``"PASSED"`` if the test passed,
-            or the exception raised if the test did not pass.
+            Entries are ``"PASSED"`` for passed tests, ``"SKIPPED: <reason>"``
+            for skipped tests, or the exception for failed tests.
 
-            ``results`` is returned only if all tests pass,
-            or ``raise_exceptions=False``.
+            When ``raise_exceptions=True``, failed tests raise immediately.
+            Skipped tests are still included in the results.
 
         Raises
         ------
