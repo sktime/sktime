@@ -403,18 +403,20 @@ def test_trend_forecaster_update_column_alignment():
     not run_test_for_class(TrendForecaster),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_trend_forecaster_update_ndarray_appends():
-    """Test updating with a raw ndarray appends instead of overwriting 0..n-1."""
+@pytest.mark.parametrize("update_params", [True, False])
+def test_trend_forecaster_update_ndarray_appends(update_params):
+    """Test updating with a raw ndarray appends and preserves ndarray output."""
     y_fit = np.array([0.0, 1.0, 2.0, 3.0])
     y_upd = np.array([4.0, 5.0])
 
     f = TrendForecaster().fit(y_fit, fh=[1])
-    f.update(y_upd)
+    f.update(y_upd, update_params=update_params)
 
     assert f._cur_y.shape == (6, 1)
     np.testing.assert_allclose(f.regressor_.coef_, [1.0])
     np.testing.assert_allclose(f.regressor_.intercept_, 0.0, atol=1e-12)
     assert f.cutoff[0] == 5
+    assert isinstance(f.predict(), np.ndarray)
 
 
 @pytest.mark.skipif(

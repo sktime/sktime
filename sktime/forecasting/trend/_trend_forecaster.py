@@ -144,7 +144,17 @@ class TrendForecaster(BaseForecaster):
                 index = pd.RangeIndex(
                     start=start, stop=start + len(y) * step, step=step
                 )
-                y = pd.DataFrame(y, index=index, columns=cur_y.columns)
+                from sktime.datatypes import check_is_scitype
+
+                valid, _, orig_metadata = check_is_scitype(
+                    y, scitype="Series", return_metadata=[]
+                )
+                y_df = pd.DataFrame(y, index=index, columns=cur_y.columns)
+                result = super().update(y=y_df, X=X, update_params=update_params)
+                if valid:
+                    self._y_metadata = orig_metadata
+                    self._y_mtype_last_seen = orig_metadata["mtype"]
+                return result
         return super().update(y=y, X=X, update_params=update_params)
 
     def _update(self, y, X=None, update_params=True):
