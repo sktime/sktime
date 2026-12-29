@@ -97,3 +97,26 @@ pt_unit_test_probas = np.array(
         ],
     ]
 )
+
+
+def test_seeded_ties_in_early_decisions():
+    """Unique winners must not affect random tie breaking or decision counts."""
+    clf = ProbabilityThresholdEarlyClassifier(
+        classification_points=[4, 6, 8],
+        estimator=TimeSeriesForestClassifier(n_estimators=2),
+        probability_threshold=0.5,
+        consecutive_predictions=2,
+        random_state=5,
+    )
+    X = np.random.RandomState(0).normal(size=(12, 1, 8))
+    clf.fit(X, np.arange(12) % 3)
+    probs = np.array([[0.1, 0.8, 0.1], [0.5, 0, 0.5], [0.4, 0.3, 0.3], [0, 0.5, 0.5]])
+    rng = np.random.RandomState(5)
+    winners = [1, rng.choice([0, 2]), 0, rng.choice([1, 2])]
+
+    first, state = clf.decide_prediction_safety(X[:4, :, :4], probs, None)
+    assert first == [False] * 4
+    assert [s[2] for s in state] == winners
+    second, state = clf.decide_prediction_safety(X[:4, :, :6], probs, state)
+    assert second == [True, True, False, True]
+    assert [s[1] for s in state] == [2, 2, 0, 2]
