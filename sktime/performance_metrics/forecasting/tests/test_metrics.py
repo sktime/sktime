@@ -882,3 +882,45 @@ def test_mase_sample_weight():
     # (0.0 + 1.5) / 2 = 0.75
     loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
     assert np.isclose(loss, 0.75)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("relative_to", ["y_true", "y_pred"])
+def test_median_absolute_percentage_error_horizon_weight(relative_to):
+    """Check weighted MdAPE takes its denominator from the same argument.
+
+    Regression test for #12613. The ``horizon_weight`` branch of
+    ``median_absolute_percentage_error`` passed ``y_pred`` and ``y_true`` to
+    ``_percentage_error`` in the opposite order to the unweighted branch, so
+    ``relative_to`` was inverted as soon as weights were given.
+    """
+    from sktime.performance_metrics.forecasting import (
+        median_absolute_percentage_error,
+    )
+
+    y_true = np.array([100.0, 100.0, 100.0])
+    y_pred_a = np.array([70.0, 80.0, 90.0])
+    y_pred_b = np.array([115.0, 125.0, 135.0])
+
+    # uniform weights must not change the value, and so not the ranking either
+    uniform = np.ones(3)
+    for y_pred in (y_pred_a, y_pred_b):
+        unweighted = median_absolute_percentage_error(
+            y_true, y_pred, relative_to=relative_to
+        )
+        weighted = median_absolute_percentage_error(
+            y_true, y_pred, horizon_weight=uniform, relative_to=relative_to
+        )
+        assert weighted == pytest.approx(unweighted)
+
+    # non-uniform weights: denominator still comes from relative_to
+    y_pred = np.array([50.0, 150.0, 200.0])
+    horizon_weight = np.array([1.0, 1.0, 10.0])
+    expected = 1.0 if relative_to == "y_true" else 0.5
+    weighted = median_absolute_percentage_error(
+        y_true, y_pred, horizon_weight=horizon_weight, relative_to=relative_to
+    )
+    assert weighted == pytest.approx(expected)
