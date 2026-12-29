@@ -184,6 +184,8 @@ def test_DynamicFactor_default_full_output_no_futurewarning():
         DynamicFactor().fit(y, fh=[1, 2, 3])
 
     future_warnings = [
-        w for w in caught if issubclass(w.category, FutureWarning) and "full_output" in str(w.message)
+        w
+        for w in caught
+        if issubclass(w.category, FutureWarning) and "full_output" in str(w.message)
     ]
     assert len(future_warnings) == 0
