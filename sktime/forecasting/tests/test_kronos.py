@@ -195,20 +195,27 @@ def test_kronos_sparse_horizon_session_break(monkeypatch):
     result = model.predict(fh=future)
     pd.testing.assert_index_equal(result.index, future)
     np.testing.assert_array_equal(result["close"], [101.0, 102.0])
-    with pytest.raises(ValueError, match="training grid"):
+    with pytest.raises(ValueError, match="at most 12"):
         model.predict(fh=[1, 13])
 
 
-def test_kronos_sparse_horizon_off_anchor(monkeypatch):
-    """A Saturday cutoff leaves Monday as the first business-day forecast."""
-    index = pd.DatetimeIndex(["2025-01-13", "2025-01-16", "2025-01-18"])
+@pytest.mark.parametrize(
+    "cutoff,freq,first",
+    [
+        ("2025-01-18", "B", "2025-01-20"),
+        ("2025-01-19 20:00", pd.offsets.BusinessHour(), "2025-01-20 10:00"),
+    ],
+)
+def test_kronos_sparse_horizon_off_anchor(monkeypatch, cutoff, freq, first):
+    """Step one from a weekend differs for business days and business hours."""
+    index = pd.DatetimeIndex(["2025-01-13", "2025-01-16", cutoff])
     monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
     model = KronosForecaster().fit(pd.Series([1.0, 2.0, 3.0], index=index))
-    fh = ForecastingHorizon([1, 3], is_relative=True, freq="B")
+    fh = ForecastingHorizon([1, 3], is_relative=True, freq=freq)
     grid, positions = model._prediction_grid(fh, fh.to_absolute_index(model.cutoff))
-    expected = pd.date_range("2025-01-20", periods=3, freq="B")
+    expected = pd.date_range(first, periods=3, freq=freq)
     pd.testing.assert_index_equal(grid, expected)
     np.testing.assert_array_equal(positions, [0, 2])
-    too_far = ForecastingHorizon([4], is_relative=True, freq="B")
-    with pytest.raises(ValueError, match="training grid"):
+    too_far = ForecastingHorizon([4], is_relative=True, freq=freq)
+    with pytest.raises(ValueError, match="at most 3"):
         model._prediction_grid(too_far, too_far.to_absolute_index(model.cutoff))

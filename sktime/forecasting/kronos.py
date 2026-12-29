@@ -348,7 +348,13 @@ class KronosForecaster(BaseForecaster):
         limit = self.max_context_
         if len(y_index) > limit:
             raise ValueError(f"Kronos can decode at most {limit} future bars.")
-        if isinstance(x_index, pd.DatetimeIndex):
+        # Use the horizon's own offset arithmetic for integer steps below.
+        # Rolling a weekend cutoff to the next opening time can give a
+        # different timestamp from advancing it by one business hour.
+        relative_steps = fh.is_relative and pd.api.types.is_integer_dtype(
+            fh.to_pandas().dtype
+        )
+        if isinstance(x_index, pd.DatetimeIndex) and not relative_steps:
             freq = x_index.freq or fh.freq
             if freq is None:
                 return y_index, slice(None)
