@@ -5,6 +5,7 @@
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
 
+from sktime.forecasting.auto_reg import AutoREG
 from sktime.forecasting.compose import ForecastByLevel, TransformedTargetForecaster
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_selection import ForecastingGridSearchCV
@@ -12,6 +13,7 @@ from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.reconcile import ReconcilerForecaster
 from sktime.forecasting.sarimax import SARIMAX
 from sktime.forecasting.trend import PolynomialTrendForecaster
+from sktime.forecasting.varmax import VARMAX
 from sktime.split import ExpandingWindowSplitter
 from sktime.tests.test_switch import run_test_module_changed
 from sktime.utils._testing.hierarchical import _make_hierarchical
@@ -238,16 +240,17 @@ def test_statsmodels_adapter_update_refits(forecaster):
 
 
 @pytest.mark.skipif(
-    not run_test_module_changed("sktime.forecasting.base")
+    not run_test_module_changed(
+        ["sktime.forecasting.base", "sktime.forecasting.varmax"]
+    )
     or not _check_soft_dependencies("statsmodels", severity="none"),
-    reason="run only if base module has changed and statsmodels is present",
+    reason="run only if base or varmax has changed and statsmodels is present",
 )
 def test_varmax_refit_keeps_data_from_update_without_refit():
     """Data passed with update_params=False must be used by a later refit."""
     from pandas.testing import assert_frame_equal
 
     from sktime.datasets import load_longley
-    from sktime.forecasting.varmax import VARMAX
 
     _, X = load_longley()
     y, X = X[["UNEMP", "ARMED"]], X[["GNP"]]
@@ -261,14 +264,15 @@ def test_varmax_refit_keeps_data_from_update_without_refit():
 
 
 @pytest.mark.skipif(
-    not run_test_module_changed("sktime.forecasting.base")
+    not run_test_module_changed(
+        ["sktime.forecasting.base", "sktime.forecasting.auto_reg"]
+    )
     or not _check_soft_dependencies("statsmodels", severity="none"),
-    reason="run only if base module has changed and statsmodels is present",
+    reason="run only if base or auto_reg has changed and statsmodels is present",
 )
 def test_autoreg_update_does_not_duplicate_fitted_param_names():
     """Refitting in update must not add the parameter names a second time."""
     from sktime.datasets import load_airline
-    from sktime.forecasting.auto_reg import AutoREG
 
     y = load_airline()
     forecaster = AutoREG(lags=2).fit(y[:-12], fh=[1])
