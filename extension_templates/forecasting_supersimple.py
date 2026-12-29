@@ -139,8 +139,11 @@ class MyForecaster(BaseForecaster):
               the method should handle single-column and multi-column y appropriately
 
         fh : guaranteed to be ForecastingHorizon or None, optional (default=None)
-            The forecasting horizon with the steps ahead to to predict.
-            Required (non-optional) here.
+            The forecasting horizon with the steps ahead to predict.
+            Required (non-optional) here if self.get_tag("requires-fh-in-fit")==True
+            Otherwise, if not passed in _fit, guaranteed to be passed in _predict
+            None if not passed, ForecastingHorizon otherwise.
+
         X : pd.DataFrame, optional (default=None)
             Exogeneous time series to fit to.
 
@@ -180,8 +183,10 @@ class MyForecaster(BaseForecaster):
 
         Parameters
         ----------
-        fh : guaranteed to be ForecastingHorizon or None, optional (default=None)
-            The forecasting horizon with the steps ahead to to predict.
+        fh : guaranteed to be ForecastingHorizon
+            The forecasting horizon with the steps ahead to predict.
+            Always guaranteed to be passed here.
+
         X : pd.DataFrame, optional (default=None)
             Exogenous time series
 

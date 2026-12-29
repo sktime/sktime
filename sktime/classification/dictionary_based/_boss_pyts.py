@@ -91,6 +91,17 @@ class BOSSVSClassifierPyts(_PytsAdapter, BaseClassifier):
     vocabulary_ : dict
         A mapping of feature indices to terms.
 
+    Examples
+    --------
+    >>> from sktime.classification.dictionary_based import BOSSVSClassifierPyts
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, y_train = load_unit_test(split="train", return_X_y=True)
+    >>> X_test, y_test = load_unit_test(split="test", return_X_y=True)
+    >>> clf = BOSSVSClassifierPyts()  # doctest: +SKIP
+    >>> clf.fit(X_train, y_train)  # doctest: +SKIP
+    BOSSVSClassifierPyts(...)
+    >>> y_pred = clf.predict(X_test)  # doctest: +SKIP
+
     References
     ----------
     .. [1] P. Schäfer, "Scalable Time Series Classification". Data Mining and
@@ -112,7 +123,6 @@ class BOSSVSClassifierPyts(_PytsAdapter, BaseClassifier):
         # CI and test flags
         # -----------------
         "tests:libs": ["sktime.base.adapters._pyts"],
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     # defines the name of the attribute containing the pyts estimator

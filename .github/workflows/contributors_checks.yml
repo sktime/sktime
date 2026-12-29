@@ -8,6 +8,9 @@ on:
     paths:
       - '.all-contributorsrc'
 
+permissions:
+  contents: read
+
 jobs:
   json-integrity-check:
     runs-on: ubuntu-latest

@@ -31,7 +31,7 @@ def test_arar_forecaster_simple():
 
     # Check predictions
     assert isinstance(y_pred, pd.Series)
-    assert len(y_pred) == len(fh)
+    assert len(y_pred) == fh
     assert all(np.isfinite(y_pred))
 
 
@@ -54,7 +54,7 @@ def test_arar_forecaster_with_params():
 
     # Check predictions
     assert isinstance(y_pred, pd.Series)
-    assert len(y_pred) == len(fh)
+    assert len(y_pred) == fh
 
 
 @pytest.mark.skipif(
@@ -77,7 +77,7 @@ def test_arar_forecaster_prediction_intervals():
 
     # Check prediction intervals
     assert isinstance(pred_int, pd.DataFrame)
-    assert pred_int.shape[0] == len(fh)
+    assert pred_int.shape[0] == fh
     assert pred_int.shape[1] == len(coverage) * 2  # lower and upper for each coverage
 
     # Check that lower bounds are less than upper bounds
@@ -105,7 +105,7 @@ def test_arar_forecaster_quantiles():
 
     # Check quantiles
     assert isinstance(quantiles, pd.DataFrame)
-    assert quantiles.shape[0] == len(fh)
+    assert quantiles.shape[0] == fh
 
     # Check that quantiles are ordered (0.05 <= 0.5 <= 0.95)
     var_name = y.name if y.name is not None else 0
@@ -132,7 +132,7 @@ def test_arar_forecaster_short_series():
 
     # Check predictions
     assert isinstance(y_pred, pd.Series)
-    assert len(y_pred) == len(fh)
+    assert len(y_pred) == fh
     assert all(np.isfinite(y_pred))
 
 
