@@ -48,6 +48,21 @@ class CtwDistTslearn(_TslearnPwTrafoAdapter, BasePairwiseTransformerPanel):
     ----------
     .. [1] F. Zhou and F. Torre, "Canonical time warping for alignment of
        human behavior". NIPS 2009.
+
+    Examples
+    --------
+    Compute pairwise distances between two sensor recordings, each with
+    two channels and five time points. This example requires ``tslearn``.
+
+    >>> import numpy as np
+    >>> from sktime.dists_kernels.ctw import CtwDistTslearn
+    >>> X = np.array([
+    ...     [[0, 1, 2, 1, 0], [0, 0, 1, 2, 1]],
+    ...     [[0, 1, 2, 2, 0], [0, 0, 1, 2, 1]],
+    ... ])
+    >>> CtwDistTslearn().transform(X)  # doctest: +SKIP
+    array([[0., 1.],
+           [1., 0.]])
     """
 
     _tags = {
