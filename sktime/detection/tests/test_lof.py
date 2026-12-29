@@ -121,3 +121,26 @@ def test_sublof_does_not_mutate_input():
     _ = model.fit_transform(X)
 
     pd.testing.assert_frame_equal(X, X_original)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(SubLOF),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "freq,window_size",
+    [("M", 5), ("2M", 5), ("D", 5), ("D", datetime.timedelta(days=5))],
+)
+def test_predict_period_index(freq, window_size):
+    """Test that a PeriodIndex gives the same detections as other index types."""
+    values = [0, 0, 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 100, 0]
+    index = pd.period_range("2000-01-01", periods=len(values), freq=freq)
+    X = pd.DataFrame(values, index=index)
+    X_original = X.copy()
+
+    model = SubLOF(3, window_size=window_size, novelty=True)
+    model.fit(X)
+    y_actual = model.predict(X)
+
+    pd.testing.assert_frame_equal(y_actual, pd.DataFrame({"ilocs": [2, 7, 13]}))
+    pd.testing.assert_frame_equal(X, X_original)

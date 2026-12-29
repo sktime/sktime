@@ -187,7 +187,10 @@ class SubLOF(BaseDetector):
             "n_jobs": self.n_jobs,
         }
 
-        intervals = self._split_into_intervals(X.index, self.window_size)
+        index, window_size = self._coerce_period_index(X.index, self.window_size)
+        X = X.set_axis(index, axis=0)
+
+        intervals = self._split_into_intervals(index, window_size)
         self.models = {
             interval: LocalOutlierFactor(**model_params) for interval in intervals
         }
@@ -195,6 +198,23 @@ class SubLOF(BaseDetector):
         for interval, model in self.models.items():
             mask = (X.index >= interval.left) & (X.index < interval.right)
             model.fit(X.loc[mask])
+
+    @staticmethod
+    def _coerce_period_index(index, window_size):
+        """Replace a PeriodIndex, which cannot be used as interval bounds.
+
+        With an integer ``window_size``, periods are replaced by their integer
+        ordinals, and ``window_size`` is rescaled to be a number of periods.
+        Otherwise, periods are replaced by their start timestamps.
+        Other index types are returned unchanged.
+        """
+        if not isinstance(index, pd.PeriodIndex):
+            return index, window_size
+
+        if isinstance(window_size, int):
+            return pd.Index(index.asi8), window_size * index.freq.n
+
+        return index.to_timestamp(), window_size
 
     @staticmethod
     def _split_into_intervals(x, interval_size):
@@ -232,6 +252,7 @@ class SubLOF(BaseDetector):
         if isinstance(X, pd.Series):
             X = X.to_frame()
         X = X.copy()
+        X.index, _ = self._coerce_period_index(X.index, self.window_size)
         X["__id"] = pd.RangeIndex(len(X))
 
         y_all = []
