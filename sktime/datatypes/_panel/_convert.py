@@ -1216,3 +1216,52 @@ if _check_soft_dependencies("gluonts", severity="none"):
         convert_dict,
         mtype_universe=MTYPE_LIST_PANEL,
     )
+
+
+if _check_soft_dependencies("xarray", severity="none"):
+    import xarray as xr
+
+    def from_xarray_panel_to_multiindex(obj, store=None):
+        """Lay out each instance in time order, keeping its coordinate labels."""
+        cases, features, time = [obj.get_index(dim) for dim in obj.dims]
+        index = pd.MultiIndex.from_product([cases, time])
+        values = obj.to_numpy().transpose(0, 2, 1)
+        return pd.DataFrame(
+            values.reshape(len(index), len(features)), index=index, columns=features
+        )
+
+    def from_multiindex_to_xarray_panel(obj, store=None):
+        """Require a shared time axis and retain first-seen instance order."""
+        cases = obj.index.unique(0)
+        time = obj.index.unique(1)
+        if len(obj) != len(cases) * len(time) or not obj.index.is_unique:
+            raise ValueError("All instances must share the same unique time index")
+        index = pd.MultiIndex.from_product([cases, time])
+        values = obj.reindex(index).to_numpy()
+        values = values.reshape(len(cases), len(time), len(obj.columns))
+        dims = (cases.name, obj.columns.name, time.name)
+        if None in dims or len(set(dims)) != 3:
+            dims = ("instances", "variables", "timepoints")
+        coords = [cases, obj.columns, time]
+        return xr.DataArray(
+            values.transpose(0, 2, 1),
+            dims=dims,
+            coords=[idx.rename(dim) for idx, dim in zip(coords, dims)],
+        )
+
+    def from_xarray_panel_to_numpy3d(obj, store=None):
+        return obj.to_numpy()
+
+    def from_numpy3d_to_xarray_panel(obj, store=None):
+        return xr.DataArray(obj, dims=("instances", "variables", "timepoints"))
+
+    convert_dict[("xarray_panel", "xarray_panel", "Panel")] = convert_identity
+    convert_dict[("xarray_panel", "numpy3D", "Panel")] = from_xarray_panel_to_numpy3d
+    convert_dict[("numpy3D", "xarray_panel", "Panel")] = from_numpy3d_to_xarray_panel
+    convert_dict[("pd-multiindex", "xarray_panel", "Panel")] = (
+        from_multiindex_to_xarray_panel
+    )
+    convert_dict[("xarray_panel", "pd-multiindex", "Panel")] = (
+        from_xarray_panel_to_multiindex
+    )
+    _extend_conversions("xarray_panel", "pd-multiindex", convert_dict)

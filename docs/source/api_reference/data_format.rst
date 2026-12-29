@@ -123,6 +123,7 @@ The ``Panel`` mtype represents a flat collection of time series.
 
     PanelPdMultiIndex
     PanelNp3D
+    PanelXarray
     PanelDfList
     PanelDask
     PanelPolarsEager

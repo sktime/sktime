@@ -577,3 +577,50 @@ class _PanelUnivEqsplLossyPdMultiindex(_PanelUnivEqsplLossy):
 
         X = pd.DataFrame(index=X_multiindex, data=list(range(0, 9)), columns=["var_0"])
         return X
+
+
+def _make_xarray_panel(data):
+    import xarray as xr
+
+    return xr.DataArray(
+        data,
+        dims=("instances", "variables", "timepoints"),
+        coords=[
+            range(data.shape[0]),
+            [f"var_{i}" for i in range(data.shape[1])],
+            range(data.shape[2]),
+        ],
+    )
+
+
+class _PanelMultivEqsplXarray(_PanelMultivEqspl):
+    _tags = {
+        "mtype": "xarray_panel",
+        "python_dependencies": "xarray",
+        "lossy": False,
+    }
+
+    def build(self):
+        return _make_xarray_panel(_PanelMultivEqsplNumpy3D().build())
+
+
+class _PanelUnivEqsplXarray(_PanelUnivEqspl):
+    _tags = {
+        "mtype": "xarray_panel",
+        "python_dependencies": "xarray",
+        "lossy": False,
+    }
+
+    def build(self):
+        return _make_xarray_panel(_PanelUnivEqsplNumpy3D().build())
+
+
+class _PanelUnivEqsplOneSeriesXarray(_PanelUnivEqsplOneSeries):
+    _tags = {
+        "mtype": "xarray_panel",
+        "python_dependencies": "xarray",
+        "lossy": False,
+    }
+
+    def build(self):
+        return _make_xarray_panel(_PanelUnivEqsplOneSeriesNumpy3D().build())
