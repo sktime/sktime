@@ -29,8 +29,11 @@ def test_interval_based_does_not_use_global_numpy_rng(estimator):
     params = dict(test_params[0] if isinstance(test_params, list) else test_params)
 
     np.random.seed(0)
-    before = np.random.get_state()[1].copy()
+    before = np.random.get_state()
     ClassifierFitPredict().run(estimator(**params))
-    after = np.random.get_state()[1].copy()
+    after = np.random.get_state()
 
-    assert np.array_equal(before, after)
+    # compare the whole state, including the position inside the key array
+    assert before[0] == after[0]
+    assert np.array_equal(before[1], after[1])
+    assert before[2:] == after[2:]
