@@ -4579,6 +4579,15 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "ibaadm",
+      "name": "Ibaad Muhammad",
+      "avatar_url": "https://avatars.githubusercontent.com/ibaadm",
+      "profile": "https://github.com/ibaadm",
+      "contributions": [
+        "doc"
+      ]
     }
   ]
 }
