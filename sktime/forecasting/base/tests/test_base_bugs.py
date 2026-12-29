@@ -10,6 +10,7 @@ from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_selection import ForecastingGridSearchCV
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.reconcile import ReconcilerForecaster
+from sktime.forecasting.sarimax import SARIMAX
 from sktime.forecasting.trend import PolynomialTrendForecaster
 from sktime.split import ExpandingWindowSplitter
 from sktime.tests.test_switch import run_test_module_changed
@@ -206,3 +207,31 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base module has changed and statsmodels is present",
+)
+@pytest.mark.parametrize(
+    "forecaster", [ExponentialSmoothing(trend="add"), SARIMAX(order=(1, 0, 0))]
+)
+def test_statsmodels_adapter_update_refits(forecaster):
+    """Regression test for statsmodels forecasters ignoring new data in update.
+
+    With ``update_params=True``, ``update`` advanced the cutoff but kept the model
+    fitted on the old data. It should give the same result as ``fit`` on all data.
+    """
+    from pandas.testing import assert_series_equal
+
+    from sktime.datasets import load_longley
+
+    y, X = load_longley()
+    X = X[["GNP"]]
+
+    updated = forecaster.clone().fit(y[:10], X=X[:10], fh=[1, 2])
+    updated.update(y[10:14], X=X[10:14], update_params=True)
+    refitted = forecaster.clone().fit(y[:14], X=X[:14], fh=[1, 2])
+
+    assert_series_equal(updated.predict(X=X[14:]), refitted.predict(X=X[14:]))
