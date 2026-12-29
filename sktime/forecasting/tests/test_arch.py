@@ -14,6 +14,30 @@ from sktime.tests.test_switch import run_test_for_class
     not run_test_for_class(ARCH),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_arch_bootstrap_seed_and_reindex():
+    """An integer seed should match a fresh RandomState for either reindex setting."""
+    y = pd.Series(np.random.default_rng(42).normal(size=250))
+    forecasts = []
+    for reindex, seed in [(False, 42), (True, np.random.RandomState(42))]:
+        model = ARCH(
+            mean="Zero",
+            vol="ARCH",
+            p=1,
+            method="bootstrap",
+            random_state=seed,
+            reindex=reindex,
+        )
+        model.fit(y)
+        forecasts.append(model.predict_var(fh=[1, 3]))
+
+    pd.testing.assert_index_equal(forecasts[0].index, pd.Index([250, 252]))
+    pd.testing.assert_series_equal(forecasts[0], forecasts[1])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ARCH),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_ARCH_against_arch_model():
     """
     Compare sktime's ARCH implementation against direct arch_model from arch package.
@@ -183,3 +207,33 @@ def test_ARCH_with_exogenous():
 
     # Compare predictions - should be very close
     assert np.allclose(skt_pred.values, arch_pred.mean.iloc[-1, :3].values, rtol=1e-5)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ARCH),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("name", ["net income", 7, None])
+def test_arch_interval_columns(name):
+    """Keep the series name and label each lower/upper pair in coverage order."""
+    y = pd.Series(np.random.default_rng(42).normal(size=100), name=name)
+    model = ARCH(mean="Zero", vol="ARCH", p=1, method="analytic")
+    model.fit(y)
+    coverage = [0.9, 0.8]
+    result = model.predict_interval(fh=[1, 3], coverage=coverage)
+
+    expected = pd.MultiIndex.from_product(
+        [[0 if name is None else name], coverage, ["lower", "upper"]]
+    )
+    pd.testing.assert_index_equal(result.columns, expected)
+    pd.testing.assert_index_equal(result.index, pd.Index([100, 102]))
+    lower90, upper90, lower80, upper80 = result.to_numpy().T
+    assert (lower90 < lower80).all()
+    assert (lower80 < upper80).all()
+    assert (upper80 < upper90).all()
+
+    # For coverage just below one the bounds should still be finite.
+    wide = model.predict_interval(fh=[1, 3], coverage=[np.nextafter(1.0, 0.0)])
+    assert np.isfinite(wide.to_numpy()).all()
+    assert (wide.iloc[:, 0].to_numpy() < lower90).all()
+    assert (wide.iloc[:, 1].to_numpy() > upper90).all()

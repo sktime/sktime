@@ -5,9 +5,6 @@
 __author__ = ["Vasudeva-bit", "SzymonStolarski"]
 __all__ = ["ARCH"]
 
-import itertools
-from collections import OrderedDict
-
 import numpy as np
 import pandas as pd
 import scipy.stats as stats
@@ -125,8 +122,8 @@ class ARCH(BaseForecaster):
         Custom random number generator to use in simulation-based forecasts.
         Must produce random samples using the syntax rng(size) where size the
         2-element tuple (simulations, horizon).
-    random_state : RandomState, optional
-        NumPy RandomState instance to use when method is 'bootstrap'
+    random_state : int or RandomState, optional
+        Seed or NumPy RandomState instance to use when method is 'bootstrap'.
     reindex : bool, optional
         Whether to reindex the forecasts to have the same dimension as the series
         being forecast. Prior to 4.18 this was the default. As of 4.19 this is now
@@ -272,9 +269,6 @@ class ARCH(BaseForecaster):
         self._cur_y = y
         self._cur_X = X
         from arch import arch_model as _ARCH
-        from arch.__future__ import reindexing
-
-        reindexing._warn_for_future_reindexing = False
 
         if fh:
             self._horizon = fh
@@ -339,6 +333,11 @@ class ARCH(BaseForecaster):
         else:
             x = None
 
+        # arch 9 validates random_state even for analytic forecasts.
+        random_state = self.random_state
+        if isinstance(random_state, (int, np.integer)):
+            random_state = np.random.RandomState(random_state)
+
         ArchResultObject = self._fitted_forecaster.forecast(
             x=x,
             horizon=end,
@@ -348,7 +347,7 @@ class ARCH(BaseForecaster):
             method=self.method,
             simulations=self.simulations,
             rng=self.rng,
-            random_state=self.random_state,
+            random_state=random_state,
             reindex=self.reindex,
         )
         full_range = pd.RangeIndex(start=1, stop=end + 1)
@@ -428,61 +427,16 @@ class ARCH(BaseForecaster):
         std_err = np.sqrt(self._predict_var(fh=fh, X=X).values)
         mean_forecast = self._predict(fh=fh, X=X).values
 
-        abs_idx = fh.to_absolute_int(self._cur_y.index[-1], self.cutoff)
-
-        y_col_name = self._cur_y.name
-        df_list = []
+        bounds = []
         for confidence in coverage:
-            alpha = 1 - confidence
-            z_critical = stats.norm.ppf(1 - (alpha) / 2)
-            lower_int = mean_forecast - (z_critical * std_err)
-            upper_int = mean_forecast + (z_critical * std_err)
-            lower_df = pd.DataFrame(
-                lower_int,
-                columns=[
-                    f"{y_col_name} {alpha} lower" if y_col_name else f"0 {alpha} lower"
-                ],
-            )
-            upper_df = pd.DataFrame(
-                upper_int,
-                columns=[
-                    f"{y_col_name} {alpha} upper" if y_col_name else f"0 {alpha} upper"
-                ],
-            )
-            df_list.append(pd.concat((lower_df, upper_df), axis=1))
-        concat_df = pd.concat(df_list, axis=1)
-        concat_df_columns = list(
-            OrderedDict.fromkeys(
-                [
-                    col_df
-                    for col in (y_col_name if y_col_name else "0")
-                    for col_df in concat_df.columns
-                    if col in col_df
-                ]
-            )
-        )
-        df = concat_df[concat_df_columns]
-        df = pd.DataFrame(
-            df.values,
-            columns=pd.MultiIndex.from_tuples([col.split(" ") for col in df]),
-            index=abs_idx.to_pandas(),
-        )
-        final_columns = list(
-            itertools.product(
-                *[
-                    [y_col_name if y_col_name else 0],
-                    coverage,
-                    df.columns.get_level_values(2).unique(),
-                ]
-            )
-        )
-        df = pd.DataFrame(
-            df.values,
-            columns=pd.MultiIndex.from_tuples(final_columns),
-        )
-        df.index = fh.to_absolute_index(self.cutoff)
+            half_width = stats.norm.isf((1 - confidence) / 2) * std_err
+            bounds.extend([mean_forecast - half_width, mean_forecast + half_width])
 
-        return df
+        return pd.DataFrame(
+            np.column_stack(bounds),
+            index=fh.to_absolute_index(self.cutoff),
+            columns=self._get_columns(method="predict_interval", coverage=coverage),
+        )
 
     def _predict_var(self, fh=None, X=None, cov=False):
         """Compute/return variance forecasts.
