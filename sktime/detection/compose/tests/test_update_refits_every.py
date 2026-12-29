@@ -1,5 +1,7 @@
 """Tests for UpdateRefitsEveryDetector."""
 
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -306,7 +308,9 @@ def test_timedelta_refit_interval_with_dates():
     X = pd.DataFrame({"a": range(13)}, index=dates, dtype=float)
 
     refit_interval = pd.Timedelta("3h")
-    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
+    detector = UpdateRefitsEveryDetector(
+        _RecordingDetector(), refit_interval=refit_interval
+    )
     detector.fit(X.iloc[:10])
     inner = detector.detector_
 
@@ -362,7 +366,9 @@ def test_timedelta_refit_interval_with_integer_index_raises():
     X = pd.DataFrame({"a": range(10)}, dtype=float)
 
     refit_interval = pd.Timedelta("3h")
-    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
+    detector = UpdateRefitsEveryDetector(
+        _RecordingDetector(), refit_interval=refit_interval
+    )
     with pytest.raises(ValueError, match="DatetimeIndex"):
         detector.fit(X)
 
@@ -405,7 +411,9 @@ def test_invalid_refit_interval_raises(refit_interval):
     """A negative, float, string or bool refit_interval raises in fit."""
     X = pd.DataFrame({"a": range(10)}, dtype=float)
 
-    detector = UpdateRefitsEveryDetector(_RecordingDetector(), refit_interval)
+    detector = UpdateRefitsEveryDetector(
+        _RecordingDetector(), refit_interval=refit_interval
+    )
     with pytest.raises(ValueError, match="refit_interval"):
         detector.fit(X)
 
@@ -500,3 +508,27 @@ def test_y_without_ilocs_raises(y0, y_bad):
     with pytest.raises(ValueError, match="'ilocs' column"):
         detector.update(X.iloc[10:13], y_bad)
     pd.testing.assert_frame_equal(detector._X_pool, X.iloc[:10])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UpdateRefitsEveryDetector),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_datetime_timedelta_refit_interval_is_time_span():
+    """A datetime.timedelta refit_interval works like a pd.Timedelta."""
+    dates = pd.date_range("2020-01-01", periods=13, freq="h")
+    X = pd.DataFrame({"a": range(13)}, index=dates, dtype=float)
+
+    detector = UpdateRefitsEveryDetector(
+        _RecordingDetector(), refit_interval=timedelta(hours=3)
+    )
+    detector.fit(X.iloc[:10])
+    inner = detector.detector_
+
+    # 2 hours since the last refit, 2h < 3h, so detector_ is updated
+    detector.update(X.iloc[10:12])
+    assert detector.detector_ is inner
+
+    # 3 hours since the last refit, so it refits
+    detector.update(X.iloc[12:13])
+    assert detector.detector_ is not inner

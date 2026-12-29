@@ -2,6 +2,8 @@
 
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 
@@ -27,18 +29,19 @@ class UpdateRefitsEveryDetector(BaseDetector):
     Parameters
     ----------
     detector : sktime detector, i.e., estimator inheriting from BaseDetector
-        the detector to be refit on update
+        the detector to be refit or updated on update
 
-    refit_interval : int, pd.Timedelta or np.timedelta64, optional (default=0)
+    refit_interval : int, pd.Timedelta, np.timedelta64 or datetime.timedelta, default=0
         how much new data must come in after the last refit,
         before ``update`` refits ``detector`` again.
         default = 0, i.e., refits on every ``update``
 
         * if ``int``, the number of rows (time points) stored since the last refit,
           for any index of ``X``
-        * if ``pd.Timedelta`` or ``np.timedelta64``, the time since the last refit,
-          i.e., the last stored index value minus the last index value at the
-          last refit. A ``np.timedelta64`` is converted to ``pd.Timedelta``.
+        * if ``pd.Timedelta``, the time since the last refit, i.e., the last stored
+          index value minus the last index value at the last refit.
+          ``np.timedelta64`` and ``datetime.timedelta`` are converted to
+          ``pd.Timedelta``.
           Only possible if the index of ``X`` seen in ``fit`` is a ``DatetimeIndex``.
 
         Between refits, ``update`` calls ``update`` of the fitted ``detector_``
@@ -118,7 +121,7 @@ class UpdateRefitsEveryDetector(BaseDetector):
     def _fit(self, X, y=None):
         """Fit a clone of ``detector``, then reset the store to ``X`` and ``y``."""
         _check_y(y)
-        # int or pd.Timedelta, np.timedelta64 is converted to pd.Timedelta
+        # int or pd.Timedelta, other timedelta types are converted to pd.Timedelta
         self._refit_interval = _check_refit_interval(self.refit_interval, X.index)
 
         self._refit(X, y)
@@ -243,11 +246,11 @@ class UpdateRefitsEveryDetector(BaseDetector):
 def _check_refit_interval(refit_interval, index):
     """Check ``refit_interval`` against ``index``, return it as int or pd.Timedelta.
 
-    A ``np.timedelta64`` is converted to ``pd.Timedelta``.
+    ``np.timedelta64`` and ``datetime.timedelta`` are converted to ``pd.Timedelta``.
     Raises a ``ValueError`` if ``refit_interval`` does not fit ``index``.
     """
     # np.timedelta64 is a numpy integer type, so convert it before the int check
-    if isinstance(refit_interval, np.timedelta64):
+    if isinstance(refit_interval, (np.timedelta64, timedelta)):
         refit_interval = pd.Timedelta(refit_interval)
 
     if isinstance(refit_interval, bool):
@@ -258,8 +261,9 @@ def _check_refit_interval(refit_interval, index):
 
     if not is_int and not is_timedelta:
         raise ValueError(
-            "UpdateRefitsEveryDetector: refit_interval must be an int, a "
-            f"pd.Timedelta or a np.timedelta64, but found {refit_interval!r} "
+            "UpdateRefitsEveryDetector: refit_interval must be an int, "
+            "pd.Timedelta, np.timedelta64 or datetime.timedelta, "
+            f"but found {refit_interval!r} "
             f"of type {type(refit_interval).__name__}."
         )
     if refit_interval < (pd.Timedelta(0) if is_timedelta else 0):
@@ -269,8 +273,8 @@ def _check_refit_interval(refit_interval, index):
         )
     if is_timedelta and not isinstance(index, pd.DatetimeIndex):
         raise ValueError(
-            "UpdateRefitsEveryDetector: a pd.Timedelta or np.timedelta64 "
-            "refit_interval needs X with a DatetimeIndex, but the index of X is a "
+            "UpdateRefitsEveryDetector: a refit_interval that is a time span "
+            "needs X with a DatetimeIndex, but the index of X is a "
             f"{type(index).__name__}. Use an int refit_interval, "
             "the number of rows since the last refit, instead."
         )
