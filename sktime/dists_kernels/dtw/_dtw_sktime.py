@@ -27,9 +27,13 @@ class DtwDist(BasePairwiseTransformerPanel):
     * time series of equal length
     * the Euclidean pairwise distance
 
-    For unequal length time series, use ``sktime.dists_kernels.DistFromAligner``
-    with a time warping aligner such as ``sktime.aligners.AlignerDTW``.
-    To use arbitrary pairwise distances, use ``sktime.aligners.AlignerDTWfromDist``.
+    For examples with unequal length time series, see
+    :class:`~sktime.dists_kernels.compose_from_align.DistFromAligner`.
+    The examples use ``sktime.alignment.lucky.AlignerLuckyDtw`` to compare
+    all variables. ``sktime.alignment.dtw_python.AlignerDTW`` aligns a single
+    variable, defaulting to the first column.
+    For arbitrary pairwise distances, use
+    ``sktime.alignment.dtw_python.AlignerDTWfromDist``.
     (for derivative DTW, pipeline an alignment distance with ``Differencer``)
 
     Note that the more flexible options above may be less performant.
