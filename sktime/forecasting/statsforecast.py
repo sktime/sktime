@@ -1436,7 +1436,8 @@ class StatsForecastSeasonalExponentialSmoothing(_GeneralisedStatsForecastAdapter
                 f"contains step {max_step}. Increase h to at least {max_step}."
             )
 
-        fh_all_steps = ForecastingHorizon(range(1, max(h, max_step) + 1))
+        # int avoids overflow in + 1 if fh has a small integer type, e.g., int8
+        fh_all_steps = ForecastingHorizon(range(1, int(max(h, max_step)) + 1))
         pred_int = super()._predict_interval(fh_all_steps, X, coverage)
         pred_int = pred_int.iloc[fh.to_indexer(self.cutoff)]
         pred_int.index = fh.to_absolute_index(self.cutoff)

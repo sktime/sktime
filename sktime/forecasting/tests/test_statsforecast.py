@@ -210,6 +210,30 @@ def test_seasonal_exponential_smoothing_pred_int(h):
     not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("dtype, max_step", [("int8", 127), ("uint8", 255)])
+def test_seasonal_exponential_smoothing_pred_int_small_int_fh(dtype, max_step):
+    """Check that the largest step does not overflow if fh has a small integer type."""
+    from statsforecast.utils import ConformalIntervals
+
+    forecaster = StatsForecastSeasonalExponentialSmoothing(
+        season_length=2,
+        alpha=0.5,
+        prediction_intervals=ConformalIntervals(n_windows=2, h=1),
+    )
+    forecaster.fit(pd.Series(np.arange(20, dtype="float64")))
+    fh = ForecastingHorizon(pd.Index([2, max_step], dtype=dtype), is_relative=True)
+
+    pred_int = forecaster.predict_interval(fh=fh)
+
+    expected = forecaster.predict_interval(fh=[2, max_step])
+    np.testing.assert_allclose(pred_int, expected)
+    assert list(pred_int.index) == list(expected.index)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_seasonal_exponential_smoothing_pred_int_invalid_fh():
     """Check that horizons without intervals raise informative errors."""
     from statsforecast.utils import ConformalIntervals
