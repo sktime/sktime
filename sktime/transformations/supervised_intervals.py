@@ -242,9 +242,11 @@ class SupervisedIntervals(BaseTransformer):
 
         self._transform_features = [True] * len(self.intervals_)
 
-        Xt = transformed_intervals[0]
-        for i in range(1, self.n_intervals):
-            Xt = np.hstack((Xt, transformed_intervals[i]))
+        # Stack once to avoid repeatedly copying the growing feature matrix.
+        if len(transformed_intervals) == 1:
+            Xt = transformed_intervals[0]
+        else:
+            Xt = np.hstack(transformed_intervals)
 
         self._is_fitted = True
 
