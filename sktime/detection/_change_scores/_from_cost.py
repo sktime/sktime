@@ -19,6 +19,20 @@ class ChangeScore(BaseIntervalScorer):
     ----------
     cost : BaseCost
         An interval scorer with ``task="cost"``.
+
+    Examples
+    --------
+    Compare two candidate splits in a series that jumps from 0 to 4.
+    Each row of ``cuts`` gives the start, split, and exclusive end of the
+    interval. Splitting at index 3 gives the larger reduction in cost.
+
+    >>> import numpy as np
+    >>> from sktime.detection._change_scores import ChangeScore
+    >>> from sktime.detection.costs import L2Cost
+    >>> X = np.array([0.0, 0.0, 0.0, 4.0, 4.0, 4.0])
+    >>> cuts = np.array([[0, 2, 6], [0, 3, 6]])
+    >>> ChangeScore(cost=L2Cost()).evaluate(X, cuts).ravel().tolist()
+    [12.0, 24.0]
     """
 
     _tags = {
