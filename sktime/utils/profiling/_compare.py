@@ -186,7 +186,9 @@ def compare_refs(
         see ``measure``
     repeats : int, optional, default = 5
         number of timed runs per ref and scenario
-    rtol, atol, exact
+    rtol, atol : float, optional, default = 1e-12
+        see ``compare_outputs``
+    exact : bool, optional, default = False
         see ``compare_outputs``
     repo : str or Path, optional, default = git repository of the working directory
         path to the sktime repository
