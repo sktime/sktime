@@ -90,8 +90,17 @@ class RBFTransformer(BaseTransformer):
 
     torch_available_ : bool
         Indicates if PyTorch is available. This is checked during fit.
+
+    Examples
+    --------
+    >>> from sktime.transformations.basisfunction import RBFTransformer
+    >>> from sktime.datasets import load_airline
+    >>> y = load_airline()
+    >>> transformer = RBFTransformer()
+    >>> y_transformed = transformer.fit_transform(y)
     """
 
+    
     _tags = {
         # packaging info
         # --------------
