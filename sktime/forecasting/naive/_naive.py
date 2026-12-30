@@ -836,8 +836,8 @@ class NaiveVariance(BaseForecaster):
                 initial_window=self.initial_window,
             )
 
-        # The first held-out observation is on the main diagonal.
-        offsets = fh.to_indexer(self.cutoff)
+        # In-sample forecasts use the one-step errors on the main diagonal.
+        offsets = np.maximum(fh.to_indexer(self.cutoff), 0)
         fh_absolute = fh.to_absolute(self.cutoff)
         fh_absolute_ix = fh_absolute.to_pandas()
 
