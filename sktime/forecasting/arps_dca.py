@@ -432,7 +432,7 @@ class ArpsExponential(_ArpsDcaBase):
 
     Models production decline as:
 
-    .. math:: q(t) = q_i \\cdot e^{-D_i t}
+    .. math:: q(t) = q_i \cdot e^{-D_i t}
 
     where :math:`q_i` is the initial rate and :math:`D_i` is the nominal decline rate.
     Parameters are estimated via nonlinear least squares
@@ -556,7 +556,7 @@ class ArpsHyperbolic(_ArpsDcaBase):
 
     Models production decline as:
 
-    .. math:: q(t) = \\frac{q_i}{(1 + b D_i t)^{1/b}}
+    .. math:: q(t) = \frac{q_i}{(1 + b D_i t)^{1/b}}
 
     where :math:`q_i` is the initial rate, :math:`D_i` is the nominal decline rate,
     and :math:`b` is the hyperbolic exponent (0 < b < 2 for physical decline).
@@ -689,8 +689,8 @@ class ArpsHarmonic(_ArpsDcaBase):
 
     .. math::
 
-        q(t) = \\frac{q_i}{1 + D_i t}, \\quad
-        N_p(t) = \\frac{q_i}{D_i} \\ln(1 + D_i t)
+        q(t) = \frac{q_i}{1 + D_i t}, \quad
+        N_p(t) = \frac{q_i}{D_i} \ln(1 + D_i t)
 
     Parameters ``qi`` and ``Di`` are estimated via nonlinear least squares
     (``scipy.optimize.curve_fit``). Probabilistic forecasts are produced by
