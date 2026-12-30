@@ -305,8 +305,8 @@ class ColumnEnsembleTransformer(
         self._cur_y = y
         for name, transformer, index in transformers:
             transformer_ = transformer.clone()
-
-            transformer_.fit(X.loc[:, index], y)
+            if len(index) > 0:
+                transformer_.fit(X.loc[:, index], y)
             self.transformers_.append((name, transformer_, index))
 
         return self
@@ -331,8 +331,13 @@ class ColumnEnsembleTransformer(
         Xts = []
         keys = []
         for name, est, index in getattr(self, self._steps_fitted_attr):
+            if len(index) == 0:
+                continue
             Xts += [est.transform(X.loc[:, index], y)]
             keys += [name]
+
+        if not Xts:
+            return X.iloc[:, :0]
 
         Xt = pd.concat(Xts, axis=1, keys=keys)
 

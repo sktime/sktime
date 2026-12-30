@@ -486,3 +486,15 @@ def test_column_ensemble_callable_selector():
     assert list(Xt_fn.columns) == ["f_a", "f_b"]
     _assert_array_almost_equal(Xt_fn["f_a"], X["f_a"] ** 2)
     _assert_array_almost_equal(Xt_fn["f_b"], X["f_b"] ** 2)
+
+    from sktime.transformations.boxcox import BoxCoxTransformer
+
+    X_int = pd.DataFrame({"i_a": [1, 2, 3], "i_b": [4, 5, 6]})
+    trafo_empty = ColumnEnsembleTransformer(
+        [("bc", BoxCoxTransformer(), make_column_selector(dtype_include=float))],
+        remainder="passthrough",
+    )
+    Xt_empty = trafo_empty.fit_transform(X_int)
+    assert not trafo_empty.transformers_[0][1].is_fitted
+    _assert_array_almost_equal(Xt_empty["i_a"], X_int["i_a"])
+    _assert_array_almost_equal(Xt_empty["i_b"], X_int["i_b"])
