@@ -127,7 +127,7 @@ class TimeSeriesSVCTslearn(_TslearnAdapter, BaseClassifier):
     >>> X_train, y_train = load_unit_test(split="train", return_X_y=True)
     >>> X_test, y_test = load_unit_test(split="test", return_X_y=True)
     >>> clf = TimeSeriesSVCTslearn()
-    >>> clf.fit(X_train, y_train)
+    >>> clf.fit(X_train, y_train)  # doctest: +ELLIPSIS
     TimeSeriesSVCTslearn(...)
     >>> y_pred = clf.predict(X_test)
     """
