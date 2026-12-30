@@ -337,9 +337,13 @@ class ColumnEnsembleTransformer(
             keys += [name]
 
         if not Xts:
-            return X.iloc[:, :0]
-
-        Xt = pd.concat(Xts, axis=1, keys=keys)
+            empty_level = pd.Index([], dtype=object)
+            Xt = pd.DataFrame(
+                index=X.index,
+                columns=pd.MultiIndex.from_arrays([empty_level, empty_level]),
+            )
+        else:
+            Xt = pd.concat(Xts, axis=1, keys=keys)
 
         # set output column names according to feature_names_out param
         feature_names_out = self.feature_names_out

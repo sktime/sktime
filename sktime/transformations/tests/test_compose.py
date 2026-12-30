@@ -498,3 +498,14 @@ def test_column_ensemble_callable_selector():
     assert not trafo_empty.transformers_[0][1].is_fitted
     _assert_array_almost_equal(Xt_empty["i_a"], X_int["i_a"])
     _assert_array_almost_equal(Xt_empty["i_b"], X_int["i_b"])
+
+    trafo_all_empty = ColumnEnsembleTransformer(
+        [("sq", ExponentTransformer(power=2), lambda df: [])],
+        feature_names_out="multiindex",
+    )
+    Xt_all_empty = trafo_all_empty.fit_transform(X_int)
+    assert not trafo_all_empty.transformers_[0][1].is_fitted
+    assert isinstance(Xt_all_empty.columns, pd.MultiIndex)
+    assert Xt_all_empty.columns.nlevels == 2
+    assert len(Xt_all_empty.columns.get_level_values(1)) == 0
+    assert len(Xt_all_empty) == len(X_int)
