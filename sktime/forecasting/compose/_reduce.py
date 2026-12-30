@@ -42,7 +42,7 @@ from sktime.utils.datetime import _shift
 from sktime.utils.estimators.dispatch import construct_dispatch
 from sktime.utils.multiindex import apply_method_per_series
 from sktime.utils.sklearn import is_sklearn_estimator, prep_skl_df, sklearn_scitype
-from sktime.utils.validation import check_window_length
+from sktime.utils.validation import check_window_length, is_int
 from sktime.utils.warnings import warn
 
 
@@ -216,6 +216,47 @@ def _sliding_window_transform_global(y, window_length, X, transformers):
     return yt, Xt
 
 
+def _check_window_stride(window_stride):
+    """Check that window_stride is a positive integer, and return it."""
+    if not is_int(window_stride) or window_stride < 1:
+        raise ValueError(
+            f"`window_stride` must be a positive integer, but found: {window_stride!r}"
+        )
+    return window_stride
+
+
+def _subsample_windows(yt, Xt, window_stride):
+    """Keep every ``window_stride``-th training window, counting from the latest.
+
+    Parameters
+    ----------
+    yt : np.ndarray or pd.DataFrame
+        Transformed target variable, one row per window, in temporal order.
+    Xt : np.ndarray or pd.DataFrame
+        Transformed features, rows correspond to rows of ``yt`` by position.
+        If it has a ``pd.MultiIndex``, windows are counted separately per series,
+        i.e., per combination of all index levels except the last.
+    window_stride : int
+        Number of time points between the ends of subsequent windows that are kept.
+
+    Returns
+    -------
+    yt, Xt : same types as inputs
+        Inputs, subset to the windows that are kept. Temporal order is preserved.
+    """
+    if window_stride == 1:
+        return yt, Xt
+
+    if isinstance(Xt, pd.DataFrame) and isinstance(Xt.index, pd.MultiIndex):
+        levels = list(range(Xt.index.nlevels - 1))
+        steps_to_latest = Xt.groupby(level=levels).cumcount(ascending=False).to_numpy()
+    else:
+        steps_to_latest = np.arange(len(Xt))[::-1]
+
+    keep = steps_to_latest % window_stride == 0
+    return yt[keep], Xt[keep]
+
+
 class _Reducer(_BaseWindowForecaster):
     """Base class for reducing forecasting to regression."""
 
@@ -244,8 +285,10 @@ class _Reducer(_BaseWindowForecaster):
         window_length=10,
         transformers=None,
         pooling="local",
+        window_stride=1,
     ):
         super().__init__(window_length=window_length)
+        self.window_stride = window_stride
         self.transformers = transformers
         self.transformers_ = None
         self.estimator = estimator
@@ -361,6 +404,9 @@ class _Reducer(_BaseWindowForecaster):
             est2 = make_pipeline(Tabularizer(), est2)
 
         params = params + [{"estimator": est2, "window_length": 4}]
+
+        # third parameter set: non-default stride between training windows
+        params = params + [{"estimator": est, "window_length": 3, "window_stride": 2}]
 
         PROBA_IMPLEMENTED = ["DirectTabularRegressionForecaster"]
         self_supports_proba = cls.__name__ in PROBA_IMPLEMENTED
@@ -519,6 +565,7 @@ class _DirectReducer(_Reducer):
         transformers=None,
         pooling="local",
         windows_identical=True,
+        window_stride=1,
     ):
         self.windows_identical = windows_identical
         super().__init__(
@@ -526,6 +573,7 @@ class _DirectReducer(_Reducer):
             window_length=window_length,
             transformers=transformers,
             pooling=pooling,
+            window_stride=window_stride,
         )
 
     def _transform(self, y, X=None):
@@ -558,6 +606,7 @@ class _DirectReducer(_Reducer):
         self : Estimator
             An fitted instance of self.
         """
+        window_stride = _check_window_stride(self.window_stride)
         self._store_fit_data(y, X)
         # We currently only support out-of-sample predictions. For the direct
         # strategy, we need to check this at the beginning of fit, as the fh is
@@ -648,6 +697,8 @@ class _DirectReducer(_Reducer):
             else:
                 Xt_cut = Xt[: -(fh_rel[i] - 1)]
                 yt_cut = yt[: -(fh_rel[i] - 1), i]
+
+            yt_cut, Xt_cut = _subsample_windows(yt_cut, Xt_cut, window_stride)
 
             # coercion to pandas for skpro proba regressors
             if self._est_type != "regressor" and not isinstance(Xt, pd.DataFrame):
@@ -838,6 +889,7 @@ class _MultioutputReducer(_Reducer):
         -------
         self : returns an instance of self.
         """
+        window_stride = _check_window_stride(self.window_stride)
         self._store_fit_data(y, X)
         # We currently only support out-of-sample predictions. For the direct
         # strategy, we need to check this at the beginning of fit, as the fh is
@@ -847,6 +899,7 @@ class _MultioutputReducer(_Reducer):
         )
 
         yt, Xt = self._transform(y, X)
+        yt, Xt = _subsample_windows(yt, Xt, window_stride)
 
         # Fit a multi-output estimator to the transformed data.
         self.estimator_ = clone(self.estimator)
@@ -933,6 +986,7 @@ class _RecursiveReducer(_Reducer):
         -------
         self : returns an instance of self.
         """
+        window_stride = _check_window_stride(self.window_stride)
         self._store_fit_data(y, X)
         if self.pooling is not None and self.pooling not in ["local", "global"]:
             raise ValueError(
@@ -1004,6 +1058,7 @@ class _RecursiveReducer(_Reducer):
                 )
 
         yt, Xt = self._transform(y, X)
+        yt, Xt = _subsample_windows(yt, Xt, window_stride)
 
         # Make sure yt is 1d array to avoid DataConversion warning from scikit-learn.
         if self.transformers_ is not None:
@@ -1189,6 +1244,7 @@ class _DirRecReducer(_Reducer):
         self : Estimator
             An fitted instance of self.
         """
+        window_stride = _check_window_stride(self.window_stride)
         self._store_fit_data(y, X)
         # todo: logic for X below is broken. Escape X until fixed.
         if X is not None:
@@ -1200,6 +1256,7 @@ class _DirRecReducer(_Reducer):
 
         # Transform the data using sliding-window.
         yt, Xt = self._transform(y, X)
+        yt, Xt = _subsample_windows(yt, Xt, window_stride)
 
         # We cast the 2d tabular array into a 3d panel array to handle the data
         # consistently for the reduction to tabular and time-series regression.
@@ -1291,6 +1348,11 @@ class DirectTabularRegressionForecaster(_DirectReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1304,9 +1366,13 @@ class DirectTabularRegressionForecaster(_DirectReducer):
         transformers=None,
         pooling="local",
         windows_identical=True,
+        window_stride=1,
     ):
         super(_DirectReducer, self).__init__(
-            estimator=estimator, window_length=window_length, transformers=transformers
+            estimator=estimator,
+            window_length=window_length,
+            transformers=transformers,
+            window_stride=window_stride,
         )
         self.pooling = pooling
         self.windows_identical = windows_identical
@@ -1345,6 +1411,11 @@ class MultioutputTabularRegressionForecaster(_MultioutputReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1377,6 +1448,11 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
     pooling: str {"local", "global"}, optional
         Specifies whether separate models will be fit at the level of each instance
         (local) of if you wish to fit a single model to all instances ("global").
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1393,9 +1469,13 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         window_length=10,
         transformers=None,
         pooling="local",
+        window_stride=1,
     ):
         super(_RecursiveReducer, self).__init__(
-            estimator=estimator, window_length=window_length, transformers=transformers
+            estimator=estimator,
+            window_length=window_length,
+            transformers=transformers,
+            window_stride=window_stride,
         )
         self.pooling = pooling
 
@@ -1436,6 +1516,11 @@ class DirRecTabularRegressionForecaster(_DirRecReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1458,6 +1543,11 @@ class DirectTimeSeriesRegressionForecaster(_DirectReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1517,6 +1607,11 @@ class MultioutputTimeSeriesRegressionForecaster(_MultioutputReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1539,6 +1634,11 @@ class RecursiveTimeSeriesRegressionForecaster(_RecursiveReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1605,6 +1705,11 @@ class DirRecTimeSeriesRegressionForecaster(_DirRecReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows. By default, all
+        windows are used. If larger than 1, only every ``window_stride``-th window is
+        used for training, counting back from the latest window.
+        See ``make_reduction`` for details.
     """
 
     _tags = {
@@ -1622,6 +1727,7 @@ def make_reduction(
     transformers=None,
     pooling="local",
     windows_identical=True,
+    window_stride=1,
 ):
     r"""Make forecaster based on reduction to tabular or time-series regression.
 
@@ -1744,6 +1850,18 @@ def make_reduction(
         (False: Number of windows = total observations + 1 - window_length
         - forecasting horizon). See pictionary below for more information.
 
+    window_stride : int, optional (default=1)
+        Number of time points between subsequent training windows, must be positive.
+        By default, all windows are used for training. If larger than 1, only every
+        ``window_stride``-th window is used, counting back from the latest window,
+        which is always included. This reduces the number of training windows by a
+        factor of about ``window_stride``, and hence the time to fit ``estimator``.
+        If ``pooling="global"``, windows are counted separately for each series.
+        Prediction always uses the latest available window.
+        Note: if ``window_stride`` is a multiple of a seasonal period in the data, all
+        training targets for a given step ahead fall on the same season, e.g., on
+        the same weekday for daily data and ``window_stride=7``.
+
     Returns
     -------
     forecaster : an sktime forecaster object
@@ -1782,6 +1900,7 @@ def make_reduction(
         "transformers": transformers,
         "pooling": pooling,
         "windows_identical": windows_identical,
+        "window_stride": window_stride,
     }
 
     return construct_dispatch(Forecaster, dispatch_params)

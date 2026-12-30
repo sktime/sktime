@@ -887,3 +887,119 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+_STRIDE_SKIPIF = pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.compose"),
+    reason="run test only if forecasting.compose has changed",
+)
+
+
+class _FitDataRecorderMixin:
+    """Mixin for regressors that remember the data they were fitted to."""
+
+    def fit(self, X, y):
+        self.X_ = np.asarray(X)
+        self.y_ = np.asarray(y)
+        return self
+
+    def predict(self, X):
+        return np.zeros((len(X), *self.y_.shape[1:]))
+
+
+class _FitDataRecorder(_FitDataRecorderMixin, RegressorMixin, BaseEstimator):
+    pass
+
+
+class _FitDataRecorderTimeSeries(_FitDataRecorderMixin, BaseRegressor):
+    pass
+
+
+def _fitted_regressors(forecaster):
+    """Return list of regressors fitted by a reduction forecaster."""
+    if hasattr(forecaster, "estimators_"):
+        return forecaster.estimators_
+    return [forecaster.estimator_]
+
+
+@_STRIDE_SKIPIF
+@pytest.mark.parametrize("window_stride", [1, 2, 3, 7, 100])
+@pytest.mark.parametrize(
+    "strategy, windows_identical",
+    # windows_identical only affects the direct strategy
+    [(strategy, True) for strategy in STRATEGIES] + [("direct", False)],
+)
+@pytest.mark.parametrize(
+    "regressor", [_FitDataRecorder(), _FitDataRecorderTimeSeries()]
+)
+def test_window_stride_local(regressor, strategy, window_stride, windows_identical):
+    """Test that every window_stride-th window is used, counted from the latest."""
+    y = pd.Series(np.arange(20.0))
+    fh = [1, 3]
+    kwargs = {
+        "strategy": strategy,
+        "window_length": 4,
+        "windows_identical": windows_identical,
+    }
+
+    full = make_reduction(regressor, **kwargs).fit(y, fh=fh)
+    strided = make_reduction(regressor, window_stride=window_stride, **kwargs)
+    strided.fit(y, fh=fh)
+
+    regs_full, regs_strided = _fitted_regressors(full), _fitted_regressors(strided)
+    assert len(regs_full) == len(regs_strided)
+
+    for reg_full, reg_strided in zip(regs_full, regs_strided):
+        # reversing twice counts windows from the latest one, keeping time order
+        np.testing.assert_array_equal(
+            reg_strided.X_, reg_full.X_[::-1][::window_stride][::-1]
+        )
+        np.testing.assert_array_equal(
+            reg_strided.y_, reg_full.y_[::-1][::window_stride][::-1]
+        )
+
+    assert len(strided.predict()) == len(fh)
+
+
+@_STRIDE_SKIPIF
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+def test_window_stride_global(strategy):
+    """Test that with global pooling, the stride is applied to each series."""
+    # series of unequal length, values identify series and time point
+    lengths = {"a": 12, "b": 9}
+    y = pd.concat(
+        {
+            key: pd.DataFrame({"y": 100.0 * i + np.arange(n)})
+            for i, (key, n) in enumerate(lengths.items())
+        },
+        names=["instance", "time"],
+    )
+    forecaster = make_reduction(
+        _FitDataRecorder(),
+        strategy=strategy,
+        window_length=3,
+        pooling="global",
+        window_stride=4,
+    )
+    forecaster.fit(y, fh=[1])
+    (regressor,) = _fitted_regressors(forecaster)
+
+    # targets are 3..11 for "a", 103..108 for "b"
+    y_expected = np.array([3, 7, 11, 104, 108])
+    np.testing.assert_array_equal(regressor.y_.ravel(), y_expected)
+    # features are the three previous values, so rows must still match targets
+    np.testing.assert_array_equal(
+        np.sort(regressor.X_, axis=1), y_expected[:, None] - np.array([3, 2, 1])
+    )
+
+
+@_STRIDE_SKIPIF
+@pytest.mark.parametrize("window_stride", [0, -1, 1.5, "2", None, True])
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_window_stride_invalid(strategy, window_stride):
+    """Test that window_stride must be a positive integer."""
+    forecaster = make_reduction(
+        LinearRegression(), strategy=strategy, window_stride=window_stride
+    )
+    with pytest.raises(ValueError, match="window_stride"):
+        forecaster.fit(load_airline(), fh=[1, 2])
