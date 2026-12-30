@@ -101,6 +101,9 @@ class TopdownReconciler(_ReconcilerTransformer):
         return X
 
     def _inverse_transform_reconciler(self, X, y=None):
+        # MiddleOutReconciler passes forecasts with the redundant levels restored
+        X = self._drop_redundant_levels.transform(X)
+
         if self.method == "td_share":
             _X = self._reconcile_td_share(X)
         else:
