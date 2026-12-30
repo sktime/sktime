@@ -1161,3 +1161,18 @@ def test_fh_date_offset_freq_float(freq):
     fh_abs = ForecastingHorizon([1, 2]).to_absolute(cutoff)
     assert list(fh_abs.to_relative(cutoff)) == [1, 2]
     assert list(fh_abs.to_absolute_int(index[0], cutoff)) == [4, 5]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting.base"]),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize(
+    "values, expected",
+    [(pd.TimedeltaIndex(["1 day"]), ["2020-01-16"]), ([], [])],
+)
+def test_fh_date_offset_freq_without_integer_steps(values, expected):
+    """Test timedelta and empty horizons with a calendar DateOffset freq."""
+    fh = ForecastingHorizon(values, freq=pd.DateOffset(months=1))
+    absolute = fh.to_absolute(pd.Timestamp("2020-01-15"))
+    assert list(absolute.to_pandas()) == list(pd.to_datetime(expected))

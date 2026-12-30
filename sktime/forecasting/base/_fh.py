@@ -953,7 +953,11 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             # coerce back to DatetimeIndex after operation
             # preserve the format of DatetimeIndex, see #5186
             absolute = [cutoff[0] + _to_offset(r) for r in relative]
-            if _is_calendar_offset(fh._freq):
+            if (
+                _is_calendar_offset(fh._freq)
+                and len(relative) > 0
+                and pd.api.types.is_integer_dtype(relative)
+            ):
                 # the index moves one offset at a time, so a day clipped in a short
                 # month stays clipped, and cutoff + r * offset can be off the grid
                 periods = max(max(relative), 0) + 1
