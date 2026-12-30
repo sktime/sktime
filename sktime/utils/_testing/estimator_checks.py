@@ -9,7 +9,7 @@ from inspect import isclass, signature
 
 import numpy as np
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
+from pandas.api.types import infer_dtype, is_numeric_dtype, is_object_dtype
 from pandas.testing import assert_frame_equal
 from sklearn.utils.validation import check_random_state
 
@@ -145,6 +145,13 @@ def _compare_frame(func, x, y, **kwargs):
             np.testing.assert_array_equal(x_na, y_na)
             xc = xc[~x_na]
             yc = yc[~y_na]
+
+            # Infer native floating-point dtypes for object columns.
+            if is_object_dtype(xc) and infer_dtype(xc) == "floating":
+                xc = xc.infer_objects()
+
+            if is_object_dtype(yc) and infer_dtype(yc) == "floating":
+                yc = yc.infer_objects()
 
             if is_numeric_dtype(xc) and is_numeric_dtype(yc):
                 func(xc.to_numpy(), yc.to_numpy(), **kwargs)
