@@ -50,10 +50,17 @@ class WeightedEnsembleClassifier(_HeterogenousMetaEstimator, BaseClassifier):
             random_state x is taken from self if exists, otherwise x=None
     metric : sklearn metric for computing training score, default=accuracy_score
         only used if weights is a float
+        If ``metric_type="proba"``, explicitly provide a metric that accepts
+        the one-dimensional array of maximum class probabilities as ``y_pred``.
+        The default ``accuracy_score`` requires class labels and is not compatible
+        with probability-based weight calculation.
     metric_type : str, one of "point" or "proba", default="point"
         type of sklearn metric, point prediction ("point") or probabilistic ("proba")
         if "point", most probable class is passed as y_pred
         if "proba", probability of most probable class is passed as y_pred
+        as a one-dimensional array, rather than the full class probability matrix.
+        When calculating weights, this requires an explicitly supplied compatible
+        ``metric``; the default ``accuracy_score`` cannot be used.
     random_state : int or None, default=None
         Seed for random number generation.
 

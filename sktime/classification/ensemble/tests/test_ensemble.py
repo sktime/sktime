@@ -4,6 +4,7 @@ __author__ = ["mloning"]
 
 import numpy as np
 import pytest
+from sklearn.model_selection import KFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
 from sklearn.tree import DecisionTreeClassifier
@@ -192,7 +193,8 @@ def test_bagging_does_not_reseed_global_numpy_rng():
     reason="run test only if soft dependency present and increment test module",
 )
 @pytest.mark.parametrize("label_dtype", [str, int])
-def test_weighted_ensemble_proba_metric_receives_probabilities(label_dtype):
+@pytest.mark.parametrize("cv", [None, KFold(2)])
+def test_weighted_ensemble_proba_metric_receives_probabilities(label_dtype, cv):
     """With metric_type="proba", the metric must receive float probabilities.
 
     Previously the probabilities were written into the array of predicted
@@ -201,28 +203,61 @@ def test_weighted_ensemble_proba_metric_receives_probabilities(label_dtype):
     """
     from sktime.classification.dummy import DummyClassifier
 
-    X_train, y_train = load_unit_test(split="train", return_type="numpy3D")
-    y_train = y_train.astype(label_dtype)
+    X_train = np.arange(40).reshape(8, 1, 5)
+    y_train = np.array([0, 0, 0, 1, 0, 0, 0, 1]).astype(label_dtype)
 
     received = []
 
     def metric(y_true, y_pred):
         received.append(np.asarray(y_pred))
-        return 1.0
+        np.testing.assert_array_equal(y_true, y_train)
+        return np.mean(y_pred)
 
     clf = WeightedEnsembleClassifier(
         [DummyClassifier(strategy="prior"), DummyClassifier(strategy="uniform")],
-        weights=1,
+        weights=2,
+        cv=cv,
         metric=metric,
         metric_type="proba",
     )
     clf.fit(X_train, y_train)
 
-    expected = [
-        np.max(est.fit(X_train, y_train).predict_proba(X_train), axis=1)
-        for _, est in clf.classifiers_
-    ]
+    expected = [np.full(8, 0.75), np.full(8, 0.5)]
     assert len(received) == len(expected)
     for y_pred, y_exp in zip(received, expected):
         assert np.issubdtype(y_pred.dtype, np.floating)
         np.testing.assert_allclose(y_pred, y_exp)
+    np.testing.assert_allclose(list(clf.weights_.values()), [0.75**2, 0.5**2])
+    expected_proba = np.average(
+        [[0.75, 0.25], [0.5, 0.5]], axis=0, weights=[0.75**2, 0.5**2]
+    )
+    np.testing.assert_allclose(
+        clf.predict_proba(X_train), np.tile(expected_proba, (8, 1))
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(WeightedEnsembleClassifier),
+    reason="run test only if soft dependency present and increment test module",
+)
+@pytest.mark.parametrize("label_dtype", [str, int])
+def test_weighted_ensemble_point_metric_receives_labels(label_dtype):
+    """Point metrics still receive class labels when fitting ensemble weights."""
+    from sktime.classification.dummy import DummyClassifier
+
+    X_train = np.arange(40).reshape(8, 1, 5)
+    y_train = np.array([0, 0, 0, 1, 0, 0, 0, 1]).astype(label_dtype)
+    received = []
+
+    def metric(y_true, y_pred):
+        np.testing.assert_array_equal(y_true, y_train)
+        received.append(y_pred)
+        return np.mean(y_true == y_pred)
+
+    clf = WeightedEnsembleClassifier(
+        [DummyClassifier(strategy="prior")], weights=2, metric=metric
+    ).fit(X_train, y_train)
+
+    assert len(received) == 1
+    np.testing.assert_array_equal(received[0], np.full(8, y_train[0]))
+    np.testing.assert_allclose(list(clf.weights_.values()), [0.75**2])
