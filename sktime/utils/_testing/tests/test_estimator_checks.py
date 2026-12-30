@@ -59,3 +59,26 @@ def test_assert_array_equal_different_frame(func, x, y):
     """Test that different values or shapes of data frames raise an error."""
     with pytest.raises(AssertionError):
         func(x, y)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.utils._testing"),
+    reason="run test only if anything in sktime.utils._testing has changed",
+)
+@pytest.mark.parametrize("dtype", [object, "float64"])
+def test_object_float_dataframe_comparison(dtype):
+    """Preserve numerical tolerance for object-dtype floats."""
+    x = pd.DataFrame({"a": pd.Series([1.0, 2.0, np.inf, np.nan], dtype=object)})
+    y = pd.DataFrame(
+        {"a": pd.Series([1.0000001, 2.0000001, np.inf, np.nan], dtype=dtype)}
+    )
+
+    _assert_array_almost_equal(x, y, decimal=6)
+
+    with pytest.raises(AssertionError):
+        _assert_array_equal(x, y)
+
+    y.iloc[0, 0] = 1.1
+
+    with pytest.raises(AssertionError):
+        _assert_array_almost_equal(x, y, decimal=6)
