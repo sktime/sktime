@@ -134,7 +134,10 @@ class ProbabilityThresholdEarlyClassifier(BaseClassifier):
         # remove classification points that are less than 3 time stamps
         self._classification_points = [i for i in self._classification_points if i >= 3]
         # make sure the full series length is included
-        if self._classification_points[-1] != series_length:
+        if (
+            not self._classification_points
+            or self._classification_points[-1] != series_length
+        ):
             self._classification_points.append(series_length)
         # create dictionary of classification point indices
         self._classification_point_dictionary = {}
