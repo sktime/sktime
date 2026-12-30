@@ -90,7 +90,7 @@ class ExpandingCutoffSplitter(BaseSplitter):
     >>> date_range = pd.date_range(start='2020-Q1', end='2021-Q3', freq='QS')
     >>> y = pd.DataFrame(index=pd.PeriodIndex(date_range, freq='Q'))
     >>> cutoff = pd.Period('2021-Q1')
-    >>> cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=[1, 2], step_length=1)
+    >>> cv = ExpandingCutoffSplitter(cutoff=cutoff, fh=2, step_length=1)
     >>> list(cv.split(y)) # doctest: +SKIP
     [(array([0, 1, 2, 3]), array([4, 5])), (array([0, 1, 2, 3, 4]), array([5, 6]))]
     """
@@ -183,18 +183,12 @@ class ExpandingCutoffSplitter(BaseSplitter):
         cutoffs : 1D np.ndarray of int
             iloc location indices, in reference to y, of cutoff indices
         """
-        from sktime.forecasting.base import ForecastingHorizon
-
         if y is None:
             raise ValueError(
                 f"{self.__class__.__name__} requires `y` to compute the cutoffs."
             )
         y = self._validate_y(y)
-        fh = self.fh
-        if isinstance(fh, list):
-            fh = np.asarray(fh, dtype=int)
-        if isinstance(fh, ForecastingHorizon):
-            fh = fh.to_relative(self.cutoff).to_numpy()
+        fh = self.get_fh().to_relative(self.cutoff).to_numpy()
         step_length = check_step_length(self.step_length)
         cutoff_index = self._get_first_cutoff_index(y)
         cutoffs = np.array([cutoff_index])

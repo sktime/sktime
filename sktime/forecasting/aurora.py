@@ -85,7 +85,7 @@ class AuroraForecaster(BaseForecaster):
     >>> y_train, _ = temporal_train_test_split(y)
     >>> f = AuroraForecaster(num_samples=10)  # doctest: +SKIP
     >>> f.fit(y_train)  # doctest: +SKIP
-    >>> y_pred = f.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = f.predict(fh=3)  # doctest: +SKIP
 
     Multimodal forecasting with text context:
 
@@ -94,7 +94,7 @@ class AuroraForecaster(BaseForecaster):
     ...     num_samples=10,
     ... )
     >>> f.fit(y_train)  # doctest: +SKIP
-    >>> y_pred = f.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = f.predict(fh=3)  # doctest: +SKIP
     """
 
     _tags = {
@@ -132,6 +132,7 @@ class AuroraForecaster(BaseForecaster):
         "requires-fh-in-fit": False,
         "property:randomness": "stochastic",
         "tests:vm": True,
+        "tests:specific": ["sktime.forecasting.tests.test_aurora"],
         # since aurora is generative probabilistic
         # we skip the score test as it is not deterministic
         "tests:skip_by_name": ["test_score"],
@@ -223,65 +224,31 @@ class AuroraForecaster(BaseForecaster):
         return self
 
     def _predict(self, fh, X=None):
-        if self.model is None:
-            self.model = self._load_model()
-            self.model.eval()
-
         if fh is None:
             fh = self.fh
-        fh_rel = fh.to_relative(self.cutoff)
-        pred_len = int(np.max(fh_rel.to_numpy()))
 
-        inputs, n_vars, columns = _prepare_context(
-            y=self._context,
-            device=self._device,
-        )
-        text_kwargs = _prepare_text_kwargs(
-            model=self.model,
-            text=self.text,
-            n_vars=n_vars,
-            max_text_length=self.max_text_length,
-            device=self._device,
-        )
-        vision_inputs = _prepare_vision_inputs(self.vision, self._device)
-
-        generate_kwargs = {
-            "inputs": inputs,
-            "max_output_length": pred_len,
-            "num_samples": self.num_samples,
-            "inference_token_len": self.inference_token_len,
-            **text_kwargs,
-        }
-        if vision_inputs is not None:
-            generate_kwargs["vision_inputs"] = vision_inputs
-
-        with torch.inference_mode():
-            output = self.model.generate(**generate_kwargs)
-
-        point = output.mean(dim=1).detach().cpu().numpy()
-        values = point[:, (fh_rel.to_numpy() - 1).astype(int)].T
+        samples = self._generate_samples(fh)
+        values = samples.mean(axis=1).T
         index = fh.to_absolute(self._cutoff)._values
         pred_df = pd.DataFrame(values, index=index, columns=self._get_varnames())
         pred_df.index.names = self._context.index.names
         return pred_df
 
-    def _predict_quantiles(self, fh, X, alpha):
-        if self.num_samples < 2:
-            raise ValueError(
-                "Error in AuroraForecaster: Quantile prediction requires"
-                f"num_samples >= 2; got num_samples={self.num_samples}."
-            )
+    def _generate_samples(self, fh):
+        """Generate forecast samples for ``fh``.
 
+        Returns
+        -------
+        samples : np.ndarray, shape (n_vars, num_samples, len(fh))
+        """
         if self.model is None:
             self.model = self._load_model()
             self.model.eval()
 
-        if fh is None:
-            fh = self.fh
         fh_rel = fh.to_relative(self.cutoff)
         pred_len = int(np.max(fh_rel.to_numpy()))
 
-        inputs, n_vars, columns = _prepare_context(
+        inputs, n_vars, _ = _prepare_context(
             y=self._context,
             device=self._device,
         )
@@ -309,29 +276,43 @@ class AuroraForecaster(BaseForecaster):
 
         samples = output.detach().cpu().numpy()
         rel_idx = (fh_rel.to_numpy() - 1).astype(int)
-        alpha = [float(a) for a in alpha]
-        index = fh.to_absolute(self._cutoff)._values
+        return samples[:, :, rel_idx]
 
-        if n_vars == 1:
-            qvals = np.quantile(samples[0][:, rel_idx], alpha, axis=0).T
-            return pd.DataFrame(
-                qvals,
-                index=index,
-                columns=self._get_columns(method="predict_quantiles", alpha=alpha),
+    def _predict_proba(self, fh, X, marginal=True):
+        """Return the generated forecast samples as an empirical distribution.
+
+        Parameters
+        ----------
+        fh : ForecastingHorizon
+            Forecasting horizon.
+        X : pd.DataFrame or None
+            Exogenous data, ignored.
+        marginal : bool, default=True
+            Whether the returned distribution is marginal by time index.
+
+        Returns
+        -------
+        pred_dist : skpro BaseDistribution
+            Empirical predictive distribution.
+        """
+        if self.num_samples < 2:
+            raise ValueError(
+                "Error in AuroraForecaster: Probabilistic prediction requires"
+                f"num_samples >= 2; got num_samples={self.num_samples}."
             )
 
-        varnames = self._get_varnames()
-        frames = []
-        for var_idx, col in enumerate(varnames):
-            qvals = np.quantile(samples[var_idx][:, rel_idx], alpha, axis=0).T
-            frames.append(
-                pd.DataFrame(
-                    qvals,
-                    index=index,
-                    columns=pd.MultiIndex.from_product([[col], alpha]),
-                )
-            )
-        return pd.concat(frames, axis=1)
+        if fh is None:
+            fh = self.fh
+
+        samples = self._generate_samples(fh)
+        index = fh.to_absolute_index(self.cutoff)
+        index.names = self._context.index.names
+        return _samples_to_empirical(
+            samples,
+            index,
+            self._get_varnames(),
+            marginal,
+        )
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
@@ -373,6 +354,23 @@ def _as_dataframe(y):
     if isinstance(y, pd.Series):
         return y.to_frame()
     return y
+
+
+def _samples_to_empirical(samples, index, varnames, marginal):
+    """Convert generated samples to an empirical predictive distribution."""
+    from skpro.distributions.empirical import Empirical
+
+    n_vars, n_samples, _ = samples.shape
+    sample_index = pd.MultiIndex.from_product(
+        [range(n_samples), index],
+        names=["sample", *index.names],
+    )
+    samples_df = pd.DataFrame(
+        samples.transpose(1, 2, 0).reshape(-1, n_vars),
+        index=sample_index,
+        columns=varnames,
+    )
+    return Empirical(samples_df, time_indep=marginal)
 
 
 def _resolve_device(device):
