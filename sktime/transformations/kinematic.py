@@ -117,6 +117,16 @@ class KinematicFeatures(BaseTransformer):
 
         def absq_rows(df, col="absq"):
             """Compute DataFrame with one col, absolute value square of rows of df."""
+            promote_cols = [
+                c
+                for c in df.columns
+                if isinstance(df[c].dtype, pd.api.extensions.ExtensionDtype)
+                and pd.api.types.is_integer_dtype(df[c].dtype)
+            ]
+            if promote_cols:
+                df = df.copy()
+                for c in promote_cols:
+                    df[c] = df[c].astype("Float64")
             abs_frame = df**2
             # Keep the transposed reduction order used by agg(["sum"], axis=1).
             return abs_frame.T.sum(axis=0).to_frame(name=col)
@@ -132,16 +142,32 @@ class KinematicFeatures(BaseTransformer):
             else:
                 return any([x in features for x in queries])
 
+        def _unsigned_adjacent_diff(s):
+            """Compute signed adjacent differences for wide-span uint64/UInt64."""
+            prev = s.shift(1)
+            valid = s.notna() & prev.notna()
+            out = np.full(len(s), np.nan, dtype=np.float64)
+            if valid.any():
+                curr_v = s[valid].to_numpy(dtype=np.uint64)
+                prev_v = prev[valid].to_numpy(dtype=np.uint64)
+                ge = curr_v >= prev_v
+                diffs = np.empty(len(curr_v), dtype=np.float64)
+                diffs[ge] = (curr_v[ge] - prev_v[ge]).astype(np.float64)
+                diffs[~ge] = -(prev_v[~ge] - curr_v[~ge]).astype(np.float64)
+                out[valid.to_numpy()] = diffs
+            return pd.Series(out, index=s.index, name=s.name, dtype="float64")
+
         def _cast_unsigned_cols(df):
-            """Convert unsigned integer columns to a signed dtype before diff()."""
+            """Convert unsigned integer columns safely before differencing."""
             unsigned_cols = [
                 col
                 for col in df.columns
                 if pd.api.types.is_unsigned_integer_dtype(df[col].dtype)
             ]
             if not unsigned_cols:
-                return df
+                return df, {}
             df = df.copy()
+            wide_diffs = {}
             int64_max = np.iinfo(np.int64).max
             for col in unsigned_cols:
                 s = df[col]
@@ -157,14 +183,20 @@ class KinematicFeatures(BaseTransformer):
                         if shifted.dropna().max() <= int64_max:
                             df[col] = shifted.astype("Int64" if is_ext else "int64")
                         else:
+                            wide_diffs[col] = _unsigned_adjacent_diff(s)
                             df[col] = s.astype("Float64" if is_ext else "float64")
-            return df
+            return df, wide_diffs
 
-        X = _cast_unsigned_cols(X)
+        X, wide_diffs = _cast_unsigned_cols(X)
+
+        diff_frame = None
+        if feature_query(["v", "v_abs", "a", "a_abs", "curv"]):
+            diff_frame = X.diff()
+            for col, col_diff in wide_diffs.items():
+                diff_frame[col] = col_diff
 
         if feature_query(["v", "v_abs", "curv"]):
-            v_frame = X.diff()
-            v_frame = prepend_cols(v_frame, "v")
+            v_frame = prepend_cols(diff_frame.copy(), "v")
             if feature_query(["v"]):
                 res = pd.concat([res, v_frame], axis=1)
             if feature_query(["v_abs"]):
@@ -173,8 +205,7 @@ class KinematicFeatures(BaseTransformer):
                 res = pd.concat([res, vabs_frame], axis=1)
 
         if feature_query(["a", "a_abs", "curv"]):
-            a_frame = X.diff().diff()
-            a_frame = prepend_cols(a_frame, "a")
+            a_frame = prepend_cols(diff_frame.diff(), "a")
             if feature_query(["a"]):
                 res = pd.concat([res, a_frame], axis=1)
             if feature_query(["a_abs"]):

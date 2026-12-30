@@ -144,3 +144,34 @@ def test_kinematic_nullable_unsigned_integer_no_wraparound(dtype):
             expected[col].to_numpy(dtype=float, na_value=np.nan),
             equal_nan=True,
         )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(KinematicFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", ["UInt32", "UInt64"])
+def test_kinematic_nullable_magnitude_no_overflow(dtype):
+    """Avoid Int64 overflow when summing squared nullable derivatives."""
+    X = pd.DataFrame({"x": [0, 0, 2**31], "y": [0, 0, 2**31]}, dtype=dtype)
+    actual = KinematicFeatures(features=["v_abs", "a_abs"]).fit_transform(X)
+    expected_mag = np.sqrt(2.0) * (2**31)
+
+    assert np.isclose(float(actual["v_abs"].iloc[2]), expected_mag)
+    assert np.isclose(float(actual["a_abs"].iloc[2]), expected_mag)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(KinematicFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", ["uint64", "UInt64"])
+def test_kinematic_wide_span_uint64_preserves_adjacent_diff(dtype):
+    """Preserve exact adjacent differences even when total span exceeds int64 max."""
+    raw = np.array([0, 2**63, 2**63 + 1], dtype=np.uint64)
+    X = pd.DataFrame({"x": pd.Series(raw, dtype=dtype)})
+    actual = KinematicFeatures(features=["v"]).fit_transform(X)
+
+    assert pd.isna(actual["v__x"].iloc[0])
+    assert actual["v__x"].iloc[1] == float(2**63)
+    assert actual["v__x"].iloc[2] == 1.0
