@@ -45,42 +45,43 @@ Available forecaster class names:
 Available transformer class names:
 {transformer_names}
 
-Few-shot examples of valid blueprints:
-[
+Few-shot example of a valid response:
+{{"blueprints": [
 {{
-"reason": <Reason why you selected this  blueprint for this dataset.>
+"reason": "<Reason why you selected this blueprint for this dataset.>",
 "name": "Naive last",
-"spec": "NaiveForecaster(strategy=\\"last\\")",
+"spec": "NaiveForecaster(strategy=\\"last\\")"
 }},
 {{
-"reason": <Reason why you selected this  blueprint for this dataset.>
+"reason": "<Reason why you selected this blueprint for this dataset.>",
 "name": "ETS additive",
-"spec": "ExponentialSmoothing(trend=\\"add\\", seasonal=\\"add\\", sp=12)",
+"spec": "ExponentialSmoothing(trend=\\"add\\", seasonal=\\"add\\", sp=12)"
 }},
 {{
-"reason": <Reason why you selected this  blueprint for this dataset.>
+"reason": "<Reason why you selected this blueprint for this dataset.>",
 "name": "Detrend + ETS",
-"spec": "TransformedTargetForecaster([Detrender(), ExponentialSmoothing()])",
+"spec": "TransformedTargetForecaster([Detrender(), ExponentialSmoothing()])"
 }},
 {{
-"reason": <Reason why you selected this  blueprint for this dataset.>
+"reason": "<Reason why you selected this blueprint for this dataset.>",
 "name": "Deseason + Detrend + AutoARIMA",
-"spec": "TransformedTargetForecaster([Deseasonalizer(sp=12),Detrender(), AutoARIMA()])",
+"spec": "TransformedTargetForecaster([Deseasonalizer(sp=12),Detrender(), AutoARIMA()])"
 }},
 {{
-"reason": <Reason why you selected this  blueprint for this dataset.>
-"name": "BoxCox + Naive mean",
-"spec": "TransformedTargetForecaster([Detrender(), NaiveForecaster(strategy='mean')])",
+"reason": "<Reason why you selected this blueprint for this dataset.>",
+"name": "Detrend + Naive mean",
+"spec": "TransformedTargetForecaster([Detrender(), NaiveForecaster(strategy='mean')])"
 }},
 {{
-"reason": <Reason why you selected this  blueprint for this dataset.>
+"reason": "<Reason why you selected this blueprint for this dataset.>",
 "name": "Differencer + AutoARIMA BIC",
-"spec": "TransformedTargetForecaster([Differencer(), AutoARIMA()])",
+"spec": "TransformedTargetForecaster([Differencer(), AutoARIMA()])"
 }}
-]
+]}}
 
-Provide {n_blueprints} diverse blueprints in a JSON array.
-Respond ONLY with a valid JSON array of blueprint objects — no markdown, no explanation.
+Provide {n_blueprints} diverse blueprints.
+Respond ONLY with a valid JSON object of the form {{"blueprints": [...]}}
+— no markdown, no explanation.
 """
 
 _FIX_BLUEPRINT_PROMPT = """\
@@ -94,8 +95,8 @@ Documentation for the estimators used in this blueprint:
 {estimator_docs}
 
 Fix the blueprint so it runs without error. Keep the intent as close as possible.
-Respond ONLY with a valid JSON array containing exactly one blueprint object
-— no markdown, no explanation.
+Respond ONLY with a valid JSON object of the form {{"blueprints": [...]}}
+containing exactly one blueprint — no markdown, no explanation.
 """
 
 _REFINEMENT_PROMPT = """\
@@ -118,7 +119,8 @@ Based on these results:
 Propose {n_blueprints} new blueprints. At least one should be a variation of the
 best blueprint, and at least one should be a novel combination.
 
-Respond ONLY with a valid JSON array of blueprint objects — no markdown, no explanation.
+Respond ONLY with a valid JSON object of the form {{"blueprints": [...]}}
+— no markdown, no explanation.
 """
 
 
@@ -489,7 +491,9 @@ class AutoResearchForecaster(BaseForecaster):
         ``llm_func(messages, model, api_params) -> str``, where ``messages`` is a
         list of chat message dicts, ``model`` is the model identifier string,
         ``api_params`` is a dict of extra kwargs, and the return value is the
-        raw response text. Primarily useful for testing without an API key.
+        raw response text, a JSON object of the form ``{"blueprints": [...]}``
+        where each blueprint is a dict with keys ``"name"`` and ``"spec"``.
+        Primarily useful for testing without an API key.
     description_method : str, default="basic"
         Method for generating dataset description for the LLM. Options:
 
