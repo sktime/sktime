@@ -1634,6 +1634,7 @@ def median_absolute_percentage_error(
     multioutput="uniform_average",
     symmetric=False,
     relative_to="y_true",
+    eps=None,
     **kwargs,
 ):
     """Median absolute percentage error (MdAPE) or symmetric version.
@@ -1682,6 +1683,11 @@ def median_absolute_percentage_error(
 
         * If 'y_true', the denominator is the true values,
         * If 'y_pred', the denominator is the predicted values.
+
+    eps : float, default=None
+        Numerical epsilon used in denominator to avoid division by zero.
+        Absolute values smaller than eps are replaced by eps.
+        If None, defaults to np.finfo(np.float64).eps
 
     Returns
     -------
@@ -1738,7 +1744,11 @@ def median_absolute_percentage_error(
         output_errors = np.median(
             np.abs(
                 _percentage_error(
-                    y_true, y_pred, symmetric=symmetric, relative_to=relative_to
+                    y_true,
+                    y_pred,
+                    symmetric=symmetric,
+                    relative_to=relative_to,
+                    eps=eps,
                 )
             ),
             axis=0,
@@ -1748,7 +1758,11 @@ def median_absolute_percentage_error(
         output_errors = _weighted_percentile(
             np.abs(
                 _percentage_error(
-                    y_pred, y_true, symmetric=symmetric, relative_to=relative_to
+                    y_true,
+                    y_pred,
+                    symmetric=symmetric,
+                    relative_to=relative_to,
+                    eps=eps,
                 )
             ),
             sample_weight=horizon_weight,
@@ -1773,6 +1787,7 @@ def mean_squared_percentage_error(
     square_root=False,
     symmetric=False,
     relative_to="y_true",
+    eps=None,
     **kwargs,
 ):
     """Mean squared percentage error (MSPE) or square root version.
@@ -1825,6 +1840,11 @@ def mean_squared_percentage_error(
 
         * If 'y_true', the denominator is the true values,
         * If 'y_pred', the denominator is the predicted values.
+
+    eps : float, default=None
+        Numerical epsilon used in denominator to avoid division by zero.
+        Absolute values smaller than eps are replaced by eps.
+        If None, defaults to np.finfo(np.float64).eps
 
     Returns
     -------
@@ -1884,7 +1904,7 @@ def mean_squared_percentage_error(
     output_errors = np.average(
         np.square(
             _percentage_error(
-                y_true, y_pred, symmetric=symmetric, relative_to=relative_to
+                y_true, y_pred, symmetric=symmetric, relative_to=relative_to, eps=eps
             )
         ),
         weights=horizon_weight,
@@ -1913,6 +1933,7 @@ def median_squared_percentage_error(
     square_root=False,
     symmetric=False,
     relative_to="y_true",
+    eps=None,
     **kwargs,
 ):
     """Median squared percentage error (MdSPE)  or square root version.
@@ -1970,6 +1991,11 @@ def median_squared_percentage_error(
         * If 'y_true', the denominator is the true values,
         * If 'y_pred', the denominator is the predicted values.
 
+    eps : float, default=None
+        Numerical epsilon used in denominator to avoid division by zero.
+        Absolute values smaller than eps are replaced by eps.
+        If None, defaults to np.finfo(np.float64).eps
+
     Returns
     -------
     loss : float
@@ -2024,7 +2050,7 @@ def median_squared_percentage_error(
     """  # noqa: E501
     _, y_true, y_pred, multioutput = _check_reg_targets(y_true, y_pred, multioutput)
     perc_err = _percentage_error(
-        y_true, y_pred, symmetric=symmetric, relative_to=relative_to
+        y_true, y_pred, symmetric=symmetric, relative_to=relative_to, eps=eps
     )
     if horizon_weight is None:
         output_errors = np.median(np.square(perc_err), axis=0)
