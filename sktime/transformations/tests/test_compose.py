@@ -509,3 +509,10 @@ def test_column_ensemble_callable_selector():
     assert Xt_all_empty.columns.nlevels == 2
     assert len(Xt_all_empty.columns.get_level_values(1)) == 0
     assert len(Xt_all_empty) == len(X_int)
+
+    trafo_prim_empty = ColumnEnsembleTransformer(
+        [("s", SummaryTransformer(), lambda df: [])]
+    )
+    Xt_prim_empty = trafo_prim_empty.fit_transform(X_int)
+    assert not trafo_prim_empty.transformers_[0][1].is_fitted
+    assert Xt_prim_empty.shape == (1, 0)

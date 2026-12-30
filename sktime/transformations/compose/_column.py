@@ -338,8 +338,15 @@ class ColumnEnsembleTransformer(
 
         if not Xts:
             empty_level = pd.Index([], dtype=object)
+            if self.get_tag("scitype:transform-output") == "Primitives":
+                if isinstance(X.index, pd.MultiIndex):
+                    out_index = X.index.droplevel(-1).unique()
+                else:
+                    out_index = pd.RangeIndex(1)
+            else:
+                out_index = X.index
             Xt = pd.DataFrame(
-                index=X.index,
+                index=out_index,
                 columns=pd.MultiIndex.from_arrays([empty_level, empty_level]),
             )
         else:
