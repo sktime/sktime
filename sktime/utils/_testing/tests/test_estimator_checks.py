@@ -61,6 +61,10 @@ def test_assert_array_equal_different_frame(func, x, y):
         func(x, y)
 
 
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.utils._testing"),
+    reason="run test only if anything in sktime.utils._testing has changed",
+)
 @pytest.mark.parametrize("dtype", [object, "float64"])
 def test_object_float_dataframe_comparison(dtype):
     """Preserve numerical tolerance for object-dtype floats."""
