@@ -2,6 +2,7 @@
 
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
+import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
 
@@ -10,7 +11,7 @@ from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_selection import ForecastingGridSearchCV
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.reconcile import ReconcilerForecaster
-from sktime.forecasting.trend import PolynomialTrendForecaster
+from sktime.forecasting.trend import PolynomialTrendForecaster, TrendForecaster
 from sktime.split import ExpandingWindowSplitter
 from sktime.tests.test_switch import run_test_module_changed
 from sktime.utils._testing.hierarchical import _make_hierarchical
@@ -206,3 +207,51 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+class _FhInFitForecaster(TrendForecaster):
+    """Lightweight forecaster that requires fh in fit."""
+
+    _tags = {"requires-fh-in-fit": True}
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("fh", [1, [2], [1, 2, 3, 4]])
+def test_update_predict_default_cv_uses_fit_fh(fh):
+    """Default cv of update_predict uses the fh seen in fit, see bug #8639."""
+    index = pd.period_range("2020-01", periods=24, freq="M")
+    y = pd.Series(range(24), index=index, dtype=float)
+    y_train, y_test = y[:-6], y[-6:]
+
+    forecaster = _FhInFitForecaster().fit(y_train, fh=fh)
+    y_pred = forecaster.update_predict(y_test)
+
+    cv = ExpandingWindowSplitter(initial_window=1, fh=fh)
+    expected = forecaster.update_predict(y_test, cv=cv)
+    assert y_pred.equals(expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+def test_update_predict_default_cv_after_update_and_panel():
+    """Default cv uses the fit fh after update, and for panel data."""
+    index = pd.period_range("2020-01", periods=24, freq="M")
+    y = pd.Series(range(24), index=index, dtype=float)
+    y_panel = pd.concat({"a": y, "b": y}).to_frame("y")
+    cv = ExpandingWindowSplitter(initial_window=1, fh=[1, 2])
+
+    forecaster = _FhInFitForecaster().fit(y[:-6], fh=[1, 2])
+    forecaster.update(y[-6:-4])
+    expected = forecaster.update_predict(y[-4:], cv=cv)
+    assert forecaster.update_predict(y[-4:]).equals(expected)
+
+    train = y_panel.groupby(level=0).head(18)
+    test = y_panel.groupby(level=0).tail(6)
+    forecaster = _FhInFitForecaster().fit(train, fh=[1, 2])
+    expected = forecaster.update_predict(test, cv=cv)
+    assert forecaster.update_predict(test).equals(expected)
