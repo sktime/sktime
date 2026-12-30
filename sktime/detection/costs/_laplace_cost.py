@@ -66,6 +66,12 @@ class LaplaceCost(BaseCost):
         If None, the cost is evaluated with location and scale set to
         the MLE estimates of the parameters over each interval.
 
+    Notes
+    -----
+    If ``param`` is None, short segments of identical values have a very low cost.
+    For data with many repeated values, e.g., integers, a larger
+    ``min_segment_length`` in the detector reduces false change points.
+
     Examples
     --------
     >>> import numpy as np
