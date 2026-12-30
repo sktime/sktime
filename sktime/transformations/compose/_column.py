@@ -338,7 +338,22 @@ class ColumnEnsembleTransformer(
 
         if not Xts:
             empty_level = pd.Index([], dtype=object)
-            if self.get_tag("scitype:transform-output") == "Primitives":
+            output_type = self.get_tag("scitype:transform-output")
+            if output_type == "Panel":
+                from sktime.transformations.bootstrap import RepeatBootstrapTransformer
+
+                # Repeated panels have known instance labels even without data.
+                # Other panels may require data to determine their instances.
+                n_instances = max(
+                    (
+                        est.n_series
+                        for _, est, _ in self.transformers_
+                        if isinstance(est, RepeatBootstrapTransformer)
+                    ),
+                    default=0,
+                )
+                out_index = pd.MultiIndex.from_product([range(n_instances), X.index])
+            elif output_type == "Primitives":
                 if isinstance(X.index, pd.MultiIndex):
                     out_index = X.index.droplevel(-1).unique()
                 else:

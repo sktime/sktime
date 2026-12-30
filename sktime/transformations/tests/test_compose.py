@@ -516,3 +516,28 @@ def test_column_ensemble_callable_selector():
     Xt_prim_empty = trafo_prim_empty.fit_transform(X_int)
     assert not trafo_prim_empty.transformers_[0][1].is_fitted
     assert Xt_prim_empty.shape == (1, 0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("selector", [[], lambda df: []], ids=["static", "callable"])
+def test_column_ensemble_empty_panel(selector):
+    """Empty selections retain the bootstrap instance and time levels."""
+    from sktime.transformations.bootstrap import RepeatBootstrapTransformer
+    from sktime.transformations.compose import ColumnEnsembleTransformer
+
+    X = pd.DataFrame(
+        {"a": [1.0, 2.0, 3.0]}, index=pd.date_range("2020-01-01", periods=3)
+    )
+    trafo = ColumnEnsembleTransformer(
+        [("repeat", RepeatBootstrapTransformer(n_series=2), selector)]
+    )
+    Xt = trafo.fit_transform(X)
+
+    assert not trafo.transformers_[0][1].is_fitted
+    assert Xt.shape == (6, 0)
+    pd.testing.assert_index_equal(
+        Xt.index, pd.MultiIndex.from_product([range(2), X.index])
+    )
