@@ -90,8 +90,9 @@ class NaiveForecaster(_BaseWindowForecaster):
         Seasonal periodicity to use in the seasonal forecasting. None=1.
 
     window_length : int or None, default=None
-        Window length to use in the ``mean`` strategy. If None, entire training
-            series will be used.
+        Number of most recent observations used by the ``mean`` and ``drift``
+        strategies. If ``None``, use the entire training series. For ``drift``,
+        an explicitly specified window length must be at least 2.
 
     References
     ----------
