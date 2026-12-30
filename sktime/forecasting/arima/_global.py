@@ -94,11 +94,11 @@ class GlobalARIMA(BaseForecaster):
     an estimate sits at that limit the estimator warns, which usually means
     ``d`` is too small for the data.
 
-    For ``d = 0`` the per-series means are estimated alongside the shared
-    coefficients, so the shared estimate carries the incidental parameter bias
-    described by Nickell (1981). The bias is of order ``1 / T`` in the length
-    of the series and vanishes for ``d >= 1``, where differencing removes the
-    means.
+    For ``d = 0`` each series is centred on its sample mean before the shared
+    coefficients are estimated, so the shared estimate carries the incidental
+    parameter bias described by Nickell (1981). The bias is of order ``1 / T``
+    in the length of the series and vanishes for ``d >= 1``, where differencing
+    removes the means.
 
     References
     ----------
@@ -497,14 +497,22 @@ class GlobalARIMA(BaseForecaster):
     # ------------------------------------------------------------------
 
     def _set_state(self, values):
-        """Filter one series with the coefficients in force."""
-        p, d, q = self._order
-        z = self._transform(values, d)
+        """Filter one series with the coefficients in force.
 
-        if z is None or self._params is None:
+        A series centred on the fitted mean, or differenced, is filtered even
+        when it has no variation of its own, as long as there are coefficients
+        to apply. Only a series that is zero after this step, or one with no
+        coefficients, gets a constant forecast.
+        """
+        p, d, q = self._order
+        z = values - self._mean if d == 0 else np.diff(values, n=d)
+        rounding = 100 * 2**d * np.finfo(float).eps * np.max(np.abs(values))
+        self._z_const = 0.0
+
+        if self._params is None or np.max(np.abs(z)) <= rounding:
             self._results = None
-            if self._params is None:
-                self._z_const = 0.0 if d == 0 else float(np.diff(values, n=d)[0])
+            if self._params is None and d > 0:
+                self._z_const = float(z[0])
             return
 
         mod = self._model(z, p, q)
@@ -605,9 +613,10 @@ class GlobalARIMA(BaseForecaster):
         from sktime.datatypes import update_data
 
         p, d, q = self._order
-        self._cur_y = update_data(self._cur_y, y)
-        values = self._series_values(self._cur_y)
+        cur_y = update_data(self._cur_y, y)
+        values = self._series_values(cur_y)
         self._check_series(values, d, "update")
+        self._cur_y = cur_y
 
         if update_params:
             if not self._uses_pretrained:
@@ -636,7 +645,7 @@ class GlobalARIMA(BaseForecaster):
         horizon = int(np.max(steps))
 
         if self._results is None:
-            z_forecast = np.full(horizon, getattr(self, "_z_const", 0.0))
+            z_forecast = np.full(horizon, self._z_const)
         else:
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 z_forecast = np.asarray(

@@ -435,6 +435,39 @@ def test_update_without_params_leaves_the_fitted_variance_alone():
     np.testing.assert_array_equal(forecaster._params, before[2])
 
 
+def test_update_without_params_filters_around_the_fitted_mean():
+    """The forecast and the filter must use the same mean.
+
+    update_params=False kept the fitted mean for the forecast but filtered the
+    joined series around its own mean, so the two disagreed.
+    """
+    values = _arma(80, ma=0.0, seed=16, level=5.0)
+    forecaster = GlobalARIMA(order=(1, 0, 0)).fit(_series(values[:60]))
+    forecaster.update(_series(values[60:], start=60), update_params=False)
+
+    mean, phi = forecaster._mean, forecaster._params[0]
+    y_pred = float(forecaster.predict(fh=[1]).iloc[0])
+    assert y_pred == pytest.approx(mean + phi * (values[-1] - mean), rel=1e-10)
+
+
+def test_rejected_update_leaves_the_series_unchanged():
+    """An update that fails validation must not be stored.
+
+    The rejected observation was kept, so every later update failed too.
+    """
+    values = _arma(51, seed=17)
+    forecaster = GlobalARIMA(order=(1, 0, 0)).fit(_series(values[:50]))
+    before = forecaster._cur_y.copy()
+
+    bad = pd.Series([np.inf], index=pd.RangeIndex(50, 51))
+    with pytest.raises(ValueError, match="infinite or missing"):
+        forecaster.update(bad, update_params=False)
+    pd.testing.assert_series_equal(forecaster._cur_y, before)
+
+    forecaster.update(_series(values[50:], start=50), update_params=False)
+    assert np.all(np.isfinite(forecaster.predict(fh=[1, 2]).to_numpy()))
+
+
 def test_update_keeps_pretrained_coefficients():
     """Shared coefficients belong to the collection, not to one series."""
     values = _arma(60, seed=14)
@@ -691,6 +724,39 @@ def test_perfect_trend_is_extrapolated_linearly():
     y_pred = forecaster.predict(fh=[1, 2, 3]).to_numpy()
     expected = slope * np.arange(40, 43, dtype=float)
     np.testing.assert_allclose(y_pred, expected, rtol=0, atol=1e-8)
+
+
+def test_pretrained_coefficients_apply_to_a_noise_free_series():
+    """Shared coefficients still apply when a series has no noise.
+
+    A straight line was given a flat forecast after pretraining, because the
+    series was skipped when the coefficients were applied.
+    """
+    panel = _panel([np.cumsum(_arma(40, ma=0.0, seed=s)) for s in range(110, 114)])
+    forecaster = GlobalARIMA(order=(1, 1, 0)).pretrain(panel)
+    phi = float(forecaster.global_ar_params_[0])
+
+    slope = 2.0
+    y = _series(slope * np.arange(20, dtype=float))
+    y_pred = forecaster.fit(y).predict(fh=[1, 2, 3]).to_numpy()
+
+    expected = y.iloc[-1] + np.cumsum(slope * phi ** np.arange(1, 4))
+    np.testing.assert_allclose(y_pred, expected, rtol=1e-10)
+
+
+def test_fallback_slope_does_not_carry_over_between_fits():
+    """Each fit starts from a clean state.
+
+    A slope kept from an earlier fit on a straight line was added to the
+    forecast of a later constant series.
+    """
+    forecaster = GlobalARIMA(order=(1, 1, 0))
+    forecaster.fit(_series(2.0 * np.arange(20, dtype=float)))
+    forecaster.pretrain(
+        _panel([np.cumsum(_arma(40, ma=0.0, seed=s)) for s in range(120, 124)])
+    )
+    y_pred = forecaster.fit(_series(np.full(20, 10.0))).predict(fh=[1, 2])
+    np.testing.assert_allclose(y_pred.to_numpy(), 10.0, rtol=0, atol=1e-12)
 
 
 # ----------------------------------------------------------------------
