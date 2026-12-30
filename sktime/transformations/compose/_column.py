@@ -39,10 +39,12 @@ class ColumnEnsembleTransformer(
 
     Parameters
     ----------
-    transformers : sktime trafo, or list of tuples (str, estimator, int or pd.index)
-        if tuples, with name = str, estimator is transformer, index as int or index
-        if last element is index, it must be int, str, or pd.Index coercible
+    transformers : sktime trafo, or list of tuples
+        tuples of ``(name, estimator, index)``, where ``name`` is str,
+        ``estimator`` is a transformer, and ``index`` is int, str, pd.Index
+        coercible, or callable
         if last element is int x, and is not in columns, is interpreted as x-th column
+        if last element is callable, it is called with ``X`` to select columns
         all columns must be present in an index
 
         If transformer, clones of transformer are applied to all columns.
@@ -246,6 +248,8 @@ class ColumnEnsembleTransformer(
         coerced_trafo = []
         indices = []
         for name, transformer, index in transformers:
+            if callable(index):
+                index = index(X)
             c_index = self._coerce_to_pd_index(index, X)
             indices += [c_index]
             coerced_trafo += [(name, transformer, c_index)]

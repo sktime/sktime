@@ -438,3 +438,51 @@ def test_ixtox():
 
     ixtox = IxToX(level=-1)
     assert ixtox.fit_transform(X).columns.tolist() == ["level_2"]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_column_ensemble_callable_selector():
+    """Test ColumnEnsembleTransformer accepts callable column selectors (#3787)."""
+    from sklearn.compose import make_column_selector
+
+    from sktime.transformations.compose import ColumnEnsembleTransformer
+
+    X = pd.DataFrame(
+        {
+            "f_a": [1.0, 2.0, 3.0],
+            "f_b": [2.0, 4.0, 6.0],
+            "i_c": [1, 2, 3],
+        }
+    )
+
+    trafo = ColumnEnsembleTransformer(
+        [
+            (
+                "sq",
+                ExponentTransformer(power=2),
+                make_column_selector(dtype_include=float),
+            )
+        ],
+        remainder="passthrough",
+    )
+    Xt = trafo.fit_transform(X)
+    _assert_array_almost_equal(Xt["f_a"], X["f_a"] ** 2)
+    _assert_array_almost_equal(Xt["f_b"], X["f_b"] ** 2)
+    _assert_array_almost_equal(Xt["i_c"], X["i_c"])
+
+    trafo_fn = ColumnEnsembleTransformer(
+        [
+            (
+                "sq",
+                ExponentTransformer(power=2),
+                lambda df: [c for c in df.columns if c.startswith("f_")],
+            )
+        ]
+    )
+    Xt_fn = trafo_fn.fit_transform(X)
+    assert list(Xt_fn.columns) == ["f_a", "f_b"]
+    _assert_array_almost_equal(Xt_fn["f_a"], X["f_a"] ** 2)
+    _assert_array_almost_equal(Xt_fn["f_b"], X["f_b"] ** 2)
