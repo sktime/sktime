@@ -542,7 +542,7 @@ class DynamicFactor(_StatsModelsAdapter):
         Figure
             Figure instance with diagnostic plots.
         """
-        self._fitted_forecaster.plot_diagonistics(
+        return self._fitted_forecaster.plot_diagnostics(
             variable=variable,
             lags=lags,
             fig=fig,
