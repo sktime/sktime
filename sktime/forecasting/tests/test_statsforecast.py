@@ -162,6 +162,22 @@ def test_seasonal_exponential_smoothing_values(y, expected_fitted, expected_fore
     not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("fh", [[1, 2], [0], [-1, 0, 1]])
+def test_seasonal_exponential_smoothing_short_series(fh):
+    """Check that predictions are nan if the series is shorter than one season."""
+    y = pd.Series([1.0, 2.0])
+    forecaster = StatsForecastSeasonalExponentialSmoothing(season_length=4, alpha=0.5)
+
+    y_pred = forecaster.fit(y).predict(fh=fh)
+
+    assert len(y_pred) == len(fh)
+    assert y_pred.isna().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize("h", [1, 5, 7])
 def test_seasonal_exponential_smoothing_pred_int(h):
     """Check that intervals need ``prediction_intervals`` and match statsforecast."""

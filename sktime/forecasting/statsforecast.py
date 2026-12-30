@@ -1379,6 +1379,28 @@ class StatsForecastSeasonalExponentialSmoothing(_GeneralisedStatsForecastAdapter
         """
         return {"int_in_sample": False, "int": self.prediction_intervals is not None}
 
+    def _fit(self, y, X, fh):
+        """Fit forecaster to training data.
+
+        Parameters
+        ----------
+        y : pd.Series
+            Time series to which to fit the forecaster.
+        X : ignored, exogeneous data is not supported
+        fh : ignored, not required in fit
+
+        Returns
+        -------
+        self : reference to self
+        """
+        super()._fit(y, X, fh)
+
+        # statsforecast does not store fitted values if y is shorter than season_length,
+        # and then fails in predict_in_sample
+        self._fitted_forecaster.model_.setdefault("fitted", np.full(len(y), np.nan))
+
+        return self
+
     def _predict_interval(self, fh, X, coverage):
         """Compute/return prediction quantiles for a forecast.
 
