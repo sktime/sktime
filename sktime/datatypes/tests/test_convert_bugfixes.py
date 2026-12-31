@@ -41,3 +41,31 @@ def test_convert_MvS_to_UvS_as_Series():
     w = convert_MvS_to_UvS_as_Series(z)
 
     assert y.name == w.name
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.datatypes"),
+    reason="Test only if sktime.datatypes has been changed",
+)
+@pytest.mark.parametrize("offset", [2**60, -(2**60)])
+def test_large_nullable_integers(offset):
+    """Coercing nullable integers preserves differences above float precision."""
+    import pandas as pd
+
+    from sktime.datatypes import convert_to
+
+    large = pd.Series([offset, offset + 1], name="large", dtype="Int64")
+    data = pd.DataFrame(
+        {
+            "large": large,
+            "small": pd.Series([2, 3], dtype="Int64"),
+            "missing": pd.Series([3, pd.NA], dtype="Int64"),
+        }
+    )
+    original = data.copy()
+    expected = data.astype({"large": "int64", "small": float, "missing": float})
+    pd.testing.assert_frame_equal(convert_to(data, "pd.DataFrame"), expected)
+    pd.testing.assert_frame_equal(
+        convert_to(large, "pd.DataFrame"), expected[["large"]]
+    )
+    pd.testing.assert_frame_equal(data, original)
