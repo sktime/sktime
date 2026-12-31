@@ -21,11 +21,15 @@ from sktime.datatypes import get_examples
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.compose import (
     DirectTabularRegressionForecaster,
+    DirectTimeSeriesRegressionForecaster,
+    DirRecTabularRegressionForecaster,
     RecursiveTabularRegressionForecaster,
+    RecursiveTimeSeriesRegressionForecaster,
     make_reduction,
 )
 from sktime.forecasting.compose._reduce import _DirectReducer, _RecursiveReducer
 from sktime.performance_metrics.forecasting import mean_absolute_percentage_error
+from sktime.pipeline import make_pipeline as make_sktime_pipeline
 from sktime.split import temporal_train_test_split
 from sktime.tests.test_switch import run_test_for_class
 from sktime.utils._testing.hierarchical import _make_hierarchical
@@ -463,3 +467,315 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
     reducer._cur_y.iloc[-1, 0] = invalid_val
     res_invalid = reducer.predict(fh=fh)
     assert res_invalid.isna().all().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [
+            DirectTimeSeriesRegressionForecaster,
+            RecursiveTimeSeriesRegressionForecaster,
+        ]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+@pytest.mark.parametrize("y_key", ["y_train_grp", "y_train_hier_unequal"])
+def test_time_series_regressor_global_pooling(strategy, y_key, y_dict):
+    """Test global pooling with time series regressors (issues #7552, #7669)."""
+    from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+
+    y = y_dict[y_key]
+    fh = [1, 2, 3]
+    forecaster = make_reduction(
+        KNeighborsTimeSeriesRegressor(n_neighbors=1),
+        window_length=5,
+        strategy=strategy,
+        pooling="global",
+    )
+
+    expected_mtypes = ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"]
+    assert forecaster.get_tag("y_inner_mtype") == expected_mtypes
+    assert forecaster.get_tag("X_inner_mtype") == expected_mtypes
+
+    forecaster.fit(y, fh=fh)
+    # Global pooling must fit a single pooled reducer rather than per-series clones.
+    assert not hasattr(forecaster, "forecasters_")
+    if strategy == "recursive":
+        assert hasattr(forecaster, "estimator_")
+    else:
+        assert len(forecaster.estimators_) == len(fh)
+
+    y_pred = forecaster.predict()
+    assert y_pred.index.names == y.index.names
+    assert not y_pred.isna().any().any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTimeSeriesRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_time_series_regressor_global_matches_local_univariate():
+    """Verify global recursive time-series reduction matches local on univariate y."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
+    y = load_airline().iloc[:-12]
+    fh = list(range(1, 13))
+    reg = make_sktime_pipeline(Tabularizer(), LinearRegression())
+
+    f_local = make_reduction(
+        reg.clone(), window_length=12, strategy="recursive", pooling="local"
+    ).fit(y, fh=fh)
+    f_global = make_reduction(
+        reg.clone(), window_length=12, strategy="recursive", pooling="global"
+    ).fit(y, fh=fh)
+
+    np.testing.assert_allclose(
+        f_global.predict(fh=fh).to_numpy().ravel(),
+        f_local.predict(fh=fh).to_numpy().ravel(),
+        atol=1e-10,
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [
+            DirectTimeSeriesRegressionForecaster,
+            RecursiveTimeSeriesRegressionForecaster,
+        ]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+def test_time_series_regressor_global_exog_and_transformers(strategy, y_dict):
+    """Test global time-series reduction with X, custom transformers, and w=1."""
+    from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
+    from sktime.transformations.summarize import WindowSummarizer
+
+    y = y_dict["y_train_grp"]
+    n_instances = y.index.droplevel(-1).nunique()
+    X = pd.DataFrame(
+        {"exog": np.arange(len(y), dtype=float)},
+        index=y.index,
+    )
+
+    forecaster_exog = make_reduction(
+        KNeighborsTimeSeriesRegressor(n_neighbors=1),
+        window_length=1,
+        strategy=strategy,
+        pooling="global",
+    ).fit(y, X=X, fh=[1, 2])
+
+    if strategy == "recursive":
+        future_idx = ForecastingHorizon([1, 2]).get_expected_pred_idx(
+            y, cutoff=forecaster_exog.cutoff
+        )
+        X_pred = pd.DataFrame(
+            {"exog": np.arange(len(future_idx), dtype=float)},
+            index=future_idx,
+        )
+        X_pred_alt = X_pred + 1e6
+        y_pred_exog = forecaster_exog.predict(fh=[1, 2], X=X_pred)
+        y_pred_exog_alt = forecaster_exog.predict(fh=[1, 2], X=X_pred_alt)
+        assert not np.allclose(y_pred_exog.to_numpy(), y_pred_exog_alt.to_numpy())
+    else:
+        y_pred_exog = forecaster_exog.predict(fh=[1, 2], X=X.groupby(level=0).tail(2))
+
+    assert y_pred_exog.shape == (n_instances * 2, 1)
+    assert y_pred_exog.index.names == y.index.names
+    assert not y_pred_exog.isna().any().any()
+
+    ws = WindowSummarizer(lag_feature={"lag": [1, 2], "mean": [[1, 3]]}, n_jobs=1)
+    forecaster_ws = make_reduction(
+        KNeighborsTimeSeriesRegressor(n_neighbors=1),
+        transformers=[ws],
+        window_length=None,
+        strategy=strategy,
+        pooling="global",
+    ).fit(y, fh=[1, 2])
+    y_pred_ws = forecaster_ws.predict(fh=[1, 2])
+    assert y_pred_ws.shape == (n_instances * 2, 1)
+    assert y_pred_ws.index.names == y.index.names
+    assert not y_pred_ws.isna().any().any()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTimeSeriesRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_reducer_update_with_X_after_target_only_fit_raises(y_dict):
+    """Verify rejecting exogenous X in update leaves cutoff and history intact."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
+    y_train = pd.DataFrame({"y": np.arange(10, dtype=float)})
+    y_new = pd.DataFrame({"y": [10.0, 11.0]}, index=range(10, 12))
+    X_new = pd.DataFrame({"exog": [1.0, 2.0]}, index=range(10, 12))
+
+    forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="recursive",
+        pooling="global",
+    ).fit(y_train)
+
+    cutoff_before = forecaster.cutoff.copy()
+    cur_y_before = forecaster._cur_y.copy()
+    pred_before = forecaster.predict(fh=[1, 2])
+
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        forecaster.update(y_new, X=X_new)
+
+    pd.testing.assert_index_equal(forecaster.cutoff, cutoff_before)
+    pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
+    assert forecaster._cur_X is None
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        forecaster.update_predict_single(y_new, fh=1, X=X_new)
+
+    pd.testing.assert_index_equal(forecaster.cutoff, cutoff_before)
+    pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
+    assert forecaster._cur_X is None
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
+    # Predict-only calls (y=None or empty y) must bypass the update-X guard.
+    pd.testing.assert_frame_equal(
+        forecaster.update_predict_single(fh=[1, 2]), pred_before
+    )
+    pd.testing.assert_frame_equal(
+        forecaster.update_predict_single(y=None, fh=[1, 2], X=X_new), pred_before
+    )
+    pd.testing.assert_frame_equal(
+        forecaster.update_predict_single(
+            y=y_train.iloc[:0], fh=[1, 2], X=X_new.iloc[:0]
+        ),
+        pred_before,
+    )
+
+    # update_predict must also reject post-fit X before playback shifts cutoff.
+    from sktime.split import ExpandingWindowSplitter
+
+    y_pb = pd.DataFrame({"y": [12.0, 13.0]}, index=range(12, 14))
+    X_pb = pd.DataFrame({"exog": [3.0, 4.0]}, index=range(12, 14))
+    cv = ExpandingWindowSplitter(initial_window=1, step_length=1, fh=1)
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        forecaster.update_predict(y_pb, cv=cv, X=X_pb, reset_forecaster=False)
+
+    pd.testing.assert_index_equal(forecaster.cutoff, cutoff_before)
+    pd.testing.assert_frame_equal(forecaster._cur_y, cur_y_before)
+    assert forecaster._cur_X is None
+    pd.testing.assert_frame_equal(forecaster.predict(fh=[1, 2]), pred_before)
+
+    # Zero-column exogenous input carries no features and is normalized to None.
+    forecaster.update(y_new, X=pd.DataFrame(index=y_new.index))
+    assert forecaster._cur_X is None
+    assert not forecaster.predict(fh=[1, 2]).isna().any().any()
+    forecaster.update(
+        pd.DataFrame({"y": [12.0]}, index=[12]),
+        X=np.empty((1, 0)),
+    )
+    assert forecaster._cur_X is None
+    assert not forecaster.predict(fh=[1, 2]).isna().any().any()
+
+    # Fit with zero-column X stays consistent across update_predict_single.
+    for strategy in ["recursive", "direct"]:
+        f_empty_x = make_reduction(
+            LinearRegression(),
+            window_length=3,
+            strategy=strategy,
+            pooling="global",
+        ).fit(y_train, X=pd.DataFrame(index=y_train.index), fh=[1, 2])
+        assert f_empty_x._cur_X is None
+        pred_empty_x = f_empty_x.update_predict_single(
+            y=None, fh=[1, 2], X=pd.DataFrame(index=y_new.index)
+        )
+        assert not pred_empty_x.isna().any().any()
+
+    # Local recursive prediction also normalizes zero-column X for both scitypes.
+    for est in [
+        LinearRegression(),
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+    ]:
+        f_local_empty = make_reduction(
+            est,
+            window_length=3,
+            strategy="recursive",
+            pooling="local",
+        ).fit(y_train, X=pd.DataFrame(index=y_train.index))
+        assert f_local_empty._cur_X is None
+        pred_local_empty = f_local_empty.predict(
+            fh=[1, 2], X=pd.DataFrame(index=y_new.index)
+        )
+        assert pred_local_empty.shape == (2, 1)
+        assert not pred_local_empty.isna().any().any()
+
+    # Reducers with capability:exogenous=False keep ignoring X on update.
+    dirrec = DirRecTabularRegressionForecaster(
+        estimator=LinearRegression(), window_length=3
+    ).fit(y_train, fh=[1, 2])
+    dirrec.update(y_new, X=X_new)
+    pd.testing.assert_index_equal(dirrec.cutoff, pd.Index([11]))
+
+    # Vectorized local reducer should also reject X without changing cutoff/history.
+    y_panel = y_dict["y_train_grp"]
+    y_panel_fit = y_panel.groupby(level=0).head(10)
+    y_panel_new = y_panel.groupby(level=0).tail(2)
+    X_panel_new = pd.DataFrame(
+        {"exog": np.arange(len(y_panel_new), dtype=float)},
+        index=y_panel_new.index,
+    )
+    local_forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="recursive",
+        pooling="local",
+    ).fit(y_panel_fit)
+    local_cutoff_before = local_forecaster.cutoff.copy()
+    with pytest.raises(ValueError, match="cannot be passed in `update`"):
+        local_forecaster.update(y_panel_new, X=X_panel_new)
+    pd.testing.assert_index_equal(local_forecaster.cutoff, local_cutoff_before)
+
+
+@pytest.mark.parametrize(
+    "forecaster_cls",
+    [
+        DirectTabularRegressionForecaster,
+        RecursiveTabularRegressionForecaster,
+        DirectTimeSeriesRegressionForecaster,
+        RecursiveTimeSeriesRegressionForecaster,
+    ],
+)
+def test_reducer_invalid_pooling_raises(forecaster_cls):
+    """Test that an unknown pooling mode raises ValueError at construction."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
+    est = (
+        LinearRegression()
+        if forecaster_cls._estimator_scitype == "tabular-regressor"
+        else make_sktime_pipeline(Tabularizer(), LinearRegression())
+    )
+    with pytest.raises(ValueError, match="pooling in"):
+        forecaster_cls(estimator=est, window_length=2, pooling="invalid")
+
+
+def test_format_global_regressor_input_reverses_only_lags():
+    """With default lags and X, reverse only the lag block, keeping X in place."""
+    from sktime.transformations.panel.reduce import Tabularizer
+
+    forecaster = make_reduction(
+        make_sktime_pipeline(Tabularizer(), LinearRegression()),
+        window_length=3,
+        strategy="recursive",
+        pooling="global",
+    )
+    forecaster.window_length_ = 3
+
+    X_df = pd.DataFrame(
+        [[30.0, 20.0, 10.0, 100.0, 200.0]],
+        columns=["lag_1", "lag_2", "lag_3", "exog_a", "exog_b"],
+    )
+    formatted = forecaster._format_global_regressor_input(X_df)
+    expected = np.array([[[10.0, 20.0, 30.0, 100.0, 200.0]]])
+    np.testing.assert_array_equal(formatted, expected)
+
+    no_exog = forecaster._format_global_regressor_input(X_df.iloc[:, :3])
+    np.testing.assert_array_equal(no_exog, np.array([[[10.0, 20.0, 30.0]]]))
