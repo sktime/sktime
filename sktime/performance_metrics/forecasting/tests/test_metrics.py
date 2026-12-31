@@ -1039,3 +1039,28 @@ def test_percentage_error_metrics_non_numeric_eps(eps):
         median_absolute_percentage_error(y_true, y_pred, eps=eps)
     with pytest.raises(TypeError, match="eps must be a positive finite float"):
         MedianAbsolutePercentageError(eps=eps).evaluate(y_true, y_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls, expected",
+    [
+        ("MedianAbsolutePercentageError", 0.2),
+        ("MeanSquaredPercentageError", 0.04),
+        ("MedianSquaredPercentageError", 0.08),
+    ],
+)
+def test_percentage_error_class_eps_params_and_by_index(metric_cls, expected):
+    """Class API is primary: eps in params, clone, evaluate_by_index, #12648."""
+    import sktime.performance_metrics.forecasting as forecasting_metrics
+
+    metric = getattr(forecasting_metrics, metric_cls)(eps=0.2)
+    assert metric.get_params()["eps"] == 0.2
+    assert metric.clone().eps == 0.2
+    y_true = pd.DataFrame({"y": [0.01, 0.01, 1.0]})
+    y_pred = pd.DataFrame({"y": [0.05, 0.05, 1.0]})
+    by_index = metric.evaluate_by_index(y_true, y_pred)
+    assert np.allclose(by_index.to_numpy().ravel()[:2], [expected, expected])
