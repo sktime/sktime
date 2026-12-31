@@ -147,7 +147,12 @@ class SupervisedTimeSeriesForest(BaseClassifier):
         X = X.squeeze(1)
 
         self.n_instances_, self.series_length_ = X.shape
-        rng = check_random_state(self.random_state)
+        # local generator, so that a None random_state does not consume the
+        # process-global numpy RNG (see #11676)
+        if self.random_state is None:
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         cls, class_counts = np.unique(y, return_counts=True)
 
         self.intervals_ = [[[] for _ in range(3)] for _ in range(self.n_estimators)]
@@ -195,7 +200,12 @@ class SupervisedTimeSeriesForest(BaseClassifier):
         -------
         output : array of shape = [n_test_instances]
         """
-        rng = check_random_state(self.random_state)
+        # local generator, so that a None random_state does not consume the
+        # process-global numpy RNG (see #11676)
+        if self.random_state is None:
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         return np.array(
             [
                 self.classes_[int(rng.choice(np.flatnonzero(prob == prob.max())))]
@@ -362,11 +372,12 @@ class SupervisedTimeSeriesForest(BaseClassifier):
         """
         estimator = clone(self._base_estimator)
         rs = 5465 if self.random_state == 0 else self.random_state
-        rs = (
-            None
-            if self.random_state is None
-            else (rs * 37 * (idx + 1)) % np.iinfo(np.int32).max
-        )
+        if self.random_state is None:
+            # local generator, so a None random_state does not consume the
+            # process-global numpy RNG (see #11676)
+            rs = int(np.random.RandomState().randint(0, np.iinfo(np.int32).max))
+        else:
+            rs = (rs * 37 * (idx + 1)) % np.iinfo(np.int32).max
         estimator.set_params(random_state=rs)
         rng = check_random_state(rs)
 
