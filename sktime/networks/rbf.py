@@ -121,7 +121,7 @@ class RBFNetwork(nn.Module):
         - "multiquadric": :math:`\sqrt{1 + \gamma (t - c)^2}`
         - "inverse_multiquadric": :math:`1 / \sqrt{1 + \gamma (t - c)^2}`
 
-    hidden_layers : list of int, optional (default=[64, 32])
+    hidden_layers : sequence of int, optional (default=(64, 32))
         Sizes of linear layers following the RBF layer
     mode : {"ar", "direct"}, optional (default="ar")
         Mode of operation for the network:
@@ -145,7 +145,7 @@ class RBFNetwork(nn.Module):
         centers=None,
         gamma=1.0,
         rbf_type="gaussian",
-        hidden_layers=[64, 32],
+        hidden_layers=(64, 32),
         mode="ar",
         activation="relu",
         dropout_rate=0.1,
