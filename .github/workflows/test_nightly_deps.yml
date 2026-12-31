@@ -1,0 +1,80 @@
+name: weekly test with nightly core dependencies
+
+# Tests sktime against development (nightly) versions of its core dependencies,
+# as proposed in issue #8384 and following Scientific Python SPEC 4.
+# Nightly wheels come from the scientific-python-nightly-wheels index.
+
+on:
+  schedule:
+    # Runs every Sunday at 03:00 UTC
+    - cron: "0 3 * * 0"
+
+  workflow_dispatch:
+
+  
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-nightly-deps:
+    name: nightly deps - ${{ matrix.operating-system }} - py${{ matrix.python-version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.12"
+          - "3.13"
+        operating-system:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.operating-system }}
+
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v7
+
+      - name: set up python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: install sktime with test dependencies
+        run: python -m pip install .[tests]
+
+      - name: install nightly versions of core dependencies
+        run: >-
+          python -m pip install
+          --pre
+          --upgrade
+          --no-deps
+          --index-url https://pypi.anaconda.org/scientific-python-nightly-wheels/simple
+          numpy
+          pandas
+          scipy
+          scikit-learn
+
+      - name: show installed versions
+        run: python -m pip list
+
+      - name: run unit tests
+        run: >-
+          python
+          -m pytest
+          sktime
+          --ignore sktime/base
+          --ignore sktime/datasets
+          --ignore sktime/alignment
+          --ignore sktime/annotation
+          --ignore sktime/classification
+          --ignore sktime/clustering
+          --ignore sktime/detection
+          --ignore sktime/forecasting
+          --ignore sktime/networks
+          --ignore sktime/param_est
+          --ignore sktime/regression
+          --ignore sktime/transformations
+          --matrixdesign False
+          --only_changed_modules False
