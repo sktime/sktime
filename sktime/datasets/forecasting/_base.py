@@ -83,6 +83,8 @@ class BaseForecastingDataset(BaseDataset):
         #  number of index levels excluding the time index)
     }
 
+    _default_load_args = ("y", "X")
+
     def __init__(self):
         super().__init__()
 

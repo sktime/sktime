@@ -93,7 +93,7 @@ class ForecastingData(BaseForecastingDataset):
         tuple, of same length as args, if args is length 2 or longer
         """
         if len(args) == 0:
-            args = ("X", "y")
+            args = self._default_load_args
 
         cache = {}
 

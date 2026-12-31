@@ -40,6 +40,8 @@ class BaseDataset(BaseObject):
         "tests:core": True,  # should tests be triggered by framework changes?
     }
 
+    _default_load_args = ("X", "y")
+
     def __init__(self):
         super().__init__()
         _check_estimator_deps(self, severity="warning")
@@ -55,15 +57,16 @@ class BaseDataset(BaseObject):
 
         Returns
         -------
-        dataset, if args is empty or length one
+        dataset, if args is length one
             data container corresponding to string in args (see above)
-        tuple, of same length as args, if args is length 2 or longer
-            data containers corresponding to strings in args, in same order
+        tuple, of same length as args, if args is empty or length 2 or longer
+            data containers corresponding to strings in args, in same order.
+            If args is empty, defaults to ``self._default_load_args``.
         """
         _check_estimator_deps(self)
 
         if len(args) == 0:
-            args = ("X", "y")
+            args = self._default_load_args
         self._check_args(*args)
 
         return self._load(*args)
@@ -212,13 +215,13 @@ class _DatasetFromLoaderMixin:
 
         Returns
         -------
-        dataset, if args is empty or length one
+        dataset, if args is length one
             data container corresponding to string in args (see above)
-        tuple, of same length as args, if args is length 2 or longer
+        tuple, of same length as args, if args is empty or length 2 or longer
             data containers corresponding to strings in args, in same order
         """
         if len(args) == 0:
-            args = ("X", "y")
+            args = getattr(self, "_default_load_args", ("X", "y"))
 
         cache = {}
 
