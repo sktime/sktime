@@ -276,7 +276,7 @@ def _get_weights(regressor):
         )
     # avoid ZeroDivisionError if all weights are 0
     if weights.sum() == 0:
-        weights += 1
+        weights = weights + 1
     return list(weights)
 
 
