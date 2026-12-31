@@ -2329,35 +2329,40 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
 
         self.estimators_ = []
 
+        # Only concurrent exogenous features depend on the horizon. Keep custom
+        # and stochastic transformations independent, as they may differ per fit.
+        share_features = (
+            (X is None or X_treatment == "shifted")
+            and self.transformers is None
+            and (
+                impute_method is None
+                or (isinstance(impute_method, str) and impute_method != "random")
+            )
+        )
+        lagger = None
         for lag in y_lags:
             t = Lag(lags=lag, index_out="original", keep_column_names=True)
             lagger_y_to_y[lag] = t
 
             yt = lagger_y_to_y[lag].fit_transform(X=y)
 
-            impute_method = self.impute_method
-            lags = self._lags
-            trafos = self.transformers
+            if lagger is None or not share_features:
+                X_lag = lag if X is not None and X_treatment == "concurrent" else 0
+                lagger = ReducerTransform(
+                    lags=lags,
+                    shifted_vars_lag=X_lag,
+                    transformers=self.transformers,
+                    impute_method=impute_method,
+                )
+                features = lagger.fit_transform(X=y, y=X)
+                Xtt_notna_idx = _get_notna_idx(features)
+            lagger_y_to_X[lag] = lagger
 
-            # determine whether to use concurrent X (lead them) or shifted (0)
-            X_lag = lag if X_treatment == "concurrent" else 0
-
-            # lagger_y_to_X_ will lag y to obtain the sklearn X
-            # also updates self.lagger_y_to_X_ by reference
-            lagger_y_to_X[lag] = ReducerTransform(
-                lags=lags,
-                shifted_vars_lag=X_lag,
-                transformers=trafos,
-                impute_method=impute_method,
-            )
-
-            Xtt = lagger_y_to_X[lag].fit_transform(X=y, y=X)
-            Xtt_notna_idx = _get_notna_idx(Xtt)
             yt_notna_idx = _get_notna_idx(yt)
             notna_idx = Xtt_notna_idx.intersection(yt_notna_idx)
 
             yt = yt.loc[notna_idx]
-            Xtt = Xtt.loc[notna_idx]
+            Xtt = features.loc[notna_idx]
 
             if windows_identical:
                 # determine offset for uniform window length
@@ -2382,7 +2387,7 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
         return self
 
     def _predict_multiple(self, X=None, fh=None):
-        """Fit to training data."""
+        """Predict with the estimator fitted for each horizon."""
         from sktime.transformations.lag import Lag
 
         if X is not None and self._cur_X is not None:
@@ -2404,16 +2409,24 @@ class DirectReductionForecaster(_ReducerMixin, BaseForecaster):
         y_abs = list(fh_abs)
 
         y_pred_list = []
+        previous_lagger = None
 
         for i, lag in enumerate(y_lags):
             predict_idx = y_abs[i]
 
-            lag_plus = Lag(lag, index_out="extend", keep_column_names=True)
+            # Recompute on every predict call so updates are always reflected.
+            lagger = lagger_y_to_X[-lag]
+            if lagger is not previous_lagger:
+                Xt = lagger.transform(X=self._cur_y, y=X_pool)
+                previous_lagger = lagger
 
-            Xt = lagger_y_to_X[-lag].transform(X=self._cur_y, y=X_pool)
+            # This one-off shift already sees the entire history. Remembering
+            # it would combine the feature frame with itself at each horizon.
+            lag_plus = Lag(
+                lag, index_out="extend", keep_column_names=True, remember_data=False
+            )
             Xtt = lag_plus.fit_transform(Xt)
-            Xtt_predrow = slice_at_ix(Xtt, predict_idx)
-            Xtt_predrow = prep_skl_df(Xtt_predrow)
+            Xtt_predrow = prep_skl_df(slice_at_ix(Xtt, predict_idx))
 
             estimator = self.estimators_[i]
 

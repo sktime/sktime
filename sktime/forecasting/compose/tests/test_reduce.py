@@ -805,6 +805,91 @@ def test_direct_reduction_with_X(x_treatment):
     not run_test_module_changed(["sktime.forecasting.compose._reduce"]),
     reason="run test only if reduce module has changed",
 )
+@pytest.mark.parametrize(
+    "use_X, treatment, n_transforms",
+    [(False, "concurrent", 1), (True, "shifted", 1), (True, "concurrent", 3)],
+)
+def test_direct_reduction_shared_lags(monkeypatch, use_X, treatment, n_transforms):
+    """Reuse identical features, keeping the training rows specific to each horizon."""
+    from sklearn.linear_model import Ridge
+
+    from sktime.transformations.lag import ReducerTransform
+
+    rng = np.random.default_rng(42)
+    y = pd.DataFrame({"y": rng.normal(size=30)})
+    X = pd.DataFrame({"x": rng.normal(size=34)}) if use_X else None
+    X_train = X.loc[y.index] if use_X else None
+    fh = [-3, 1, 4]
+    model = DirectReductionForecaster(Ridge(), window_length=3, X_treatment=treatment)
+    expected = pd.concat(
+        [model.clone().fit(y, X=X_train, fh=[h]).predict(X=X) for h in fh]
+    )
+
+    calls = []
+    transform = ReducerTransform.transform
+
+    def record_transform(self, X, y=None):
+        calls.append(self)
+        return transform(self, X=X, y=y)
+
+    monkeypatch.setattr(ReducerTransform, "transform", record_transform)
+    model.fit(y, X=X_train, fh=fh)
+    assert len(calls) == n_transforms
+    calls.clear()
+    actual = model.predict(X=X)
+    assert len(calls) == n_transforms
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting.compose._reduce"]),
+    reason="run test only if reduce module has changed",
+)
+def test_direct_reduction_cutoff_features_after_update():
+    """Each regressor gets the latest panel rows labelled by its forecast time."""
+
+    class RecordingRegressor(DummyRegressor):
+        def predict(self, X):
+            self.X_pred = X
+            return super().predict(X)
+
+    dates = pd.period_range("2020-01", periods=13, freq="M")
+    idx = pd.MultiIndex.from_product([["a", "b"], dates], names=["store", "month"])
+    y = pd.DataFrame({"y": np.arange(26, dtype=float)}, index=idx)
+    fh = [-1, 1, 3]
+    model = DirectReductionForecaster(
+        RecordingRegressor(), window_length=3, pooling="global"
+    )
+    model.fit(y.groupby(level=0).head(12), fh=fh)
+    model.predict()
+    model.update(y.groupby(level=0).tail(1), update_params=False)
+    model.predict()
+
+    for step, estimator in zip(fh, model.estimators_):
+        expected = pd.MultiIndex.from_product(
+            [["a", "b"], [dates[-1] + step]], names=idx.names
+        )
+        pd.testing.assert_index_equal(estimator.X_pred.index, expected)
+        np.testing.assert_array_equal(estimator.X_pred, [[12, 11, 10], [25, 24, 23]])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting.compose._reduce"]),
+    reason="run test only if reduce module has changed",
+)
+def test_direct_reduction_random_imputation_per_horizon():
+    """Each horizon must keep independent random imputation."""
+    model = DirectReductionForecaster(
+        LinearRegression(), window_length=3, impute_method="random"
+    )
+    model.fit(pd.Series(np.arange(15, dtype=float)), fh=[1, 2])
+    assert model.lagger_y_to_X_[-1] is not model.lagger_y_to_X_[-2]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting.compose._reduce"]),
+    reason="run test only if reduce module has changed",
+)
 def test_recursive_reduction_with_X():
     """Test RecursiveReductionForecaster with exogenous variables"""
 
