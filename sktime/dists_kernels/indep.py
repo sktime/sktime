@@ -39,8 +39,10 @@ class IndepDist(BasePairwiseTransformerPanel):
 
     Parameters
     ----------
-    dist : pairwise transformer of BasePairwiseTransformer scitype, or
-        callable np.ndarray (n_samples, nd) x (n_samples, nd) -> (n_samples x n_samples)
+    dist : BasePairwiseTransformerPanel or callable
+        Univariate panel distance or kernel. A callable receives two univariate
+        panels in an internal pandas format and returns an array of pairwise
+        values. When X2 is omitted, both arguments refer to X.
     aggfun : optional, str or callable np.ndarray (m, nd, nd) -> (nd, nd)
         aggregation function over the variables, :math:`g` above
         "sum" = np.sum = default
@@ -83,10 +85,11 @@ class IndepDist(BasePairwiseTransformerPanel):
         # set property tags based on tags of components
         missing = True
         unequal = True
+        pw_type = self.get_tag("pwtrafo_type")
         if isinstance(dist, BasePairwiseTransformerPanel):
             missing = missing and dist.get_tag("capability:missing_values")
             unequal = unequal and dist.get_tag("capability:unequal_length")
-            pw_type = unequal = unequal and dist.get_tag("pwtrafo_type")
+            pw_type = dist.get_tag("pwtrafo_type")
 
         tag_dict = {
             "capability:missing_values": missing,
@@ -132,16 +135,18 @@ class IndepDist(BasePairwiseTransformerPanel):
             (i,j)-th entry contains distance/kernel between X.iloc[i] and X2.iloc[j]
         """
         dist = self.dist
+        if isinstance(dist, BasePairwiseTransformerPanel):
+            dist = dist.transform
         aggfun = self._aggfun
 
         mats = []
         for col in X.columns:
             X_sub = X.loc[:, [col]]
             if X2 is None:
-                X2_sub = None
+                X2_sub = X_sub
             else:
                 X2_sub = X2.loc[:, [col]]
-            mats += [dist.transform(X_sub, X2_sub)]
+            mats += [dist(X_sub, X2_sub)]
 
         if isinstance(self.aggfun, str) or self.aggfun is None:
             distmat = aggfun(mats, axis=0)
