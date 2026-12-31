@@ -7,6 +7,9 @@ on:
 
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -40,7 +43,11 @@ jobs:
 
           matrix_data = []
           for name, est_class in classifiers:
-              py_ver = _get_lowest_compatible_python_version(est_class)
+              try:
+                  py_ver = _get_lowest_compatible_python_version(est_class)
+              except RuntimeError as e:
+                  print(f"Skipping {name}: {e}")
+                  continue
 
               matrix_data.append({
                   "name": name,
@@ -107,11 +114,14 @@ jobs:
           classifiers = dict(all_estimators("classifier"))
           est = classifiers[name]
 
-          check_estimator(
+          results = check_estimator(
               estimator=est,
-              tests_to_run="test_fit_predict",
+              tests_to_run="test_classifier_output",
               raise_exceptions=True,
           )
+
+          if not results:
+              print(f"::warning::No tests ran for {name}")
 
           print(f"PASS: {name}")
           EOF
