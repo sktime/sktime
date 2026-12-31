@@ -202,3 +202,36 @@ def test_croston_update_params_false_does_not_change_forecast():
     after = forecaster.predict(fh=fh).to_numpy()
 
     np.testing.assert_allclose(before, after, rtol=1e-12)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Croston),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("smoothing", [-0.1, 1.5, 2, True])
+def test_croston_invalid_smoothing_raises(smoothing):
+    """Test that smoothing outside [0, 1] or boolean raises ValueError."""
+    with pytest.raises(ValueError, match="smoothing"):
+        Croston(smoothing=smoothing)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Croston),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_croston_handles_negative_values():
+    """Test that negative non-zero values are included in fit and update."""
+    idx = pd.date_range("2020-01-01", periods=8, freq="D")
+    y = pd.Series([0.0, 0.0, 2.0, 7.0, 0.0, 0.0, 0.0, -5.0], index=idx)
+
+    full = Croston(smoothing=0.1).fit(y)
+    incremental = Croston(smoothing=0.1).fit(y.iloc[:4])
+    incremental.update(y.iloc[4:])
+
+    # With y != 0 at index 7 (-5.0, p=4), q updates to 0.1*(-5) + 0.9*2.5 = 1.75
+    # and a updates to 0.1*4 + 0.9*2.8 = 2.92, so forecast is 1.75 / 2.92.
+    expected = 1.75 / 2.92
+    np.testing.assert_allclose(full.predict(fh=1).to_numpy().ravel(), [expected])
+    np.testing.assert_allclose(
+        incremental.predict(fh=1).to_numpy().ravel(), [expected], rtol=1e-12
+    )

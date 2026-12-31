@@ -92,6 +92,9 @@ class Croston(BaseForecaster):
         self._f = None
         super().__init__()
 
+        if isinstance(smoothing, bool) or not (0 <= smoothing <= 1):
+            raise ValueError(f"`smoothing` must be in [0, 1], got {smoothing}.")
+
     def _fit(self, y, X, fh):
         """Fit to training data.
 
@@ -118,14 +121,14 @@ class Croston(BaseForecaster):
         p = 1  # periods since last demand observation
 
         # Initialization:
-        first_occurrence = np.argmax(y[:n_timepoints] > 0)
+        first_occurrence = np.argmax(y[:n_timepoints] != 0)
         q[0] = y[first_occurrence]
         a[0] = 1 + first_occurrence
         f[0] = q[0] / a[0]
 
         # Create t+1 forecasts:
         for t in range(0, n_timepoints):
-            if y[t] > 0:
+            if y[t] != 0:
                 q[t + 1] = smoothing * y[t] + (1 - smoothing) * q[t]
                 a[t + 1] = smoothing * p + (1 - smoothing) * a[t]
                 f[t + 1] = q[t + 1] / a[t + 1]
@@ -144,7 +147,7 @@ class Croston(BaseForecaster):
         self._q_last = q[-1]
         self._a_last = a[-1]
         self._p = p
-        self._seen_demand = bool(np.any(y > 0))
+        self._seen_demand = bool(np.any(y != 0))
         # if no demand seen, save the number of zeroes
         if not self._seen_demand:
             self._n_zeros = n_timepoints
@@ -183,7 +186,7 @@ class Croston(BaseForecaster):
         # (``argmax`` on an all-zero series returns 0), and the recursion state
         # does not correspond to what a fit on the concatenated series would
         # produce. Refitting on the accumulated history restores exactness.
-        if not self._seen_demand and np.any(y > 0):
+        if not self._seen_demand and np.any(y != 0):
             y_with_zeros = np.concatenate([np.zeros(self._n_zeros), y])
             return self._fit(y=y_with_zeros, X=X, fh=None)
 
@@ -194,7 +197,7 @@ class Croston(BaseForecaster):
         p = self._p
 
         for t in range(0, n_new):
-            if y[t] > 0:
+            if y[t] != 0:
                 q[t + 1] = smoothing * y[t] + (1 - smoothing) * q[t]
                 a[t + 1] = smoothing * p + (1 - smoothing) * a[t]
                 f[t + 1] = q[t + 1] / a[t + 1]
@@ -209,7 +212,7 @@ class Croston(BaseForecaster):
         self._q_last = q[-1]
         self._a_last = a[-1]
         self._p = p
-        self._seen_demand = self._seen_demand or bool(np.any(y > 0))
+        self._seen_demand = self._seen_demand or bool(np.any(y != 0))
         if not self._seen_demand:
             self._n_zeros += n_new
 
@@ -261,7 +264,7 @@ class Croston(BaseForecaster):
             {},
             {"smoothing": 0},
             {"smoothing": 0.42},
-            {"smoothing": 2},
+            {"smoothing": 1},
         ]
 
         return params
