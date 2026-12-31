@@ -108,13 +108,17 @@ class PlateauFinder(BaseTransformer):
             self._lengths.append(lengths)
 
         # put into dataframe
-        Xt = pd.DataFrame()
         column_prefix = "{}_{}".format(
             column_name,
             "nan" if np.isnan(self.value) else str(self.value),
         )
-        Xt["%s_starts" % column_prefix] = pd.Series(self._starts)
-        Xt["%s_lengths" % column_prefix] = pd.Series(self._lengths)
+        Xt = pd.DataFrame(
+            {
+                f"{column_prefix}_starts": self._starts,
+                f"{column_prefix}_lengths": self._lengths,
+            },
+            index=X.index,
+        )
 
         Xt = df_map(Xt)(lambda x: pd.Series(x))
         return Xt
