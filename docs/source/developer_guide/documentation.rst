@@ -96,6 +96,29 @@ Likewise, a developer can link to a particular area of the user guide by includi
 (see the helpful description on `Sphinx cross-references <https://docs.readthedocs.io/en/stable/guides/cross-referencing-with-sphinx.html>`_ posted by Read the Docs).
 Again developers are encouraged to add important content to the user guide and link to it if it does not already exist.
 
+Parameters
+~~~~~~~~~~
+
+Document every parameter in the ``Parameters`` section using numpydoc syntax.
+Put the accepted type or enumerated values on the parameter line, and indent its description on the following lines.
+If a parameter accepts multiple types, list all of them. If its accepted values have different meanings, use a bullet list within the description.
+
+For example:
+
+.. code-block:: python
+
+    Parameters
+    ----------
+    columns : str or list of str, default=None
+        Columns to transform. A single column may be given as a string, or
+        several columns as a list. If ``None``, all applicable columns are used.
+
+    strategy : {"direct", "recursive"}, default="recursive"
+        Strategy used to generate forecasts:
+
+        - ``"direct"``: fit a separate model for each horizon.
+        - ``"recursive"``: use predictions from earlier horizons as inputs.
+
 See Also
 ~~~~~~~~
 
