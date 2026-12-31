@@ -1042,7 +1042,7 @@ def mean_squared_error(
 
     if not square_root:
         metric_function = _mean_squared_error
-    elif _check_soft_dependencies("scikit-learn<1.4", severity="none")
+    elif _check_soft_dependencies("scikit-learn<1.4", severity="none"):
         # Scikit-learn argument `squared` returns MSE when True and RMSE when False
         # Scikit-time argument `square_root` returns RMSE when True and MSE when False
         # Therefore need to pass the opposite of square_root as squared argument
