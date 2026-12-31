@@ -157,6 +157,7 @@ class ARLagOrderSelector(BaseParamFitter):
             exog=y,
             maxlag=self.maxlag,
             ic=self.ic,
+            glob=self.glob,
             trend=self.trend,
             seasonal=self.seasonal,
             hold_back=self.hold_back,
