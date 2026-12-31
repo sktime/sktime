@@ -381,5 +381,9 @@ def test_evaluate_by_index_preserves_dates(metric, expected, score_average):
 
     pd.testing.assert_index_equal(result.index, dates)
     if score_average:
+        assert result.name is None
         expected = np.mean(expected, axis=1)
+    else:
+        scores = [0.1, 0.9] if metric is PinballLoss else [0.5, 0.9]
+        pd.testing.assert_index_equal(result.columns, pd.Index(scores))
     np.testing.assert_allclose(result.to_numpy(), expected)
