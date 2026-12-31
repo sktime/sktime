@@ -83,11 +83,11 @@ def check_estimator(
 
         keys are test/fixture strings, identical as in pytest,
         e.g., ``test[fixture]``;
-        entries are the string ``"PASSED"`` if the test passed,
-        or the exception raised if the test did not pass.
+        Entries are ``"PASSED"`` for passed tests, ``"SKIPPED: <reason>"``
+        for skipped tests, or the exception for failed tests.
 
-        ``results`` is returned only if all tests pass,
-        or ``raise_exceptions=False``.
+        When ``raise_exceptions=True``, failed tests raise immediately.
+        Skipped tests are still included in the results.
 
     Raises
     ------
@@ -173,17 +173,17 @@ def check_estimator(
         )
         results.update(test_cls_results)
 
-    failed_tests = [key for key in results.keys() if results[key] != "PASSED"]
-    if len(failed_tests) > 0:
-        msg = failed_tests
-        msg = ["FAILED: " + x for x in msg]
-        msg = "\n".join(msg)
-    else:
-        msg = "All tests PASSED!"
-
     if int(verbose) > 0:
-        # printing is an intended feature, for console usage and interactive debugging
-        print(msg)  # noqa T001
+        summary = []
+        for name, result in results.items():
+            if isinstance(result, str) and result.startswith("SKIPPED: "):
+                reason = result.removeprefix("SKIPPED: ")
+                summary.append(f"SKIPPED: {name} ({reason})")
+            elif result != "PASSED":
+                summary.append(f"FAILED: {name}")
+
+        # Printing is an intended feature for console use and interactive debugging.
+        print("\n".join(summary) if summary else "All tests PASSED!")  # noqa: T201
 
     return results
 
