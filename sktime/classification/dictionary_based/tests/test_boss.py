@@ -2,8 +2,10 @@
 
 import numpy as np
 import pytest
+from scipy import sparse
 
 from sktime.classification.dictionary_based import BOSSEnsemble, IndividualBOSS
+from sktime.classification.dictionary_based._boss import pairwise_distances
 from sktime.datasets import load_unit_test
 from sktime.tests.test_switch import run_test_for_class
 
@@ -130,3 +132,26 @@ def test_individual_boss_no_histograms(dataset):
     iboss.fit(X_train, y_train)
 
     assert iboss.histograms_ == [], "histograms_ should be an empty list"
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(IndividualBOSS),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("n_jobs", [1, 2])
+def test_boss_pairwise_distances(n_jobs):
+    """Test BOSS distances against a direct computation from the definition."""
+    rng = np.random.default_rng(42)
+    # more rows than one block, and sparse counts, so the distance is asymmetric
+    X = rng.integers(0, 5, (150, 30)) * (rng.random((150, 30)) < 0.3)
+    Y = rng.integers(0, 5, (20, 30)) * (rng.random((20, 30)) < 0.3)
+
+    distances = pairwise_distances(
+        sparse.csr_matrix(X),
+        sparse.csr_matrix(Y),
+        use_boss_distance=True,
+        n_jobs=n_jobs,
+    )
+
+    expected = [[np.sum((x - y)[x != 0] ** 2) for y in Y] for x in X]
+    np.testing.assert_array_equal(distances, expected)

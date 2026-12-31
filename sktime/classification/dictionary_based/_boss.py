@@ -11,12 +11,11 @@ from copy import copy
 from itertools import compress
 
 import numpy as np
+from scipy import sparse
 from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.metrics import pairwise
 from sklearn.utils import check_random_state, gen_even_slices
-from sklearn.utils.extmath import safe_sparse_dot
 from sklearn.utils.sparsefuncs_fast import csr_row_norms
-from sklearn.utils.validation import _num_samples
 
 from sktime.classification.base import BaseClassifier
 from sktime.utils.validation.panel import check_X_y
@@ -751,33 +750,58 @@ class IndividualBOSS(BaseClassifier):
         self._transformed_data = self._transformer.fit_transform(X, y)
 
 
-def _dist_wrapper(dist_matrix, X, Y, s, XX_all=None, XY_all=None):
-    """Write in-place to a slice of a distance matrix."""
-    for i in range(s.start, s.stop):
-        dist_matrix[i] = boss_distance(X, Y, i, XX_all, XY_all)
-
-
 def pairwise_distances(X, Y=None, use_boss_distance=False, n_jobs=1):
-    """Find the euclidean distance between all pairs of bop-models."""
+    """Find the distance between all pairs of bop-models.
+
+    Parameters
+    ----------
+    X : sparse matrix of shape (n_instances_x, n_words)
+        Bags of words, one per row.
+    Y : sparse matrix of shape (n_instances_y, n_words), optional (default=None)
+        Second set of bags. If None, ``X`` is used.
+    use_boss_distance : bool, optional (default=False)
+        Whether to use the BOSS distance instead of the euclidean distance.
+        The BOSS distance from ``x`` to ``y`` is the squared euclidean distance
+        restricted to the words present in ``x``, hence it is not symmetric.
+    n_jobs : int, optional (default=1)
+        Number of threads to use.
+
+    Returns
+    -------
+    np.ndarray of shape (n_instances_x, n_instances_y)
+        Distance matrix. The diagonal is set to infinity if ``X`` is compared
+        with itself.
+    """
     from joblib import Parallel, effective_n_jobs
 
     if use_boss_distance:
         if Y is None:
             Y = X
 
-        XX_row_norms = csr_row_norms(X)
-        XY = safe_sparse_dot(X, Y.T, dense_output=True)
+        X_float = sparse.csr_matrix(X, dtype=np.float64)
+        Y_t = sparse.csr_matrix(Y, dtype=np.float64).T.tocsr()
+        Y_sq_t = Y_t.multiply(Y_t).tocsr()
+        # indicator of the words present in each row of X
+        X_present = sparse.csr_matrix(
+            (
+                (X_float.data != 0).astype(np.float64),
+                X_float.indices,
+                X_float.indptr,
+            ),
+            shape=X_float.shape,
+        )
+        XX = csr_row_norms(X_float)
 
-        distance_matrix = np.zeros((X.shape[0], Y.shape[0]))
+        distance_matrix = np.empty((X.shape[0], Y.shape[0]))
+        args = (distance_matrix, X_float, X_present, Y_t, Y_sq_t, XX)
 
         if effective_n_jobs(n_jobs) > 1:
             Parallel(n_jobs=n_jobs, backend="threading")(
-                delayed(_dist_wrapper)(distance_matrix, X, Y, s, XX_row_norms, XY)
-                for s in gen_even_slices(_num_samples(X), effective_n_jobs(n_jobs))
+                delayed(_boss_distance_rows)(*args, s)
+                for s in gen_even_slices(X.shape[0], effective_n_jobs(n_jobs))
             )
         else:
-            for i in range(len(distance_matrix)):
-                distance_matrix[i] = boss_distance(X, Y, i, XX_row_norms, XY)
+            _boss_distance_rows(*args, slice(0, X.shape[0]))
 
     else:
         distance_matrix = pairwise.pairwise_distances(X, Y, n_jobs=n_jobs)
@@ -788,44 +812,18 @@ def pairwise_distances(X, Y=None, use_boss_distance=False, n_jobs=1):
     return distance_matrix
 
 
-# @njit(cache=True, fastmath=True)
-def boss_distance(X, Y, i, XX_all=None, XY_all=None):
-    """Find the distance between two histograms.
+def _boss_distance_rows(dist_matrix, X, X_present, Y_t, Y_sq_t, XX, s):
+    """Write in-place the BOSS distances for the rows of X in slice s.
 
-    This returns the distance between first and second dictionaries, using a non-
-    symmetric distance measure. It is used to find the distance between histograms
-    of words.
-
-    This distance function is designed for sparse matrix, represented as either a
-    dictionary or an array. It only measures the distance between counts present in
-    the first dictionary and the second. Hence dist(a,b) does not necessarily equal
-    dist(b,a).
-
-    Parameters
-    ----------
-    X : sparse matrix
-        Base dictionary used in distance measurement.
-    Y : sparse matrix
-        Second dictionary that will be used to measure distance from ``first``.
-    i : int
-        index of current element
-
-    Returns
-    -------
-    dist : float
-        The boss distance between the first and second dictionaries.
+    Uses ``d(x, y) = sum(x^2) - 2 * dot(x, y) + dot(x != 0, y^2)``. Rows are
+    processed in blocks, to limit the size of the temporary arrays.
     """
-    mask = X[i].nonzero()[1]
-    if XX_all is None:
-        XX = csr_row_norms(X[i])
-    else:
-        XX = XX_all[i]
-    if XY_all is None:
-        XY = safe_sparse_dot(X[i], Y.T, dense_output=True)
-    else:
-        XY = XY_all[i]
+    block_size = 64
 
-    YY = csr_row_norms(Y[:, mask])
-    A = XX - 2 * XY + YY
-    np.maximum(A, 0, out=A)
-    return A
+    for start in range(s.start, s.stop, block_size):
+        stop = min(start + block_size, s.stop)
+        block = (X_present[start:stop] @ Y_sq_t).toarray()
+        block -= 2 * (X[start:stop] @ Y_t).toarray()
+        block += XX[start:stop, np.newaxis]
+        np.maximum(block, 0, out=block)
+        dist_matrix[start:stop] = block
