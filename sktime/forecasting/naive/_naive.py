@@ -14,7 +14,6 @@ __author__ = [
     "bethrice44",
 ]
 
-import math
 
 import numpy as np
 import pandas as pd
@@ -531,17 +530,12 @@ class NaiveForecaster(_BaseWindowForecaster):
         elif self.strategy == "mean":
             if not self.window_length:
                 if sp > 1:
-                    # Get the next sp predictions and repeat them
-                    # T / self.sp times to match the length of trained y
-                    # NOTE: +1 extra tile to defend against off-by-one errors
-                    reps = math.ceil(T / sp) + 1
-                    past_fh = ForecastingHorizon(
-                        list(range(1, sp + 1)), is_relative=None, freq=self._cutoff
-                    )
-                    seasonal_means = self._predict(fh=past_fh)
-                    if isinstance(seasonal_means, pd.DataFrame):
-                        seasonal_means = seasonal_means.squeeze()
-                    y_pred = np.tile(seasonal_means.to_numpy(), reps)[0:T]
+                    # Compare each training point with the mean of its own season.
+                    # Seasons are positions modulo sp, counted from the start of y,
+                    # which is how _predict groups them. The mean skips NaN, as
+                    # _predict does. This holds whether or not T is a multiple of sp.
+                    seasons = np.mod(np.arange(T), sp)
+                    y_pred = y.groupby(seasons).transform("mean")
                 else:
                     # Since this strategy returns a constant, just predict fh=1 and
                     # transform the constant into a repeated array
