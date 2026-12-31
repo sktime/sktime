@@ -133,6 +133,25 @@ class SoftDtwDistTslearn(_TslearnPwTrafoAdapter, BasePairwiseTransformerPanel):
     ----------
     .. [1] M. Cuturi, M. Blondel "Soft-DTW: a Differentiable Loss Function for
        Time-Series," ICML 2017.
+
+    Examples
+    --------
+    Compare two univariate time series with three time points each.
+    The raw Soft-DTW score of a series against itself can be negative.
+
+    >>> import numpy as np
+    >>> from sktime.dists_kernels.dtw import SoftDtwDistTslearn
+    >>> X = np.array([[[0., 1., 2.]], [[2., 1., 0.]]])
+    >>> raw = SoftDtwDistTslearn()  # doctest: +SKIP
+    >>> np.diag(raw.transform(X)).round(2)  # doctest: +SKIP
+    array([-1.19, -1.19])
+
+    Set ``normalized=True`` to obtain zero self-distances.
+
+    >>> dist = SoftDtwDistTslearn(normalized=True)  # doctest: +SKIP
+    >>> dist.transform(X).round(2)  # doctest: +SKIP
+    array([[0.  , 7.92],
+           [7.92, 0.  ]])
     """
 
     _tags = {
