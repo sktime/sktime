@@ -707,7 +707,7 @@ def evaluate(
     ...     "australian_electricity_demand_dataset"
     ... ).load("y")
 
-    >>> cv = SingleWindowSplitter(fh=range(1, 48))
+    >>> cv = SingleWindowSplitter(fh=47)
 
     >>> results = evaluate(  # doctest: +SKIP
     ...     TinyTimeMixerForecaster(),
