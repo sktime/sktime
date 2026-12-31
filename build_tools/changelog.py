@@ -169,12 +169,10 @@ def render_row(pr):
     title = title.replace("````", "``")
 
     # Print the PR line
+    users = [*extra_users, pr["user"]["login"]]
     print(
-        f"* {title} "
-        f"(:pr:`{pr['number']}`)"
-        + ", ".join([f":user:`{user}`" for user in extra_users])
-        + (", " if extra_users else "")
-        + f" :user:`{pr['user']['login']}`"
+        f"* {title} (:pr:`{pr['number']}`) "
+        + ", ".join(f":user:`{user}`" for user in users)
     )
 
 
