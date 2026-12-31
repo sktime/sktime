@@ -11,7 +11,7 @@ from datetime import datetime
 
 import numpy as np
 from sklearn.metrics import accuracy_score
-from sklearn.model_selection import cross_val_predict
+from sklearn.model_selection import StratifiedKFold
 from sklearn.utils import check_random_state
 
 from sktime.classification.base import BaseClassifier
@@ -184,6 +184,7 @@ class HIVECOTEV1(BaseClassifier):
         min_class = np.min(counts)
         if min_class < cv_size:
             cv_size = min_class
+        cv = StratifiedKFold(n_splits=cv_size)
 
         # Build STC
         self._stc = ShapeletTransformClassifier(
@@ -221,15 +222,7 @@ class HIVECOTEV1(BaseClassifier):
             print("TSF ", datetime.now().strftime("%H:%M:%S %d/%m/%Y"))
 
         # Find TSF weight using train set estimate found through CV
-        train_preds = cross_val_predict(
-            TimeSeriesForestClassifier(
-                **self._tsf_params, random_state=self.random_state
-            ),
-            X=X,
-            y=y,
-            cv=cv_size,
-            n_jobs=self._threads_to_use,
-        )
+        train_preds = self._tsf.fit_predict(X, y, cv=cv, change_state=False)
         self.tsf_weight_ = accuracy_score(y, train_preds) ** 4
 
         if self.verbose > 0:
@@ -251,16 +244,7 @@ class HIVECOTEV1(BaseClassifier):
             print("RISE ", datetime.now().strftime("%H:%M:%S %d/%m/%Y"))
 
         # Find RISE weight using train set estimate found through CV
-        train_preds = cross_val_predict(
-            RandomIntervalSpectralEnsemble(
-                **self._rise_params,
-                random_state=self.random_state,
-            ),
-            X=X,
-            y=y,
-            cv=cv_size,
-            n_jobs=self._threads_to_use,
-        )
+        train_preds = self._rise.fit_predict(X, y, cv=cv, change_state=False)
         self.rise_weight_ = accuracy_score(y, train_preds) ** 4
 
         if self.verbose > 0:
