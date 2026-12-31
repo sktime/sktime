@@ -125,21 +125,14 @@ class SignatureMoments(BaseTransformer):
             triu_indices = np.triu_indices(correlation_data.shape[1])
             return np.mean(correlation_data[triu_indices])
         elif length == 3:
-            correlation_data = (
-                data[ix[0], :, np.newaxis, np.newaxis]
-                * data[ix[1], np.newaxis, :, np.newaxis]
-                * data[ix[2], np.newaxis, np.newaxis, :]
-            )
-            depth = correlation_data.shape[0]
-
+            first, second, third = (data[channel] for channel in ix)
+            depth = data.shape[1]
             total_sum, total_len = 0, 0
 
             for i in range(depth):
-                filtered_matrix = correlation_data[i][i:]
-
-                triu_indices = np.triu_indices(filtered_matrix.shape[0])
-
-                upper_triangular = filtered_matrix[triu_indices]
+                # Compute only the selected entries of each correlation slice.
+                rows, cols = np.triu_indices(depth - i)
+                upper_triangular = (first[i] * second[i:][rows]) * third[cols]
 
                 total_len += len(upper_triangular)
                 total_sum += np.sum(upper_triangular)
