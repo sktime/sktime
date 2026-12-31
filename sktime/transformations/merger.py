@@ -100,28 +100,32 @@ class Merger(BaseTransformer):
         return result
 
     def _align_temporal(self, horizon, x):
-        x = x.astype(float)
-        if self.stride > 0:
-            x = np.insert(
-                x, np.arange(1, x.shape[0]).repeat(self.stride - 1), np.nan, axis=0
+        """Align windows in (overlap, time, variable) order."""
+        if self.stride == 0:
+            return x.astype(float, copy=False).transpose(0, 2, 1)
+        if horizon == 0:
+            raise ValueError(
+                "Each shifted window must contain at least one time point."
             )
-        elif self.stride == 0:
-            # Input had axis 0 = instances, axis 1 = variables, axis 2 = time points
-            # Output needs axis 0 = time points, axis 1 = variables
-            # Hence need to take the transpose
-            x = np.transpose(x, [0, 2, 1])
-            return x
-        r = []
-        for i in range(horizon):
-            _res = np.concatenate(
-                [
-                    np.full(fill_value=np.nan, shape=(i, x.shape[1])),
-                    x[:, :, i],
-                    np.full(fill_value=np.nan, shape=((horizon - 1 - i), x.shape[1])),
-                ]
-            )
-            r.append(_res)
-        return np.stack(r)
+
+        n_windows, n_vars, _ = x.shape
+        # Negative strides historically follow the unit-stride path.
+        stride = max(1, self.stride)
+        span = max(0, (n_windows - 1) * stride + 1)
+        overlap = min(n_windows, (horizon - 1) // stride + 1)
+        aligned = np.full((overlap, span + horizon - 1, n_vars), np.nan)
+
+        if overlap == n_windows:
+            # All windows overlap. Keep contributions in increasing offset order.
+            for i, window in enumerate(x):
+                start = i * stride
+                aligned[-1 - i, start : start + horizon] = window.T
+        else:
+            # Consecutive offsets within a stride occupy disjoint time points.
+            for offset in range(horizon):
+                row = offset // stride
+                aligned[row, offset : offset + span : stride] = x[:, :, offset]
+        return aligned
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
