@@ -45,7 +45,7 @@ def test_check_dl_dependencies_error_when_missing():
 
         pytest.skip("tensorflow is installed")
     except ImportError:
-        with pytest.raises(ModuleNotFoundError):
+        with pytest.raises(ModuleNotFoundError, match=r"Python version\s+constraints"):
             _check_dl_dependencies(severity="error")
 
 
