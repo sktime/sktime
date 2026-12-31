@@ -33,6 +33,13 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
 
     Lower values indicate better forecasting performance.
 
+    For a single series, both ratios use errors aggregated over the entire
+    forecast horizon. Let :math:`S` be the OWA for this horizon without
+    sample weights. At each time point :math:`i`, ``evaluate_by_index``
+    returns :math:`S`, even if the forecast was exact at that time point.
+    If ``sample_weight`` is supplied, the indexed result is :math:`w_i S`,
+    where :math:`w_i` is the weight at time point :math:`i`.
+
     The Naive-2 benchmark is defined as:
 
     * Detect seasonality using ``SeasonalityACF``
@@ -70,13 +77,11 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
           does not average errors across levels, hierarchy is retained.
 
     by_index : bool, default=False
-        Controls averaging over time points in direct call to metric object.
+        Controls which method a direct call to the metric uses.
 
-        * If ``False`` (default),
-          direct call to the metric object averages over time points,
-          equivalent to a call of the ``evaluate`` method.
-        * If ``True``, direct call to the metric object evaluates the metric at each
-          time point, equivalent to a call of the ``evaluate_by_index`` method.
+        * ``False`` (default) calls ``evaluate`` for the overall score.
+        * ``True`` calls ``evaluate_by_index`` for the repeated horizon score,
+          with sample weights applied as described above.
 
     References
     ----------
@@ -87,14 +92,27 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
 
     Examples
     --------
+    The sales forecast misses only the third day, by 20 units. Compare the
+    daily absolute errors with the OWA for the four-day horizon.
+
+    >>> import pandas as pd
     >>> from sktime.performance_metrics.forecasting import OverallWeightedAverage
-    >>> import numpy as np
-    >>> y_true = np.array([100, 110, 105, 120])
-    >>> y_pred = np.array([102, 108, 107, 118])
-    >>> y_train = np.array([90, 95, 100, 110, 105, 100])
+    >>> dates = pd.period_range("2026-03-01", periods=18, freq="D")
+    >>> train = pd.Series(
+    ...     [96, 102, 98, 103, 96, 99, 103, 94, 95, 102, 99, 95, 101, 100],
+    ...     index=dates[:14],
+    ... )
+    >>> actual = pd.Series([110, 112, 108, 111], index=dates[14:])
+    >>> forecast = pd.Series([110, 112, 128, 111], index=dates[14:])
+    >>> (actual - forecast).abs().tolist()
+    [0, 0, 20, 0]
     >>> metric = OverallWeightedAverage(sp=1)
-    >>> metric(y_true, y_pred, y_train=y_train) # doctest: +SKIP
-    np.float64(0.14512226890252225)
+    >>> score = metric.evaluate(actual, forecast, y_train=train)
+    >>> round(float(score), 6)
+    0.461403
+    >>> indexed = metric.evaluate_by_index(actual, forecast, y_train=train)
+    >>> indexed.round(6).tolist()
+    [0.461403, 0.461403, 0.461403, 0.461403]
     """
 
     _tags = {
