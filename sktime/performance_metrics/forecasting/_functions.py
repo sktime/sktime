@@ -27,8 +27,6 @@ from sktime.performance_metrics.forecasting._common import (
 from sktime.utils.sklearn import _check_reg_targets
 from sktime.utils.stats import _weighted_geometric_mean, _weighted_percentile
 
-if sklearn.__version__ >= "1.4.0":
-    from sklearn.metrics import root_mean_squared_error as _root_mean_squared_error
 
 __author__ = ["mloning", "tch", "RNKuhns"]
 __all__ = [
@@ -1052,6 +1050,8 @@ def mean_squared_error(
     else:
         # sklearn 1.4 introduced ``root_mean_squared_error`` function, so we can
         # use that directly to avoid DeprecationWarning from sklearn 1.6
+        from sklearn.metrics import root_mean_squared_error as _root_mean_squared_error
+
         metric_function = _root_mean_squared_error
 
     loss = metric_function(*metric_args, **metric_kwargs)
