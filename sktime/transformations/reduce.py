@@ -76,9 +76,10 @@ class Tabularizer(BaseTransformer):
 class TimeBinner(BaseTransformer):
     """Turns time series/panel data into tabular data based on intervals.
 
-    This estimator converts equal-length panel time series into a tabular
-    representation with only primitives in cells. The primitives are calculated
-    based on intervals defined by the IntervalIndex and aggregated by aggfunc.
+    This estimator converts panel time series into a tabular representation
+    with only primitives in cells. The primitives are calculated based on
+    intervals defined by the IntervalIndex and aggregated by aggfunc.
+    Unequal-length series are supported.
 
     This is useful for transforming time-series/panel data
     into a format that is accepted by standard validation learning
@@ -104,10 +105,10 @@ class TimeBinner(BaseTransformer):
         "scitype:transform-output": "Primitives",
         # what is the scitype of y: None (not needed), Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
-        "X_inner_mtype": "numpy3D",  # replace nested_univ (#10716)
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # and for y?
-        "capability:unequal_length": False,
+        "capability:unequal_length": True,
         "capability:categorical_in_X": False,
     }
 
@@ -143,35 +144,32 @@ class TimeBinner(BaseTransformer):
 
         Parameters
         ----------
-        X : 3D np.ndarray of shape (n_instances, n_variables, n_timepoints)
-            Equal-length panel to transform
+        X : pd.DataFrame of mtype pd-multiindex
+            Panel to transform. Instance and time are the two index levels,
+            so series in the panel may have different lengths.
         y : Series or Panel of mtype y_inner_mtype, default=None
             Additional data, e.g., labels for transformation
 
         Returns
         -------
-        Xt : 2D np.ndarray of shape (n_instances, n_features)
+        Xt : pd.DataFrame
             Tabular primitives from interval aggregates per variable
         """
-        n_instances, n_variables, n_timepoints = X.shape
-        # Preserve prior behaviour: bin against a 0..T-1 time axis
-        # (nested_univ path used the first series' index; equal-length
-        # panels in tests use a RangeIndex of the same length).
-        time_index = pd.RangeIndex(n_timepoints)
-        bins = pd.cut(time_index, bins=self.idx, include_lowest=True)
-
+        instances = X.index.get_level_values(0).unique()
         rows = []
-        for i in range(n_instances):
+        for inst in instances:
+            Xi = X.xs(inst, level=0)
+            # Bin each series on its own time index so unequal lengths stay aligned
+            # to the same IntervalIndex.
             feats = []
-            for j in range(n_variables):
-                series = pd.Series(X[i, j, :], index=time_index)
+            for col in Xi.columns:
+                series = Xi[col]
+                bins = pd.cut(series.index, bins=self.idx, include_lowest=True)
                 aggregated = series.groupby(bins, observed=False).apply(self._aggfunc)
                 feats.extend(np.asarray(aggregated, dtype=float).tolist())
             rows.append(feats)
 
-        # DataFrame so dedicated tests can use ``.iloc`` like the prior
-        # ``numpyflat`` conversion output.
-        return pd.DataFrame(np.asarray(rows, dtype=float))
+        return pd.DataFrame(np.asarray(rows, dtype=float), index=instances)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):

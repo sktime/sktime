@@ -69,3 +69,25 @@ def test_timebinner3():
         np.quantile(X.iloc[row, 0][col * freq + 1 : ((col + 1) * freq) + 1], q=0.25),
         Xtb.iloc[row, col],
     )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeBinner),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_timebinner_unequal_length():
+    """TimeBinner aggregates each series on its own index when lengths differ."""
+    idx = pd.interval_range(start=0, end=20, freq=5, closed="left")
+    short = pd.Series(np.arange(8, dtype=float))
+    long = pd.Series(np.arange(16, dtype=float))
+    X = pd.DataFrame({"series": [short, long]})
+
+    tb = TimeBinner(idx=idx, aggfunc=np.sum)
+    Xtb = tb.fit_transform(X)
+
+    assert Xtb.shape == (2, 4)
+    assert np.isclose(Xtb.iloc[0, 0], np.sum(short.iloc[0:5]))
+    assert np.isclose(Xtb.iloc[0, 1], np.sum(short.iloc[5:8]))
+    assert np.isclose(Xtb.iloc[0, 2], 0.0)
+    assert np.isclose(Xtb.iloc[1, 2], np.sum(long.iloc[10:15]))
+    assert np.isclose(Xtb.iloc[1, 3], np.sum(long.iloc[15:16]))
