@@ -71,6 +71,9 @@ def _make_estimator(base_estimator, random_state=None):
 
 def _select_interval(min_interval, max_interval, series_length, rng, method=3):
     """Private function used to select an interval for a single tree."""
+    if min_interval == max_interval == series_length:
+        return np.array([0, series_length], dtype=int)
+
     interval = np.empty(2, dtype=int)
     if method == 0:
         interval[0] = rng.randint(series_length - min_interval)
