@@ -690,13 +690,19 @@ def load_from_tsfile(
         )
 
     # Initialize flags and variables used when parsing the file
-    X, y = load_from_tsfile_to_dataframe(
+    data = load_from_tsfile_to_dataframe(
         full_file_path_and_name=full_file_path_and_name,
         return_separate_X_and_y=True,
         replace_missing_vals_with=replace_missing_vals_with,
         encoding=encoding,
         y_dtype=y_dtype,
     )
+    if isinstance(data, pd.DataFrame):
+        if return_y:
+            raise OSError("Class labels requested but the file has no class labels")
+        return convert(data, from_type="nested_univ", to_type=return_data_type)
+
+    X, y = data
     if isinstance(y_dtype, np.dtype):
         y = y.astype(y_dtype)
     elif y_dtype == "str":

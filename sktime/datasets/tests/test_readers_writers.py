@@ -908,6 +908,23 @@ def test_load_from_tsfile_to_dataframe():
         os.remove(path)
 
 
+@pytest.mark.parametrize("n_dimensions", [1, 2, 3])
+def test_load_from_tsfile_without_class_labels(tmp_path, n_dimensions):
+    """Unlabelled data has no target array to unpack or cast."""
+    path = tmp_path / "unlabelled.ts"
+    row = ":".join(["1,2,3"] * n_dimensions)
+    path.write_text(
+        f"@problemName Example\n@timeStamps false\n@univariate {n_dimensions == 1}\n"
+        f"@classLabel false\n@data\n{row}\n",
+        encoding="utf-8",
+    )
+
+    X = load_from_tsfile(str(path), return_y=False, return_data_type="numpy3D")
+    np.testing.assert_array_equal(X, np.tile([1, 2, 3], (1, n_dimensions, 1)))
+    with pytest.raises(OSError, match="no class labels"):
+        load_from_tsfile(str(path))
+
+
 def test_load_from_tsfile():
     """Test function for loading TS formats.
 
