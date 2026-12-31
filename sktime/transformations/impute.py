@@ -40,9 +40,11 @@ class Imputer(BaseTransformer):
           to use data in transform, wrap this estimator in ``FitInTransform``
         * "backfill" to "bfill" : applies ``pd.Series.bfill`` to all data
         * "pad" or "ffill" : applies ``pd.Series.ffill`` to all data
-        * "random" : random values between pd.Series.min() and .max() of *fit* data
-          if pd.Series dtype is int, sample is uniform discrete
-          if pd.Series dtype is float, sample is uniform continuous
+        * "random" : sample uniformly between the minimum and maximum of each
+          numeric column in ``fit``. Sampling is discrete if all observed values
+          are integer-like, continuous otherwise. Columns without a fitted range
+          are left unchanged. To use data in transform, wrap this estimator
+          in ``FitInTransform``.
         * "forecaster" : use an sktime forecaster, given in param ``forecaster``.
           First, X seed in ``fit`` is filled with ``ffill`` then ``bfill``
           then forecaster is fitted to filled X, and ``predict`` values are queried
@@ -134,8 +136,12 @@ class Imputer(BaseTransformer):
         super().__init__()
 
         # these methods require self._X remembered in _fit and _update
-        if method in ["drift", "forecaster", "random"]:
+        if method in ["drift", "forecaster"]:
             self.set_tags(**{"remember_data": True})
+
+        if method == "random":
+            # A column with no observations in fit has no distribution to sample.
+            self.set_tags(**{"capability:missing_values:removes": False})
 
         # these methods can be applied to multi-index frames without vectorization or
         # by using an efficient pandas native method
@@ -203,6 +209,18 @@ class Imputer(BaseTransformer):
                 self._mean = X.mean()
             elif self.method == "median":
                 self._median = X.median()
+            elif self.method == "random":
+                if self.missing_values is not None:
+                    X = X.replace(to_replace=self.missing_values, value=np.nan)
+                self._random_bounds = {}
+                for col in X.columns:
+                    observed = X[col].dropna().infer_objects()
+                    if not observed.empty and pd.api.types.is_numeric_dtype(observed):
+                        self._random_bounds[col] = (
+                            observed.min(),
+                            observed.max(),
+                            (observed % 1 == 0).all(),
+                        )
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
@@ -233,10 +251,7 @@ class Imputer(BaseTransformer):
         index = X.index
 
         if self.method == "random":
-            for col in X.columns:
-                isna = X[col].isna()
-                X.loc[isna, col] = self._create_random_distribution(X[col])(isna.sum())
-            return X
+            return self._impute_random(X)
         elif self.method == "constant":
             return X.fillna(value=self.value)
         elif isinstance(index, pd.MultiIndex):
@@ -314,30 +329,42 @@ class Imputer(BaseTransformer):
         else:
             pass
 
-    def _create_random_distribution(self, z: pd.Series):
-        """Create uniform distribution function within boundaries of given series.
+    def _impute_random(self, X):
+        """Draw missing values from each column's fitted range."""
+        for col in X.columns:
+            isna = X[col].isna()
+            n_missing = isna.sum()
+            if not n_missing or col not in self._random_bounds:
+                continue
+            low, high, discrete = self._random_bounds[col]
 
-        The distribution is discrete, if the series contains only int-like values.
+            dtype = X[col].dtype
+            numpy_dtype = getattr(dtype, "numpy_dtype", dtype)
+            if pd.api.types.is_integer_dtype(dtype):
+                limits = np.iinfo(numpy_dtype)
+                if not discrete or low < limits.min or high > limits.max:
+                    # float64 cannot preserve every integer above 2**53.
+                    large = (X[col].abs() > 2**53).any()
+                    X[col] = X[col].astype(object if large else float)
+            elif pd.api.types.is_float_dtype(dtype):
+                limits = np.finfo(numpy_dtype)
+                if low < limits.min or high > limits.max:
+                    X[col] = X[col].astype(float)
 
-        Parameters
-        ----------
-        z : pd.Series
-            A series to create a random distribution from
-
-        Returns
-        -------
-        Callable[[Optional[int]], float]
-            Random (discrete) uniform distribution between min and max of series
-        """
-        rng = check_random_state(self.random_state)
-        if (z.dropna() % 1 == 0).all():
-            return lambda size, low=z.min(), high=z.max(): rng.randint(
-                low=low, high=high, size=size
-            )
-        else:
-            return lambda size, low=z.min(), high=z.max(): rng.uniform(
-                low=low, high=high, size=size
-            )
+            if low == high:
+                X.loc[isna, col] = low
+            else:
+                rng = check_random_state(self.random_state)
+                if discrete:
+                    # The default integer width depends on the platform.
+                    int_type = np.uint64 if low >= 0 else np.int64
+                    draws = rng.randint(low, high, size=n_missing, dtype=int_type)
+                else:
+                    draws = rng.uniform(low, high, size=n_missing)
+                if pd.api.types.is_float_dtype(X[col]):
+                    draws = pd.array(draws, dtype=X[col].dtype)
+                X.loc[isna, col] = draws
+        return X
 
     def _impute_with_forecaster(self, X, y):
         """Use a given forecaster for imputation by in-sample predictions.
