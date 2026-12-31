@@ -4598,6 +4598,15 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "anshulgupta-ai",
+      "name": "Anshul Gupta",
+      "avatar_url": "https://avatars.githubusercontent.com/u/219582560?v=4",
+      "profile": "https://github.com/anshulgupta-ai",
+      "contributions": [
+        "doc"
+      ]
     }
   ]
 }
