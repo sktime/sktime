@@ -5,49 +5,37 @@
 __author__ = ["johannvk"]
 
 import numpy as np
+from scipy.special import digamma
 
 from sktime.detection.base._base_interval_scorer import BaseIntervalScorer
 from sktime.detection.costs._multivariate_gaussian_cost import MultivariateGaussianCost
 
 
-def _half_integer_digamma(twice_n):
-    """Digamma function for half-integer arguments ``twice_n / 2``."""
-    if twice_n % 2 == 0:
-        res = -np.euler_gamma
-        n = twice_n // 2
-        for k in range(n - 1):
-            res += 1.0 / (k + 1.0)
-    else:
-        res = -2 * np.log(2) - np.euler_gamma
-        n = (twice_n - 1) // 2
-        for k in range(1, n + 1):
-            res += 2.0 / (2.0 * k - 1.0)
-    return res
-
-
 def _likelihood_ratio_expected_value(n, k, p):
-    """Compute expected value of twice the negative log-likelihood ratio."""
-    g = p * (
-        np.log(2)
-        + (n - 1) * np.log(n - 1)
-        - (n - k - 1) * np.log(n - k - 1)
-        - (k - 1) * np.log(k - 1)
-    )
+    """Compute expected value of twice the negative log-likelihood ratio.
+
+    For the MLE likelihood ratio statistic
+    ``n * log|S_hat| - k * log|S_hat_1| - (n - k) * log|S_hat_2|``
+    with scatter matrices distributed as Wishart with ``n - 1``, ``k - 1``,
+    and ``n - k - 1`` degrees of freedom under the null hypothesis.
+    """
+    g = -p * (n * np.log(n) - k * np.log(k) - (n - k) * np.log(n - k))
     for j in range(1, p + 1):
         g += (
-            (n - 1) * _half_integer_digamma(n - j)
-            - (k - 1) * _half_integer_digamma(k - j)
-            - (n - k - 1) * _half_integer_digamma(n - k - j)
+            n * digamma((n - j) / 2.0)
+            - k * digamma((k - j) / 2.0)
+            - (n - k) * digamma((n - k - j) / 2.0)
         )
     return g
 
 
 def _bartlett_corrections(seq_lengths, cut_points, dimension):
     """Compute Bartlett correction factors."""
+    dof = dimension * (dimension + 3.0) / 2.0
     corrections = np.zeros((len(seq_lengths), 1))
     for i in range(len(seq_lengths)):
         g = _likelihood_ratio_expected_value(seq_lengths[i], cut_points[i], dimension)
-        corrections[i, 0] = dimension * (dimension + 3.0) / g
+        corrections[i, 0] = dof / g
     return corrections
 
 
