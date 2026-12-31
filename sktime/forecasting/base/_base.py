@@ -2590,8 +2590,11 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         be overwritten by subclasses to implement more efficient updating algorithms
         when available.
         """
-        self.update(y=y, X=X, update_params=update_params)
-        return self.predict(fh=fh, X=X)
+        # The public method already checked the inputs and updated the cutoff
+        # and history. Re-entering update would also record the inner type of
+        # y as the caller's output type.
+        self._update(y=y, X=X, update_params=update_params)
+        return self._predict(fh=fh, X=X)
 
     def _predict_moving_cutoff(
         self, y, cv, X=None, update_params=True, reset_forecaster=True

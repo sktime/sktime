@@ -206,3 +206,69 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize("forecaster", [NaiveForecaster, PolynomialTrendForecaster])
+@pytest.mark.parametrize("container", ["series", "frame", "array"])
+@pytest.mark.parametrize("update_params", [True, False])
+def test_update_predict_single_container(forecaster, container, update_params):
+    """Combined and subsequent forecasts keep the public update input type."""
+    import numpy as np
+    import pandas as pd
+
+    y = pd.Series(np.arange(12.0), name="demand")
+    batch = y.iloc[8:]
+    if container == "frame":
+        batch = batch.to_frame()
+    elif container == "array":
+        batch = batch.to_numpy()
+
+    separate = forecaster().set_config(warnings="off").fit(y.iloc[:8], fh=[1, 3])
+    combined = forecaster().set_config(warnings="off").fit(y.iloc[:8], fh=[1, 3])
+    expected = separate.update(batch, update_params=update_params).predict()
+    result = combined.update_predict_single(batch, update_params=update_params)
+
+    for actual in (result, combined.predict()):
+        assert type(actual) is type(batch)
+        if container == "series":
+            pd.testing.assert_series_equal(actual, expected)
+        elif container == "frame":
+            pd.testing.assert_frame_equal(actual, expected)
+        else:
+            np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+def test_update_predict_single_remembers_batch_once():
+    """Array history exposes duplicate appends that pandas indices can hide."""
+    import numpy as np
+
+    from sktime.forecasting.base import BaseForecaster
+
+    class _ArrayForecaster(BaseForecaster):
+        _tags = {"y_inner_mtype": "np.ndarray", "X_inner_mtype": "np.ndarray"}
+
+        def _fit(self, y, X, fh):
+            return self
+
+        def _update(self, y, X=None, update_params=True):
+            return self
+
+        def _predict(self, fh, X=None):
+            return np.full((len(fh), 1), self._y.mean())
+
+    y = np.arange(10.0).reshape(-1, 1)
+    X = np.column_stack([y, y**2])
+    model = _ArrayForecaster().set_config(remember_data=True)
+    model.fit(y[:6], X=X[:6], fh=[1, 3])
+    actual = model.update_predict_single(y[6:], X=X[6:])
+    np.testing.assert_array_equal(model._y, y)
+    np.testing.assert_array_equal(model._X, X)
+    np.testing.assert_array_equal(actual, np.full((2, 1), y.mean()))
