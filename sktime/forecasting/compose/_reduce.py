@@ -72,6 +72,7 @@ def _sliding_window_transform(
     scitype="tabular-regressor",
     pooling="local",
     windows_identical=True,
+    X_windowed=True,
 ):
     """Transform time series data using sliding window.
 
@@ -108,6 +109,11 @@ def _sliding_window_transform(
         (True: Total observations + 1 - window_length - maximum forecasting horizon)
         or a different number of observations (False: Total observations + 1
         - window_length - forecasting horizon).
+    X_windowed: bool, (default = True)
+        Local pooling only, ignored if ``X`` is None or ``pooling="global"``.
+        If True the exogenous variables are windowed like ``y``.
+        If False, only ``y`` is windowed, and the values of ``X`` at the
+        time points of the target are attached as features.
 
     Returns
     -------
@@ -131,7 +137,17 @@ def _sliding_window_transform(
         kwargs = {"transformers": transformers}
         _sliding_window_trans_f = _sliding_window_transform_global
     else:  # if pooling == "local":
-        kwargs = {"fh": fh, "windows_identical": windows_identical}
+        if not X_windowed and X is not None and scitype != "tabular-regressor":
+            raise NotImplementedError(
+                "X_windowed=False is currently only supported for reduction to "
+                "tabular regression, but the estimator is a time series "
+                "regressor. Use X_windowed=True, or a tabular regressor."
+            )
+        kwargs = {
+            "fh": fh,
+            "windows_identical": windows_identical,
+            "X_windowed": X_windowed,
+        }
         _sliding_window_trans_f = _sliding_window_transform_local
 
     yt, Xt = _sliding_window_trans_f(y=y, X=X, window_length=window_length, **kwargs)
@@ -147,7 +163,9 @@ def _sliding_window_transform(
     return yt, Xt
 
 
-def _sliding_window_transform_local(y, window_length, fh, X, windows_identical):
+def _sliding_window_transform_local(
+    y, window_length, fh, X, windows_identical, X_windowed=True
+):
     """Transform time series data using sliding window for local pooling."""
     z = _concat_y_X(y, X)
     n_timepoints, n_variables = z.shape
@@ -186,8 +204,14 @@ def _sliding_window_transform_local(y, window_length, fh, X, windows_identical):
     # would lead to unequal-length data, with more time points for
     # exogenous series than the target series, which is currently not supported.
     yt = Zt[:, 0, window_length + fh]
-    Xt = Zt[:, :, :window_length]
-
+    if X_windowed or X is None:
+        Xt = Zt[:, :, :window_length]
+    else:
+        # window only y, and attach the values of X at the target time points
+        y_lags = Zt[:, 0, :window_length]
+        X_target = Zt[:, 1:, window_length + fh]
+        X_target = X_target.transpose(0, 2, 1).reshape(X_target.shape[0], -1)
+        Xt = np.concatenate([y_lags, X_target], axis=1)
     return yt, Xt
 
 
@@ -244,12 +268,14 @@ class _Reducer(_BaseWindowForecaster):
         window_length=10,
         transformers=None,
         pooling="local",
+        X_windowed=True,
     ):
         super().__init__(window_length=window_length)
         self.transformers = transformers
         self.transformers_ = None
         self.estimator = estimator
         self.pooling = pooling
+        self.X_windowed = X_windowed
         self._cv = None
 
         # it seems that the sklearn tags are not fully reliable
@@ -285,6 +311,42 @@ class _Reducer(_BaseWindowForecaster):
             and np.sum(np.isnan(last_window)) == 0
             and np.sum(np.isinf(last_window)) == 0
         )
+
+    def _uses_unwindowed_X(self):
+        """Whether X is attached at target time points, rather than windowed."""
+        return (
+            not self.X_windowed and self._cur_X is not None and self.pooling != "global"
+        )
+
+    def _get_X_at(self, X, index, required=None):
+        """Get values of exogenous data at absolute time points in ``index``.
+
+        At time points in ``index`` but not in ``required``, missing values
+        are filled with the closest available value (used by recursive).
+        """
+        if X is None:
+            raise ValueError("`X` must be passed to `predict` if X is given in `fit`.")
+        if required is None:
+            required = index
+        X_pool = X.combine_first(self._cur_X)[self._cur_X.columns]
+        missing = required.difference(X_pool.index)
+        if len(missing) > 0:
+            raise ValueError(
+                f"With X_windowed=False, {type(self).__name__} requires the "
+                "exogenous data `X` at all time points that are forecast, "
+                f"but `X` is missing the following time points: {list(missing)}"
+            )
+        if len(index.difference(X_pool.index)) > 0:
+            full_index = X_pool.index.union(index)
+            X_pool = X_pool.reindex(full_index).sort_index().ffill().bfill()
+        return X_pool.loc[index].to_numpy()
+
+    def _get_unwindowed_cols(self, i):
+        """Column indices for step i of fh: the y lags plus X block i."""
+        window_length = self.window_length_
+        n_X = self._cur_X.shape[1]
+        start = window_length + i * n_X
+        return list(range(window_length)) + list(range(start, start + n_X))
 
     def _predict_quantiles(self, fh, X, alpha):
         """Compute/return prediction quantiles for a forecast.
@@ -361,6 +423,13 @@ class _Reducer(_BaseWindowForecaster):
             est2 = make_pipeline(Tabularizer(), est2)
 
         params = params + [{"estimator": est2, "window_length": 4}]
+        if "Tabular" in cls.__name__ and "DirRec" not in cls.__name__:
+            params3 = {
+                "estimator": LinearRegression(),
+                "window_length": 3,
+                "X_windowed": False,
+            }
+            params = params + [params3]
 
         PROBA_IMPLEMENTED = ["DirectTabularRegressionForecaster"]
         self_supports_proba = cls.__name__ in PROBA_IMPLEMENTED
@@ -519,6 +588,7 @@ class _DirectReducer(_Reducer):
         transformers=None,
         pooling="local",
         windows_identical=True,
+        X_windowed=True,
     ):
         self.windows_identical = windows_identical
         super().__init__(
@@ -526,6 +596,7 @@ class _DirectReducer(_Reducer):
             window_length=window_length,
             transformers=transformers,
             pooling=pooling,
+            X_windowed=X_windowed,
         )
 
     def _transform(self, y, X=None):
@@ -539,6 +610,7 @@ class _DirectReducer(_Reducer):
             scitype=self._estimator_scitype,
             pooling=self.pooling,
             windows_identical=self.windows_identical,
+            X_windowed=self.X_windowed,
         )
 
     def _fit(self, y, X, fh):
@@ -578,8 +650,8 @@ class _DirectReducer(_Reducer):
             )
         if self.transformers is not None and self.pooling == "local":
             raise ValueError(
-                "Transformers currently cannot be provided"
-                + "for models that run locally"
+                "Transformers currently cannot be provided "
+                + "for models that run locally, please specify pooling='global'"
             )
         pd_format = isinstance(y, pd.Series) or isinstance(y, pd.DataFrame)
         if self.pooling == "local":
@@ -648,6 +720,10 @@ class _DirectReducer(_Reducer):
             else:
                 Xt_cut = Xt[: -(fh_rel[i] - 1)]
                 yt_cut = yt[: -(fh_rel[i] - 1), i]
+            # if X is not windowed, Xt contains values of X at all steps of
+            # the estimator for step i only uses the values at fh[i]
+            if self.transformers_ is None and self._uses_unwindowed_X():
+                Xt_cut = Xt_cut[:, self._get_unwindowed_cols(i)]
 
             # coercion to pandas for skpro proba regressors
             if self._est_type != "regressor" and not isinstance(Xt, pd.DataFrame):
@@ -749,29 +825,40 @@ class _DirectReducer(_Reducer):
                     y_pred_i = _create_fcst_df([fh_abs[i]], y_pred_est, fill=y_pred_v)
                 y_preds.append(y_pred_i)
             y_pred = pool_preds(y_preds)
-
         else:
-            # Pre-allocate arrays.
-            if self._cur_X is None:
-                n_columns = 1
-            else:
-                # X is ignored here, since we currently only look at lagged values for
-                # exogenous variables and not contemporaneous ones.
-                n_columns = self._cur_X.shape[1] + 1
-
-            # Pre-allocate arrays.
             window_length = self.window_length_
-            X_pred = np.zeros((1, n_columns, window_length))
+            if self._uses_unwindowed_X():
+                # window only y, attach values of X at the time point forecast
+                # by estimator i, as in fit
+                X_fh = self._get_X_at(X, fh.to_absolute_index(self.cutoff))
+                y_lags = np.asarray(y_last).reshape(1, -1)
+                X_preds = [
+                    np.concatenate([y_lags, X_fh[[i]]], axis=1)
+                    for i in range(len(self.estimators_))
+                ]
+            else:
+                # Pre-allocate arrays.
+                if self._cur_X is None:
+                    n_columns = 1
+                else:
+                    # X is ignored here, since we currently only look at lagged
+                    # values for exogenous variables and not contemporaneous ones.
+                    n_columns = self._cur_X.shape[1] + 1
+                X_pred = np.zeros((1, n_columns, window_length))
 
-            # Fill pre-allocated arrays with available data.
-            X_pred[:, 0, :] = y_last
-            if self._cur_X is not None:
-                X_pred[:, 1:, :] = X_last.T
+                # Pre-allocate arrays.
+                window_length = self.window_length_
+                X_pred = np.zeros((1, n_columns, window_length))
 
-            # We need to make sure that X has the same order as used in fit.
-            if self._estimator_scitype == "tabular-regressor":
-                X_pred = X_pred.reshape(1, -1)
+                # Fill pre-allocated arrays with available data.
+                X_pred[:, 0, :] = y_last
+                if self._cur_X is not None:
+                    X_pred[:, 1:, :] = X_last.T
 
+                # We need to make sure that X has the same order as used in fit.
+                if self._estimator_scitype == "tabular-regressor":
+                    X_pred = X_pred.reshape(1, -1)
+                X_preds = [X_pred] * len(self.estimators_)
             # Allocate array for predictions.
             if est_type == "regressor":
                 y_pred = np.zeros(len(fh))
@@ -780,7 +867,7 @@ class _DirectReducer(_Reducer):
 
             # Iterate over estimators/forecast horizon
             for i, estimator in enumerate(self.estimators_):
-                y_pred_est = getattr(estimator, method)(X_pred, **kwargs)
+                y_pred_est = getattr(estimator, method)(X_preds[i], **kwargs)
                 if est_type == "regressor":
                     y_pred[i] = y_pred_est[0]
                 else:  # est_type == "regressor_proba"
@@ -820,6 +907,7 @@ class _MultioutputReducer(_Reducer):
             fh=fh,
             X=X,
             scitype=self._estimator_scitype,
+            X_windowed=self.X_windowed,
         )
 
     def _fit(self, y, X, fh):
@@ -873,6 +961,14 @@ class _MultioutputReducer(_Reducer):
         # If we cannot generate a prediction from the available data, return nan.
         if not self._is_predictable(y_last):
             return self._predict_nan(fh)
+        if self._uses_unwindowed_X():
+            # window only y, attach values of X at all time points forecast,
+            # in the same order as in fit
+            X_fh = self._get_X_at(X, fh.to_absolute_index(self.cutoff))
+            y_lags = np.asarray(y_last).reshape(1, -1)
+            X_pred = np.concatenate([y_lags, X_fh.reshape(1, -1)], axis=1)
+            y_pred = self.estimator_.predict(X_pred)
+            return np.asarray(y_pred).ravel()
 
         if self._cur_X is None:
             n_columns = 1
@@ -915,6 +1011,7 @@ class _RecursiveReducer(_Reducer):
             transformers=self.transformers_,
             scitype=self._estimator_scitype,
             pooling=self.pooling,
+            X_windowed=self.X_windowed,
         )
 
     def _fit(self, y, X, fh):
@@ -948,7 +1045,7 @@ class _RecursiveReducer(_Reducer):
         if self.transformers is not None and self.pooling == "local":
             raise ValueError(
                 "Transformers currently cannot be provided"
-                + "for models that run locally"
+                + "for models that run locally, please specify pooling='global'"
             )
 
         pd_format = isinstance(y, pd.Series) or isinstance(y, pd.DataFrame)
@@ -1084,6 +1181,29 @@ class _RecursiveReducer(_Reducer):
                     y_last, X_last = self._get_shifted_window(
                         y_update=y_pred, X_update=X, shift=i + 1
                     )
+        elif self._uses_unwindowed_X():
+            # window only y, attach values of X at the time point forecast
+            window_length = self.window_length_
+            fh_max = fh.to_relative(self.cutoff)[-1]
+            fh_all = ForecastingHorizon(list(range(1, fh_max + 1)), is_relative=True)
+            # X is required at fh, intermediate steps are filled if not passed
+            X_fh = self._get_X_at(
+                X,
+                fh_all.to_absolute_index(self.cutoff),
+                required=fh.to_absolute_index(self.cutoff),
+            )
+
+            y_pred = np.zeros(fh_max)
+            y_all = np.concatenate([np.asarray(y_last).ravel(), y_pred])
+
+            # Recursively generate predictions by iterating over forecasting horizon.
+            for i in range(fh_max):
+                y_lags = y_all[i : window_length + i].reshape(1, -1)
+                X_pred = np.concatenate([y_lags, X_fh[[i]]], axis=1)
+                y_pred[i] = self.estimator_.predict(X_pred)[0]
+                # Update last window with previous prediction.
+                y_all[window_length + i] = y_pred[i]
+
         else:
             # Pre-allocate arrays.
             if X is None:
@@ -1304,9 +1424,13 @@ class DirectTabularRegressionForecaster(_DirectReducer):
         transformers=None,
         pooling="local",
         windows_identical=True,
+        X_windowed=True,
     ):
         super(_DirectReducer, self).__init__(
-            estimator=estimator, window_length=window_length, transformers=transformers
+            estimator=estimator,
+            window_length=window_length,
+            transformers=transformers,
+            X_windowed=X_windowed,
         )
         self.pooling = pooling
         self.windows_identical = windows_identical
@@ -1393,9 +1517,13 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         window_length=10,
         transformers=None,
         pooling="local",
+        X_windowed=True,
     ):
         super(_RecursiveReducer, self).__init__(
-            estimator=estimator, window_length=window_length, transformers=transformers
+            estimator=estimator,
+            window_length=window_length,
+            transformers=transformers,
+            X_windowed=X_windowed,
         )
         self.pooling = pooling
 
@@ -1622,6 +1750,7 @@ def make_reduction(
     transformers=None,
     pooling="local",
     windows_identical=True,
+    X_windowed=True,
 ):
     r"""Make forecaster based on reduction to tabular or time-series regression.
 
@@ -1782,6 +1911,7 @@ def make_reduction(
         "transformers": transformers,
         "pooling": pooling,
         "windows_identical": windows_identical,
+        "X_windowed": X_windowed,
     }
 
     return construct_dispatch(Forecaster, dispatch_params)
