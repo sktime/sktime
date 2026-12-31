@@ -5,7 +5,6 @@ from collections.abc import Callable
 import numpy as np
 from numpy.random import RandomState
 from sklearn.utils import check_random_state
-from sklearn.utils.extmath import stable_cumsum
 
 from sktime.clustering.base import BaseClusterer
 from sktime.clustering.metrics.averaging import mean_average
@@ -133,7 +132,9 @@ def _kmeans_plus_plus(
 
     for c in range(1, n_clusters):
         rand_vals = random_state.random_sample(n_local_trials) * current_pot
-        candidate_ids = np.searchsorted(stable_cumsum(closest_dist_sq), rand_vals)
+        candidate_ids = np.searchsorted(
+            np.cumsum(closest_dist_sq, dtype=np.float64), rand_vals
+        )
         np.clip(candidate_ids, None, closest_dist_sq.size - 1, out=candidate_ids)
 
         distance_to_candidates = (
