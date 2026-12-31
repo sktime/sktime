@@ -8,7 +8,7 @@ __all__ = ["StatThresholdAnomaliser"]
 import numpy as np
 import pandas as pd
 
-from sktime.detection._formatters import format_segments
+from sktime.detection._formatters import changepoints_to_segments, format_segments
 from sktime.detection.base import BaseDetector
 
 
@@ -92,16 +92,50 @@ class StatThresholdAnomaliser(BaseDetector):
             ``"ilocs"`` column with ``pd.Interval`` objects representing
             anomalous segments (left-closed).
         """
+        if len(X) == 0:
+            return format_segments(np.array([]), np.array([]))
+
         detector = self.change_detector.clone()
         detector.fit(X)
-        segments = detector.transform(X)["labels"]
-        df = pd.concat([X, segments], axis=1)
+        pred = detector.predict(X)
+
+        if detector.get_tag("task") == "segmentation":
+            values = pred["ilocs"].to_numpy()
+            if len(values) == 0:
+                bounds = [(0, len(X))]
+            elif isinstance(values[0], pd.Interval):
+                raw = sorted(
+                    ((int(s.left), int(s.right)) for s in values),
+                    key=lambda seg: (seg[0], seg[1]),
+                )
+                bounds = []
+                cursor = 0
+                for start, end in raw:
+                    start = max(0, min(start, len(X)))
+                    end = max(0, min(end, len(X)))
+                    if start > cursor:
+                        bounds.append((cursor, start))
+                    if end > start:
+                        bounds.append((start, end))
+                    cursor = max(cursor, end)
+                if cursor < len(X):
+                    bounds.append((cursor, len(X)))
+            else:
+                labels = values.astype(int)
+                cps = np.flatnonzero(np.diff(labels)) + 1
+                starts, ends = changepoints_to_segments(cps, len(X))
+                bounds = [(int(s), int(e)) for s, e in zip(starts, ends)]
+        else:
+            changepoints = np.unique(pred["ilocs"].to_numpy(dtype=int))
+            changepoints = changepoints[(changepoints > 0) & (changepoints < len(X))]
+            starts, ends = changepoints_to_segments(changepoints, len(X))
+            bounds = [(int(start), int(end)) for start, end in zip(starts, ends)]
 
         anomalies = []
-        for _, segment in df.reset_index(drop=True).groupby("labels"):
-            segment_stat = self.stat(segment.iloc[:, 0].values)
+        for start, end in bounds:
+            segment_stat = self.stat(X.iloc[start:end, 0].to_numpy())
             if segment_stat < self.stat_lower or segment_stat > self.stat_upper:
-                anomalies.append((int(segment.index[0]), int(segment.index[-1] + 1)))
+                anomalies.append((start, end))
 
         if not anomalies:
             return format_segments(np.array([]), np.array([]))
