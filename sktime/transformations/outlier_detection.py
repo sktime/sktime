@@ -9,8 +9,8 @@ import warnings
 from math import ceil
 
 import numpy as np
+import pandas as pd
 
-from sktime.split import SlidingWindowSplitter
 from sktime.transformations.base import BaseTransformer
 
 
@@ -115,17 +115,11 @@ class HampelFilter(BaseTransformer):
                 stacklevel=2,
             )
 
-        cv = SlidingWindowSplitter(
-            fh=0,
-            window_length=self.window_length,
-            step_length=1,
-            start_with_window=True,
-        )
         half_window_length = int(self.window_length / 2)
 
         Z = _hampel_filter(
             Z=Z,
-            cv=cv,
+            window_length=self.window_length,
             n_sigma=self.n_sigma,
             half_window_length=half_window_length,
             k=self.k,
@@ -163,34 +157,46 @@ class HampelFilter(BaseTransformer):
         return [param1, param2, param3]
 
 
-def _hampel_filter(Z, cv, n_sigma, half_window_length, k):
-    for i in cv.split(Z):
-        cv_window = i[0]
-        cv_median = np.nanmedian(Z.iloc[cv_window])
-        cv_sigma = k * np.nanmedian(np.abs(Z.iloc[cv_window] - cv_median))
+def _hampel_filter(Z, window_length, n_sigma, half_window_length, k):
+    # work on a NumPy copy: positional pandas indexing inside the loop is slow
+    values = Z.to_numpy(dtype=float, copy=True)
+    n_obs = len(values)
 
-        is_start_window = cv_window[-1] == cv.window_length - 1
-        is_end_window = cv_window[-1] == len(Z) - 1
+    if window_length > n_obs:
+        raise ValueError(
+            f"HampelFilter: window_length={window_length} must not be larger "
+            f"than the length of the series, found len={n_obs}."
+        )
+
+    # windows are values[start : start + window_length], moved one step at a time
+    for start in range(n_obs - window_length + 1):
+        end = start + window_length - 1  # last position in the window
+        window = values[start : end + 1]
+        cv_median = np.nanmedian(window)
+        cv_sigma = k * np.nanmedian(np.abs(window - cv_median))
+
+        is_start_window = end == window_length - 1
+        is_end_window = end == n_obs - 1
         if is_start_window:
-            idx_range = range(cv_window[0], half_window_length + 1)
+            idx_range = range(start, half_window_length + 1)
         elif is_end_window:
-            if cv.window_length % 2 == 0:
+            if window_length % 2 == 0:
                 start_end_win = half_window_length
             else:
-                start_end_win = ceil(cv.window_length / 2)
-            idx_range = range(len(Z) - start_end_win, len(Z))
+                start_end_win = ceil(window_length / 2)
+            idx_range = range(n_obs - start_end_win, n_obs)
         else:
-            idx_range = [cv_window[0] + half_window_length]
+            idx_range = [start + half_window_length]
 
+        # update in place, so later windows see earlier outliers as nan
         for idx in idx_range:
-            loc_idx = Z.index[idx]  # convert to loc to avoid write on copy
-            Z.loc[loc_idx] = _compare(
-                value=Z.iloc[idx],
+            values[idx] = _compare(
+                value=values[idx],
                 cv_median=cv_median,
                 cv_sigma=cv_sigma,
                 n_sigma=n_sigma,
             )
-    return Z
+    return pd.Series(values, index=Z.index, name=Z.name)
 
 
 def _compare(value, cv_median, cv_sigma, n_sigma):
