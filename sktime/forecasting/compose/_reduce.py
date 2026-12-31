@@ -2781,12 +2781,19 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         y_plus_preds = self._cur_y
         y_pred_list = []
 
+        # fh.freq is an offset alias, e.g., "ME", but asfreq on a PeriodIndex
+        # only accepts period aliases, e.g., "M"
+        freq = getattr(self.fh, "freq", None)
+        y_time_index = y_plus_preds.index.get_level_values(-1)
+        if isinstance(y_time_index, pd.PeriodIndex):
+            freq = y_time_index.freqstr
+
         for _ in y_lags_no_gaps:
-            if hasattr(self.fh, "freq") and self.fh.freq is not None:
+            if freq is not None:
                 y_plus_preds = apply_method_per_series(
                     y_plus_preds,
                     "asfreq",
-                    self.fh.freq,
+                    freq,
                     how="start",
                 )
             Xt = lagger_y_to_X.transform(y_plus_preds)
