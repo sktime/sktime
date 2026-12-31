@@ -11,6 +11,12 @@ from sktime.forecasting.base import ForecastingHorizon
 from sktime.tests.test_switch import run_test_for_class
 
 
+def test_ardl_no_args_raises_value_error():
+    """ARDL requires lags unless auto_ardl is True."""
+    with pytest.raises(ValueError, match="lags must be specified"):
+        ARDL()
+
+
 @pytest.mark.skipif(
     not run_test_for_class(ARDL),
     reason="run test only if softdeps are present and incrementally (if requested)",
