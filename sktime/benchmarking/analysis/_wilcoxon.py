@@ -21,6 +21,20 @@ class WilcoxonSignedRankTest(BaseBenchmarkAnalyzer):
     -------
     pandas.DataFrame
         Columns ``["estimator_1", "estimator_2", "statistic", "p_val"]``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.benchmarking.analysis import WilcoxonSignedRankTest
+    >>> results = pd.DataFrame(
+    ...     {
+    ...         "validation_id": ["d1", "d2", "d3", "d4", "d5"] * 2,
+    ...         "model_id": ["m1"] * 5 + ["m2"] * 5,
+    ...         "rmse_mean": [0.10, 0.19, 0.14, 0.18, 0.11]
+    ...         + [0.30, 0.25, 0.36, 0.29, 0.32],
+    ...     }
+    ... )
+    >>> res = WilcoxonSignedRankTest().evaluate(results)
     """
 
     _tags = {"property:analyzer_type": "pairwise"}
