@@ -1234,14 +1234,16 @@ def median_squared_error(
     >>> median_squared_error(y_true, y_pred, multioutput=[0.3, 0.7], square_root=True)  # doctest: +SKIP
     np.float64(0.85)
     """  # noqa: E501
-    _, y_true, y_pred, multioutput = _check_reg_targets(y_true, y_pred, multioutput)
+    _, y_true, y_pred, multioutput = _check_reg_targets(
+        y_true, y_pred, multioutput, dtype=[np.float64, np.float32, np.longdouble]
+    )
+    squared_errors = np.square(y_pred - y_true)
     if horizon_weight is None:
-        output_errors = np.median(np.square(y_pred - y_true), axis=0)
-
+        output_errors = np.median(squared_errors, axis=0)
     else:
         check_consistent_length(y_true, horizon_weight)
         output_errors = _weighted_percentile(
-            np.square(y_pred - y_true), sample_weight=horizon_weight
+            squared_errors, sample_weight=horizon_weight
         )
 
     if square_root:

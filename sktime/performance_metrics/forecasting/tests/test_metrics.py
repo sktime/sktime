@@ -882,3 +882,55 @@ def test_mase_sample_weight():
     # (0.0 + 1.5) / 2 = 0.75
     loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
     assert np.isclose(loss, 0.75)
+
+
+@pytest.mark.parametrize("square_root", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("dtype, magnitude", [(np.int32, 50000), (np.uint8, 200)])
+def test_median_squared_error_integer_residuals(
+    dtype, magnitude, weighted, square_root
+):
+    """Squaring or subtracting integer predictions must not wrap around."""
+    from sktime.performance_metrics.forecasting import median_squared_error
+
+    y_true = np.array([[magnitude, 0], [magnitude, 0], [0, 0]], dtype=dtype)
+    y_pred = np.array([[0, 3], [0, 3], [0, 0]], dtype=dtype)
+    result = median_squared_error(
+        y_true,
+        y_pred,
+        horizon_weight=np.array([1, 2, 1]) if weighted else None,
+        multioutput="raw_values",
+        square_root=square_root,
+    )
+    expected = [magnitude, 3] if square_root else [magnitude**2, 9]
+    np.testing.assert_allclose(result, expected)
+
+
+def test_median_squared_error_integer_by_index():
+    """The per-horizon scores must also use floating point residuals."""
+    from sktime.performance_metrics.forecasting import MedianSquaredError
+
+    y_true = pd.DataFrame({"a": [50000, 0]}, dtype=np.int32)
+    y_pred = pd.DataFrame({"a": [0, 50000]}, dtype=np.int32)
+    result = MedianSquaredError().evaluate_by_index(y_true, y_pred)
+    np.testing.assert_allclose(result, 2500000000.0)
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).eps >= np.finfo(np.float64).eps,
+    reason="longdouble has no extra precision on this platform",
+)
+def test_median_squared_error_preserves_longdouble():
+    """Keep differences that are smaller than one float64 step."""
+    from sktime.performance_metrics.forecasting import (
+        MedianSquaredError,
+        median_squared_error,
+    )
+
+    y_true = np.full(3, 2**53, dtype=np.longdouble)
+    y_pred = y_true + 1
+    assert median_squared_error(y_true, y_pred) == 1
+    by_index = MedianSquaredError().evaluate_by_index(
+        pd.DataFrame(y_true), pd.DataFrame(y_pred)
+    )
+    np.testing.assert_allclose(by_index, 1)
