@@ -211,6 +211,7 @@ def _run_test_for_class(
     reason : str, reason to run or skip the test, one of:
 
         * "False_required_deps_missing" - skip reason, required dependencies are missing
+        * "False_exclude_list" - skip reason, estimator is tagged ``tests:skip_all``
         * "False_requires_vm" - skip reason, class requires its own VM.
         * "False_no_change" - skip reason, no change in class or dependencies.
           Only active if ``ignore_deps=False``.
@@ -233,6 +234,13 @@ def _run_test_for_class(
     )
 
     PACKAGE_REQ_CHANGED = get_packages_with_changed_specs()
+
+    # ``tests:skip_all`` must be honoured by every caller, including the
+    # private helpers that build the changed-class and VM test matrices.
+    # Previously only the public ``run_test_for_class`` checked the tag, so
+    # estimators tagged ``tests:skip_all`` could still be selected there.
+    if hasattr(cls, "get_class_tag") and cls.get_class_tag("tests:skip_all", False):
+        return False, "False_exclude_list"
 
     def _required_deps_present(obj):
         """Check if all required soft dependencies are present, return bool."""
