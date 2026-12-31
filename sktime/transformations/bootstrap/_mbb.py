@@ -363,7 +363,12 @@ class STLBootstrapTransformer(BaseTransformer):
             df_list = []
 
         # set the random state
-        rng = check_random_state(self.random_state)
+        # local generator, so that a None random_state does not consume the
+        # process-global numpy RNG (see #11676)
+        if self.random_state is None:
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         # create multiple series
         for i in range(self.n_series):
             bs_ts, indices = _moving_block_bootstrap(
@@ -594,7 +599,12 @@ class MovingBlockBootstrapTransformer(BaseTransformer):
             df_list = []
 
         # set the random state
-        rng = check_random_state(self.random_state)
+        # local generator, so that a None random_state does not consume the
+        # process-global numpy RNG (see #11676)
+        if self.random_state is None:
+            rng = np.random.RandomState()
+        else:
+            rng = check_random_state(self.random_state)
         # create multiple series
         for i in range(self.n_series):
             new_series, indices = _moving_block_bootstrap(

@@ -4,6 +4,7 @@
 
 __author__ = ["ltsaprounis"]
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -148,3 +149,21 @@ def test_moving_block_bootstrap(block_length, replacement):
 def test_get_series_name(ts):
     """Test _get_series_name returns the right string."""
     assert _get_series_name(ts) == "Number of airline passengers"
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([MovingBlockBootstrapTransformer]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_mbb_does_not_use_global_numpy_rng():
+    """A None random_state must not consume the process-global numpy RNG."""
+    X = pd.DataFrame({"a": np.arange(20.0), "b": np.arange(20.0) * 2})
+    before = np.random.get_state()
+    mbb = MovingBlockBootstrapTransformer(block_length=3, n_series=2, random_state=None)
+    mbb.fit_transform(X)
+    after = np.random.get_state()
+
+    # compare the whole state, including the position inside the key array
+    assert before[0] == after[0]
+    assert np.array_equal(before[1], after[1])
+    assert before[2:] == after[2:]
