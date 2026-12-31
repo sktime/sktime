@@ -32,10 +32,11 @@ import numpy as np
 from skbase.utils.dependencies import _check_estimator_deps
 
 from sktime.base import BaseEstimator
+from sktime.base._pretrain import _PretrainMixin
 from sktime.classification import BaseClassifier
 
 
-class BaseEarlyClassifier(BaseEstimator):
+class BaseEarlyClassifier(_PretrainMixin, BaseEstimator):
     """Abstract base class for early time series classifiers.
 
     The base classifier specifies the methods and method signatures that all

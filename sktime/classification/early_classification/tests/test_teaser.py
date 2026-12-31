@@ -141,6 +141,28 @@ def test_teaser_full_length():
     # testing.assert_allclose(teaser._train_earliness, 0.733, rtol=0.1)
 
 
+@pytest.mark.skipif(
+    not run_test_for_class(TEASER),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_teaser_small_class():
+    """Test TEASER on a class with fewer instances than the default 5 cv folds."""
+    X_train, y_train = load_unit_test(split="train", return_type="numpy3D")
+    # 10 instances of the first class, 3 of the second class
+    X_train, y_train = X_train[:13], y_train[:13]
+
+    teaser = TEASER(
+        random_state=0,
+        classification_points=[16, 24],
+        estimator=TimeSeriesForestClassifier(n_estimators=10, random_state=0),
+    )
+    teaser.fit(X_train, y_train)
+    y_pred, _ = teaser.predict(X_train)
+
+    assert teaser.is_fitted
+    assert len(y_pred) == len(y_train)
+
+
 teaser_unit_test_probas = np.array(
     [
         [0.0, 1.0],
