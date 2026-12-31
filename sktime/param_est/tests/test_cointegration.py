@@ -48,3 +48,17 @@ def test_against_statsmodels():
     statsmodels_coint = coint_johansen(endog=df, det_order=0, k_ar_diff=0).cvm
 
     np.testing.assert_array_equal(sktime_coint, statsmodels_coint)
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(JohansenCointegration, severity="none"),
+    reason="skip test if required soft dependencies not available",
+)
+def test_cointegration_univariate_no_print(capsys):
+    """Test that fitting on a single series warns, but prints nothing."""
+    X = load_airline()
+
+    with pytest.warns(UserWarning, match="at least 2 variables"):
+        JohansenCointegration().fit(X)
+
+    assert capsys.readouterr().out == ""
