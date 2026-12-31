@@ -194,6 +194,14 @@ These transformers extract simple summary features.
 
     ADICVTransformer
 
+.. currentmodule:: sktime.transformations.saturn
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    SaturnTransformer
+
 Shapelets, wavelets, and convolution
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

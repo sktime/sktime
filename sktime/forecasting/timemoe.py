@@ -150,7 +150,7 @@ class TimeMoEForecaster(BaseForecaster):
     >>> y_train, y_test = temporal_train_test_split(y, test_size=12)
     >>> forecaster = TimeMoEForecaster("Maple728/TimeMoE-50M")
     >>> forecaster.fit(y_train)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
 
     Fine-tuning of a pretrained checkpoint:
 
