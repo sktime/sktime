@@ -7,7 +7,7 @@ __all__ = ["TransformedTargetForecaster", "ForecastingPipeline", "ForecastX"]
 import pandas as pd
 
 from sktime.base import _HeterogenousMetaEstimator
-from sktime.datatypes import ALL_TIME_SERIES_MTYPES
+from sktime.datatypes import ALL_TIME_SERIES_MTYPES, update_data
 from sktime.forecasting.base._base import BaseForecaster
 from sktime.forecasting.base._delegate import _DelegatedForecaster
 from sktime.forecasting.base._fh import ForecastingHorizon
@@ -1447,8 +1447,9 @@ class ForecastX(BaseForecaster):
         and updated with any ``X`` seen in calls of ``update``.
         Forecast added to ``X`` in ``predict`` is obtained from this state.
 
-        * if "refit", then ``forecaster_X`` is fit to ``X`` in ``predict`` only,
-        Forecast added to ``X`` in ``predict`` is obtained from this state.
+        * if "refit", each prediction fits a fresh ``forecaster_X`` on the
+          observations of ``X`` received in ``fit`` and ``update``, including
+          updates with ``update_params=False``.
 
     columns : None, or pandas compatible index iterator (e.g., list of str), optional
         default = None = all columns in ``X`` are used for forecast columns to which
@@ -1460,8 +1461,9 @@ class ForecastX(BaseForecaster):
 
         * if "use_actual", then ``forecaster_y`` uses the actual ``X`` as
         exogenous features in ``fit``
-        * if "use_forecast", then ``forecaster_y`` uses the ``X`` predicted by
-        ``forecaster_X`` as exogenous features in ``fit``
+        * if "use_forecast", ``forecaster_y`` is trained on in-sample predictions
+          of ``forecaster_X`` for the selected columns. Other columns retain
+          their observed values.
 
     forecaster_X_exogeneous : optional, str, one of "None" (default), or "complement",
         or ``pandas.Index`` coercible
@@ -1652,11 +1654,10 @@ class ForecastX(BaseForecaster):
         # initialize forecaster_X_ and forecaster_y_
         self.forecaster_y_ = self.forecaster_y.clone()
         if X is not None:
-            self.forecaster_X_ = self.forecaster_X_c.clone()
-
-        if self.behaviour == "update" and X is not None:
-            X_for_fcX = self._get_X_for_fcX(X)
-            self.forecaster_X_.fit(y=self._get_Xcols(X), fh=fh_X, X=X_for_fcX)
+            if self.behaviour == "update":
+                self.forecaster_X_ = self._fit_forecaster_X(fh_X)
+            else:
+                self.forecaster_X_ = self.forecaster_X_c.clone()
 
         if X is None or self.fit_behaviour == "use_actual":
             X_for_fcy = X
@@ -1671,11 +1672,28 @@ class ForecastX(BaseForecaster):
             else:
                 X_times = X.index
             fh_for_fcst = ForecastingHorizon(X_times, is_relative=False)
-            X_for_fcy = self.forecaster_X_.predict(fh=fh_for_fcst, X=X)
+            forecaster = self.forecaster_X_
+            # A horizon-dependent model fitted for future dates cannot also
+            # predict the training dates. Keep its future fit intact.
+            if self.behaviour == "refit" or forecaster.get_tag("requires-fh-in-fit"):
+                forecaster = self._fit_forecaster_X(fh_for_fcst)
+            X_pred = forecaster.predict(fh=fh_for_fcst, X=self._get_X_for_fcX(X))
+            if self.columns is None:
+                X_for_fcy = X_pred
+            else:
+                X_for_fcy = X.copy()
+                X_for_fcy[self.columns] = X_pred
 
         self.forecaster_y_.fit(y=y, X=X_for_fcy, fh=fh)
 
         return self
+
+    def _fit_forecaster_X(self, fh):
+        """Fit a fresh exogenous forecaster on observations through the cutoff."""
+        X = self._cur_X
+        return self.forecaster_X_c.clone().fit(
+            y=self._get_Xcols(X), fh=fh, X=self._get_X_for_fcX(X)
+        )
 
     def _get_Xcols(self, X):
         """Shorthand to obtain X at self.columns."""
@@ -1720,7 +1738,7 @@ class ForecastX(BaseForecaster):
         """Shorthand to obtain a prediction from forecaster_X, depending on behaviour.
 
         If behaviour = "update": uses self.forecaster_X_, this is already fitted.
-        If behaviour = "refitted", uses a local clone of self.forecaster_X,
+        If behaviour = "refit", uses a local clone of self.forecaster_X,
             after fitting it to self._cur_X, i.e., all exogenous data seen so far.
 
         Parameters
@@ -1752,9 +1770,7 @@ class ForecastX(BaseForecaster):
         elif self.behaviour == "refit":
             if self.fh_X_ is not None:
                 fh = self.fh_X_
-            forecaster = self.forecaster_X_c.clone()
-            X_for_fcX = self._get_X_for_fcX(self._cur_X)
-            forecaster.fit(y=self._get_Xcols(self._cur_X), fh=fh, X=X_for_fcX)
+            forecaster = self._fit_forecaster_X(fh)
 
         X_for_fcX = self._get_X_for_fcX(X)
         X_pred = getattr(forecaster, method)(fh=fh, X=X_for_fcX)
@@ -1832,6 +1848,14 @@ class ForecastX(BaseForecaster):
             self.forecaster_X_.update(
                 y=self._get_Xcols(X), X=X_for_fcX, update_params=update_params
             )
+        elif (
+            self.behaviour == "refit"
+            and not self.X_was_None_
+            and X is not None
+            and not X.empty
+        ):
+            # Preserve the feature order seen by forecaster_y_ at fit time.
+            self._cur_X = update_data(self._cur_X, X)[self._cur_X.columns]
         self.forecaster_y_.update(y=y, X=X, update_params=update_params)
 
         return self
