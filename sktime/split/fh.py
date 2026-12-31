@@ -88,6 +88,12 @@ class ForecastingHorizonSplitter(BaseSplitter):
 
             train_ix = np.where(y < min_step)[0]
             test_ix = y.get_indexer(idx)
+            if np.any(test_ix < 0):
+                missing = idx[test_ix < 0]
+                raise ValueError(
+                    "The absolute forecasting horizon contains missing values "
+                    f"that are not in y's index: {missing.tolist()}."
+                )
 
         yield train_ix, test_ix
 
