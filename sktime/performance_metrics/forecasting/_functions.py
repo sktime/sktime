@@ -10,11 +10,11 @@ the lower the better.
 import numpy as np
 import sklearn
 from scipy.stats import gmean
+from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.metrics import mean_absolute_error as _mean_absolute_error
 from sklearn.metrics import mean_squared_error as _mean_squared_error
 from sklearn.metrics import median_absolute_error as _median_absolute_error
 from sklearn.utils.validation import check_consistent_length
-from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.performance_metrics.forecasting._coerce import (
     _coerce_to_1d_numpy,
