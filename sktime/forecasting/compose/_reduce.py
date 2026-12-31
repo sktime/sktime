@@ -1630,11 +1630,10 @@ def make_reduction(
     time-series regression estimator. During prediction, the last available data is
     used as input to the fitted regression estimator to generate forecasts.
 
-    Please see below a graphical representation of the make_reduction logic using the
-    following symbols:
+    The diagrams below show local pooling without exogenous variables.
 
     - ``y`` = forecast target.
-    - ``x`` = past values of y that are used as features (X) to forecast y
+    - ``x`` = past values of ``y`` used as features.
     - ``*`` = observations, past or future, neither part of window nor forecast.
 
     Assume we have the following training data (14 observations)::
@@ -1710,10 +1709,10 @@ def make_reduction(
           this will result in a probabilistic forecaster
 
     strategy : str, optional (default="recursive")
-        The strategy to generate forecasts. Must be one of "direct", "recursive" or
-        "multioutput".
+        The strategy to generate forecasts. Must be one of "direct", "recursive",
+        "multioutput" or "dirrec".
 
-    window_length : int, optional (default=10)
+    window_length : int or None, optional (default=10)
         Window length used in sliding window transformation.
 
     scitype : str, optional (default="infer")
@@ -1723,32 +1722,60 @@ def make_reduction(
         Must be one of "infer", "tabular-regressor" or "time-series-regressor".
         If the scitype cannot be inferred, this is a bug and should be reported.
 
-    transformers: list of transformers (default = None)
-        A suitable list of transformers that allows for using an en-bloc approach with
-        make_reduction. This means that instead of using the raw past observations of
-        y across the window length, suitable features will be generated directly from
-        the past raw observations. Currently only supports WindowSummarizer (or a list
-        of WindowSummarizers) to generate features e.g. the mean of the past 7
-        observations. Currently only works for RecursiveTimeSeriesRegressionForecaster.
+    transformers : list of transformers or None, default=None
+        Global recursive and direct reduction use lags 1 through
+        ``window_length`` of ``y`` by default. To replace them, set
+        ``window_length=None`` and pass a list of transformers such as
+        ``WindowSummarizer``. Their outputs are concatenated. Use only past
+        values of ``y`` to avoid leakage.
+        At least one fitted transformer must expose ``truncate_start``.
+        The largest such value determines the window length.
 
-    pooling: str {"local", "global"}, optional
-        Specifies whether separate models will be fit at the level of each instance
-        (local) of if you wish to fit a single model to all instances ("global").
-        Currently only works for RecursiveTimeSeriesRegressionForecaster.
+    pooling : {"local", "global"}, default="local"
+        Fit per series ("local") or across series ("global"). Only direct
+        and recursive reduction with a tabular regressor support global
+        pooling. Both reject ``transformers`` with local pooling. Multioutput
+        and dirrec always use local windows and ignore ``transformers``.
 
-    windows_identical: bool, (default = True)
-        Direct forecasting only.
-        Specifies whether all direct models use the same X windows from y (True: Number
+    windows_identical : bool, default=True
+        Direct forecasting with local pooling only.
+        Specifies whether all direct models use the same training windows (True: Number
         of windows = total observations + 1 - window_length - maximum forecasting
-        horizon) or a different number of X windows depending on the forecasting horizon
+        horizon) or a different number of training windows per horizon
         (False: Number of windows = total observations + 1 - window_length
-        - forecasting horizon). See pictionary below for more information.
+        - forecasting horizon). See diagrams above for more information.
 
     Returns
     -------
     forecaster : an sktime forecaster object
         the reduction forecaster, wrapping ``estimator``
         class is determined by the ``strategy`` argument and type of ``estimator``.
+
+    Notes
+    -----
+    Align optional exogenous ``X`` with ``y`` in ``fit``. When fitted with
+    ``X``, recursive and direct forecasters require ``X`` in ``predict``.
+    For recursive forecasts, supply rows for steps 1 through the largest
+    requested step in order. The "dirrec" strategy ignores ``X`` entirely.
+
+    With local pooling, each window covers times ``t-w+1, ..., t`` for
+    both ``y`` and each column of ``X``, where ``w`` is the window length.
+    Direct and multioutput models predict ``y(t+h)`` from this window
+    alone, ignoring future ``X``. Recursive reduction predicts ``y(t+1)``
+    and advances the window with predictions and supplied ``X``. Given
+    cutoff ``c``, step ``h`` thus uses ``X`` through ``c+h-1``.
+
+    With global pooling, transformers act on ``y`` alone. The reducer
+    appends ``X(t+1)`` unchanged to the features at ``t+1`` and drops the
+    first ``w`` rows per series in training. Recursive reduction predicts
+    ``y(t+1)`` from this row. At step ``h`` it recomputes features using
+    prior predictions and appends ``X(c+h)``. Direct reduction reuses the
+    same feature row, including ``X(c+1)``, for every step.
+
+    References
+    ----------
+    .. [1] Bontempi, Gianluca & Ben Taieb, Souhaib & Le Borgne, Yann-Aël. (2013).
+       Machine Learning Strategies for Time Series Forecasting.
 
     Examples
     --------
@@ -1762,10 +1789,28 @@ def make_reduction(
     RecursiveTabularRegressionForecaster(...)
     >>> y_pred = forecaster.predict(fh=3)
 
-    References
-    ----------
-    .. [1] Bontempi, Gianluca & Ben Taieb, Souhaib & Le Borgne, Yann-Aël. (2013).
-        Machine Learning Strategies for Time Series Forecasting.
+    Forecast one month ahead using the calendar month and the previous
+    month's count. Shift the dates forward so the final row of ``X`` uses
+    the last observed count. Fit the scaler on training rows only.
+
+    >>> from sklearn.linear_model import LinearRegression
+    >>> from sklearn.preprocessing import StandardScaler
+    >>> from sktime.transformations.adapt import TabularToSeriesAdaptor
+    >>> from sktime.transformations.summarize import WindowSummarizer
+    >>> X = y.iloc[:80].to_frame("lag_1")
+    >>> X.index = X.index + 1
+    >>> X["month"] = X.index.month
+    >>> scaler = TabularToSeriesAdaptor(StandardScaler())
+    >>> X_train = scaler.fit_transform(X.iloc[:-1])
+    >>> X_next = scaler.transform(X.iloc[-1:])
+    >>> mean = WindowSummarizer(lag_feature={"mean": [[1, 3]]}, n_jobs=1)
+    >>> forecaster = make_reduction(
+    ...     LinearRegression(), strategy="recursive", pooling="global",
+    ...     window_length=None, transformers=[mean],
+    ... )
+    >>> _ = forecaster.fit(y.loc[X_train.index], X=X_train)
+    >>> forecaster.predict(fh=[1], X=X_next).round(1).tolist()
+    [342.5]
     """
     # We provide this function as a factory method for user convenience.
     strategy = _check_strategy(strategy)
