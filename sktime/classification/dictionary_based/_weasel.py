@@ -256,6 +256,7 @@ class WEASEL(BaseClassifier):
                 self.feature_selection,
                 self.bigrams,
                 self.n_jobs,
+                self.p_threshold,
             )
             for window_size in self.window_sizes
         )
@@ -406,6 +407,7 @@ def _parallel_fit(
     feature_selection,
     bigrams,
     n_jobs,
+    p_threshold,
 ):
     rng = check_random_state(window_size)
     transformer = SFAFast(
@@ -417,6 +419,7 @@ def _parallel_fit(
         binning_method=binning_strategy,
         bigrams=bigrams,
         feature_selection=feature_selection,
+        p_threshold=p_threshold,
         remove_repeat_words=False,
         save_words=False,
         n_jobs=n_jobs,
