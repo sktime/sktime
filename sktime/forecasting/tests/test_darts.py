@@ -269,3 +269,28 @@ def test_darts_regression_parity(model):
     pred_sktime = sktime_model.predict(list(range(1, 7)))
 
     np.testing.assert_allclose(pred_sktime.to_numpy(), darts_pred.to_numpy(), rtol=1e-4)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DartsRegressionModel),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_darts_regression_no_regressionmodel_deprecation(caplog):
+    """DartsRegressionModel must not use the deprecated darts RegressionModel.
+
+    darts 0.36 renamed RegressionModel to SKLearnModel, see #12202.
+    darts reports the deprecation through its logger, not through ``warnings``.
+    """
+    import logging
+
+    if not _check_soft_dependencies("u8darts>=0.36", severity="none") and not (
+        _check_soft_dependencies("darts>=0.36", severity="none")
+    ):
+        pytest.skip("SKLearnModel only exists from darts 0.36")
+
+    # integer index: avoids the unrelated pandas/darts date-offset issue
+    y = pd.Series(np.arange(1.0, 51.0))
+    with caplog.at_level(logging.WARNING):
+        DartsRegressionModel(lags=6, output_chunk_length=3).fit(y)
+
+    assert "`RegressionModel` is deprecated" not in caplog.text

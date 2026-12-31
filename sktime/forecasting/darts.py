@@ -159,7 +159,12 @@ class DartsRegressionModel(_DartsRegressionAdapter):
 
     def _create_forecaster(self: "DartsRegressionModel"):
         """Create Darts model."""
-        from darts.models import RegressionModel
+        # darts 0.36 renamed RegressionModel to SKLearnModel;
+        # RegressionModel is deprecated and kept for darts<0.36
+        try:
+            from darts.models import SKLearnModel
+        except ImportError:
+            from darts.models import RegressionModel as SKLearnModel
         from sklearn.base import clone
         from sklearn.linear_model import LinearRegression
 
@@ -168,7 +173,7 @@ class DartsRegressionModel(_DartsRegressionAdapter):
         else:
             self._model = clone(self.model)
 
-        model = RegressionModel(
+        model = SKLearnModel(
             lags=self.lags,
             lags_past_covariates=self.lags_past_covariates,
             lags_future_covariates=self.lags_future_covariates,
