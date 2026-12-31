@@ -438,3 +438,94 @@ def test_ixtox():
 
     ixtox = IxToX(level=-1)
     assert ixtox.fit_transform(X).columns.tolist() == ["level_2"]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "names, level, expected_cols",
+    [
+        ([None], "__all", ["index"]),
+        ([None, None], "__all", ["level_0", "index"]),
+        ([None, None], "__all_but_time", ["level_0"]),
+        (["inst", None], "__all", ["inst", "index"]),
+        ([None, None, None], "__all", ["level_0", "level_1", "index"]),
+        ([None, None, None], "__all_but_time", ["level_0", "level_1"]),
+        (["g", None, None], "__all", ["g", "level_1", "index"]),
+        # integer level names must not be confused with level positions
+        (["instance", 0], "__all", ["instance", 0]),
+        (["instance", 0], "__all_but_time", ["instance"]),
+        ([1, 0], "__all_but_time", [1]),
+        (["g", 0, "t"], "__all", ["g", 0, "t"]),
+        (["g", 0, "t"], "__all_but_time", ["g", 0]),
+    ],
+)
+def test_ixtox_unnamed_levels(names, level, expected_cols):
+    """Test IxToX level shorthands on indexes with unnamed or integer-named levels.
+
+    Levels must be selected by position, not by name, so that unnamed (``None``)
+    or integer level names do not cause levels to be dropped, duplicated,
+    or an exception to be raised.
+    """
+    from itertools import product
+
+    level_values = [["X", "Y"], ["A", "B"], [1, 2, 3]][-len(names) :]
+    if len(names) == 1:
+        index = pd.Index(level_values[0], name=names[0])
+    else:
+        index = pd.MultiIndex.from_product(level_values, names=names)
+    X = pd.DataFrame({"v": range(len(index))}, index=index)
+
+    Xt = IxToX(level=level).fit_transform(X)
+
+    assert Xt.columns.tolist() == expected_cols
+    expected_rows = list(product(*level_values))
+    if level == "__all_but_time":
+        expected_rows = [row[:-1] for row in expected_rows]
+    assert [tuple(row) for row in Xt.values.tolist()] == expected_rows
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_ixtox_level_shorthand_multiindex_columns():
+    """Test IxToX level shorthands keep MultiIndex column labels of the input."""
+    index = pd.MultiIndex.from_product(
+        [["a", "b"], pd.date_range("2000-01-01", periods=3, freq="D")],
+        names=["inst", "time"],
+    )
+    columns = pd.MultiIndex.from_tuples([("v", "1"), ("v", "2")])
+    X = pd.DataFrame(
+        [[float(i), float(i)] for i in range(6)], index=index, columns=columns
+    )
+
+    Xt = IxToX(level="__all").fit_transform(X)
+    assert Xt.columns.tolist() == [("inst", ""), ("time", "")]
+
+    # coerce_to_type keyed by the MultiIndex column labels must work
+    Xt = IxToX(level="__all", coerce_to_type={("inst", ""): "category"}).fit_transform(
+        X
+    )
+    assert isinstance(Xt[("inst", "")].dtype, pd.CategoricalDtype)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("names", [["index", None], ["level_1", None, None]])
+def test_ixtox_level_shorthand_duplicate_names_raise(names):
+    """Test IxToX raises an informative error if output column names would clash.
+
+    E.g., a level named "index" and an unnamed time level, which is named "index"
+    in the output.
+    """
+    level_values = [["X", "Y"], ["A", "B"], [1, 2, 3]][-len(names) :]
+    index = pd.MultiIndex.from_product(level_values, names=names)
+    X = pd.DataFrame({"v": range(len(index))}, index=index)
+
+    with pytest.raises(ValueError, match="duplicate column names"):
+        IxToX(level="__all").fit_transform(X)
