@@ -135,3 +135,23 @@ Estimator Validity Checking
     :template: function.rst
 
     check_estimator
+
+Profiling
+---------
+
+Utilities to measure time, memory and call counts of estimators.
+
+:mod:`sktime.utils.profiling`
+
+.. automodule:: sktime.utils.profiling
+    :no-members:
+    :no-inherited-members:
+
+.. currentmodule:: sktime.utils.profiling
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: function.rst
+
+    measure
+    profile_classifier
