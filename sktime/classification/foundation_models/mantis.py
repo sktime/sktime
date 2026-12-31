@@ -50,7 +50,8 @@ default="full"
         * ``"head"`` — train only the classification head on frozen embeddings
           (fastest, suitable as a zero-shot baseline).
         * ``"adapter_head"`` — train a learnable adapter and the head.
-        * ``"scratch"`` — train everything from random initialisation.
+        * ``"scratch"`` — train everything from random initialisation,
+          ``checkpoint`` is ignored.
     seq_len : int, default=512
         Sequence length passed to Mantis (must be a multiple of 32).
         Input time series that differ in length are resized to this value via
@@ -106,6 +107,7 @@ default="full"
         # CI and testing tags
         # -------------------
         "tests:vm": True,
+        "tests:specific": ["sktime.classification.foundation_models.tests.test_mantis"],
         "tests:skip_by_name": [
             "test_fit_idempotent",
             "test_multiprocessing_idempotent",
@@ -317,10 +319,11 @@ default="full"
         the frozen backbone weights are reused from the multiton cache so that
         the heavy model is only downloaded and kept in RAM once.
 
-        For all fine-tuning types that update backbone weights (``"full"``,
-        ``"scratch"``, ``"adapter_head"``), an independent copy of the cached
-        backbone is made so that fine-tuning one instance does not affect
-        others that share the cache.
+        For ``"full"``, an independent copy of the cached backbone is made so
+        that fine-tuning one instance does not affect others that share the cache.
+
+        For ``"scratch"``, a new randomly initialised backbone is built, and
+        neither the checkpoint nor the cache is used.
 
         We use ``torch.save`` / ``torch.load`` on the ``state_dict()`` rather
         than ``copy.deepcopy`` because the Mantis backbone contains
@@ -333,14 +336,16 @@ default="full"
         from mantis.trainer import MantisTrainer
 
         # Load the base network (potentially from cache)
-        network = _CachedMantisNetwork(
-            key=str(sorted(self._get_network_kwargs().items())),
-            network_kwargs=self._get_network_kwargs(),
-        ).load_network()
+        # "scratch" starts from random weights, so it does not need the checkpoint
+        if self.fine_tuning_type != "scratch":
+            network = _CachedMantisNetwork(
+                key=str(sorted(self._get_network_kwargs().items())),
+                network_kwargs=self._get_network_kwargs(),
+            ).load_network()
 
         # When fine-tuning backbone weights, work on an independent copy.
-        # Build a fresh network of the same class, then transplant the weights
-        # via state_dict so we never deepcopy unpicklable staticmethod objects.
+        # Build a fresh network of the same class, then, for "full", transplant the
+        # weights via state_dict so we never deepcopy unpicklable staticmethod objects.
         if self.fine_tuning_type in ("full", "scratch"):
             from mantis.architecture import MantisV1, MantisV2
 
@@ -357,11 +362,12 @@ default="full"
                     f"model_version must be 'v1' or 'v2', got '{model_version}'."
                 )
 
-            # Copy weights via an in-memory byte buffer (avoids staticmethod)
-            buf = io.BytesIO()
-            torch.save(network.state_dict(), buf)
-            buf.seek(0)
-            network_copy.load_state_dict(torch.load(buf, weights_only=True))
+            if self.fine_tuning_type == "full":
+                # Copy weights via an in-memory byte buffer (avoids staticmethod)
+                buf = io.BytesIO()
+                torch.save(network.state_dict(), buf)
+                buf.seek(0)
+                network_copy.load_state_dict(torch.load(buf, weights_only=True))
             network = network_copy
 
         return MantisTrainer(device=self._device_, network=network)
