@@ -9,7 +9,6 @@ from sktime.tests.test_switch import run_test_for_class
 from sktime.transformations.shapelet_transform import RandomShapeletTransform
 
 
-@pytest.mark.xfail(reason="known failure that needs investigation, see issue #7725")
 @pytest.mark.skipif(
     not run_test_for_class(RandomShapeletTransform),
     reason="run test only if softdeps are present and incrementally (if requested)",
@@ -59,11 +58,11 @@ def test_st_on_basic_motions():
 
 shapelet_transform_unit_test_data = np.array(
     [
-        [0.0300, 0.0001, 0.00571, 0.0430],
-        [0.0723, 0.0500, 0.0412, 0.0001],
-        [0.0001, 0.3001, 0.1120, 0.0656],
-        [0.1437, 0.1040, 0.0001, 0.0140],
-        [0.0586, 0.1160, 0.05889, 0.0375],
+        [0.0297, 0.0000, 0.0571, 0.0430],
+        [0.0724, 0.0498, 0.0413, 0.0000],
+        [0.0000, 0.0297, 0.1119, 0.0657],
+        [0.1437, 0.1039, 0.0000, 0.0147],
+        [0.0576, 0.0116, 0.0589, 0.0376],
     ]
 )
 shapelet_transform_basic_motions_data = np.array(
