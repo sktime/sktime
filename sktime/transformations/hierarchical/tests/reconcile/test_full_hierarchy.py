@@ -119,6 +119,35 @@ def test_nonnegative_reconciliation(hierarchical_levels):
     assert np.all(yreconc >= 0), "Negative values in reconciled series!"
 
 
+@pytest.mark.parametrize(
+    "reconciler_class", [OptimalReconciler, NonNegativeOptimalReconciler]
+)
+@pytest.mark.parametrize(
+    "order",
+    [[0, 1, 2, 3, 4, 5], [2, 4, 0, 3, 5, 1]],
+    ids=["sorted", "interleaved"],
+)
+def test_optimal_reconciliation_preserves_forecast_labels(reconciler_class, order):
+    """Reconcile each forecast at its original series and time labels."""
+    if not run_test_for_class(reconciler_class):
+        pytest.skip("Requires estimator dependencies and selection for this run.")
+
+    nodes = [("__total", "__total"), ("region", "A"), ("region", "B")]
+    index = pd.MultiIndex.from_tuples(
+        [(*node, time) for node in nodes for time in (2, 3)],
+        names=["region", "store", "time"],
+    )
+    base = pd.DataFrame({"y": [12.0, 4.0, 2.0, 3.0, 4.0, 7.0]}, index=index)
+
+    # OLS splits each discrepancy evenly across the total and the two stores.
+    expected = pd.DataFrame({"y": [10.0, 6.0, 4.0, 1.0, 6.0, 5.0]}, index=index)
+
+    reconciler = reconciler_class().fit(base)
+    actual = reconciler.inverse_transform(base.iloc[order])
+
+    pd.testing.assert_frame_equal(actual, expected, check_exact=False)
+
+
 @pytest.mark.skipif(
     not run_test_for_class([OptimalReconciler, NonNegativeOptimalReconciler]),
     reason="run test only if classes changed and if softdeps are present",

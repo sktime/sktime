@@ -121,7 +121,7 @@ class OptimalReconciler(_ReconcilerTransformer):
 
         Uses the constraint matrix approach to reconcile the forecasts.
         """
-        X_arr, C, _, E, Pt = self._get_arrays(X)
+        X_arr, C, _, E, Pt, index = self._get_arrays(X)
 
         E = E + self.alpha * np.eye(E.shape[0])
         # Inverse term
@@ -136,7 +136,7 @@ class OptimalReconciler(_ReconcilerTransformer):
         Y = np.moveaxis(Y, 0, 1).reshape((-1, 1))
         df = pd.DataFrame(
             Y,
-            index=X.index,
+            index=index,
             columns=X.columns,
         )
         return df
@@ -174,14 +174,16 @@ class OptimalReconciler(_ReconcilerTransformer):
         X_arr : np.ndarray
             The input data as an ndarray (T, N_SERIES, 1), reordered
             so that aggregated levels come first.
-        M : np.ndarray
-            The matrix that reconciles the base forecasts
+        C : np.ndarray
+            The constraint matrix
         S : np.ndarray
             The summing matrix, reordered
         E : np.ndarray
             The error covariance matrix, reordered
         Pt : np.ndarray
             The inverse of the permutation matrix
+        index : pd.MultiIndex
+            Row labels in sorted order, matching the values after applying Pt
         """
         X = X.sort_index()
 
@@ -220,7 +222,7 @@ class OptimalReconciler(_ReconcilerTransformer):
         # The constrain matrix
         # Concat C =  [A, I_na]
         C = np.concatenate([I_na, -A], axis=1)
-        return X_arr, C, S, E, Pt
+        return X_arr, C, S, E, Pt, X.index
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
@@ -270,7 +272,7 @@ class NonNegativeOptimalReconciler(OptimalReconciler):
     def _inverse_transform_reconciler(self, X, y=None):
         import cvxpy as cp
 
-        X_arr, _, S, E, Pt = self._get_arrays(X)
+        X_arr, _, S, E, Pt, index = self._get_arrays(X)
 
         X_opt = np.zeros_like(X_arr)
 
@@ -305,7 +307,7 @@ class NonNegativeOptimalReconciler(OptimalReconciler):
         Y = np.moveaxis(Y, 0, 1).reshape((-1, 1))
         df = pd.DataFrame(
             Y,
-            index=X.index,
+            index=index,
             columns=X.columns,
         )
         return df
@@ -370,13 +372,11 @@ def _create_summing_matrix_from_index(hier_index):
 
 def _dataframe_to_ndarray(df: pd.DataFrame) -> np.ndarray:
     """
-    Convert a hierarchical DataFrame to a hierarchical ndarray.
+    Convert an index-sorted hierarchical DataFrame to a hierarchical ndarray.
 
     The final array have shape (num_timepoints, num_series, 1).
 
     """
-    df = df.sort_index()
-
     arr = df.values.reshape(-1, 1)
 
     num_timepoints = df.index.get_level_values(-1).nunique()
