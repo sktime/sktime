@@ -807,9 +807,6 @@ class _MultioutputReducer(_Reducer):
     strategy = "multioutput"
     _tags = {
         "requires-fh-in-fit": True,  # is the forecasting horizon required in fit?
-        # CI and test flags
-        # -----------------
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def _transform(self, y, X=None):
@@ -1345,6 +1342,20 @@ class MultioutputTabularRegressionForecaster(_MultioutputReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
+
+    Examples
+    --------
+    >>> from sklearn.neighbors import KNeighborsRegressor
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.compose import MultioutputTabularRegressionForecaster
+    >>> y = load_airline()
+    >>> forecaster = MultioutputTabularRegressionForecaster(
+    ...     estimator=KNeighborsRegressor(n_neighbors=1),
+    ...     window_length=12,
+    ... )
+    >>> forecaster.fit(y, fh=[1, 2, 3])
+    MultioutputTabularRegressionForecaster(...)
+    >>> y_pred = forecaster.predict()
     """
 
     _tags = {
