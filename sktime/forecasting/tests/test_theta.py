@@ -134,6 +134,22 @@ def test_theta_forecast_equals_average_of_theta_lines(noise):
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(ThetaForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_theta_unsigned_integer_horizon():
+    """Check that an unsigned integer horizon does not wrap around at the cutoff.
+
+    Failure case: subtracting 1 from an unsigned 0 resulted in 4294967295 steps.
+    """
+    f = ThetaForecaster(sp=12).fit(load_airline())
+
+    y_pred = f.predict(fh=pd.Index([0, 1, 2], dtype="uint32"))
+
+    np.testing.assert_allclose(y_pred, f.predict(fh=[0, 1, 2]))
+
+
+@pytest.mark.skipif(
     not run_test_for_class([ThetaForecaster, ThetaModularForecaster]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
