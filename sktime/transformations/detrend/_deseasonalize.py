@@ -10,6 +10,7 @@ import pandas as pd
 
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.datetime import _get_duration, _get_freq
+from sktime.utils.multiindex import underscore_join
 from sktime.utils.seasonality import autocorrelation_seasonality_test
 from sktime.utils.validation.forecasting import check_sp
 
@@ -376,19 +377,19 @@ class STLTransformer(BaseTransformer):
 
     ``STLTransformer`` can be used to perform deseasonalization or decomposition:
 
-    If ``return_components=False``, it will return the deseasonalized series, i.e.,
-    the trend component from ``statsmodels`` ``STL``.
+    If ``return_components=False``, the transformed series is the sum of the
+    trend and residual. The inverse returns this deseasonalized series.
 
-    If ``return_components=True``, it will transform the series into a decomposition
-    of component, returning the trend, seasonal, and residual components.
+    If ``return_components=True``, the returned columns are ``transformed``
+    (the deseasonalized series), ``seasonal``, ``trend`` and ``resid``.
+    The inverse adds the seasonal, trend and residual components for each
+    variable. When both ``trend`` and ``resid`` are present, they take
+    precedence over ``transformed``. Otherwise, ``transformed`` can be used
+    in place of the pair.
 
-    ``STLTransformer`` performs ``inverse_transform`` by summing any components,
-    and can be used for pipelining in a ``TransformedTargetForecaster``.
-
-    Important: for separate forecasts of trend and seasonality, and an
-    inverse transform that respects seasonality, ensure
-    that ``return_components=True`` is set, otherwise the inverse will just
-    return the trend component.
+    This also allows separate forecasts of the components in a
+    ``TransformedTargetForecaster``. The inverse uses the supplied forecasts,
+    including for time points beyond the fitted index.
 
     An alternative for pipeline-style composition is ``STLForecaster``.
 
@@ -432,13 +433,9 @@ class STLTransformer(BaseTransformer):
         the two are linearly interpolated. Higher values reduce estimation
         time.
     return_components : bool, default=False
-        if False, will return only the trend component
-        if True, will return the transformed series, as well as three components
-            as variables in the returned multivariate series (DataFrame cols)
-            "transformed" - the transformed series
-            "seasonal" - the seasonal component
-            "trend" - the trend component
-            "resid" - the residuals after de-trending, de-seasonalizing
+        If False, return the deseasonalized series (trend plus residual).
+        If True, return the deseasonalized series (``transformed``) and
+        the three components (``seasonal``, ``trend``, ``resid``) as columns.
 
     Attributes
     ----------
@@ -590,12 +587,62 @@ class STLTransformer(BaseTransformer):
 
         return ret_obj
 
+    def _vectorize(self, methodname, **kwargs):
+        """Keep each variable's STL components together during recomposition."""
+        if methodname != "inverse_transform" or not self.return_components:
+            return super()._vectorize(methodname, **kwargs)
+
+        # The usual column loop would dispatch four columns per fitted model.
+        # Recomposition is a row-wise sum independent of the fitted STL values.
+        X, schema = kwargs["X"]
+        # The fitted series retain the original labels even for row-only
+        # vectorization, where transformers_ has a placeholder column.
+        labels = [t._X.columns for t in self.transformers_.iloc[0]]
+        columns = labels[0].append(labels[1:])
+        positional = schema is not None and schema.X_orig_mtype in {
+            "np.ndarray",
+            "numpy3D",
+        }
+        return self._recompose(X, columns, positional)
+
     def _inverse_transform(self, X, y=None):
-        # for inverse transform, we sum up the columns
-        # this will be close if return_components=True
-        row_sums = X.sum(axis=1)
-        row_sums.columns = self._X.columns
-        return row_sums
+        """Sum component forecasts and restore the original variable name."""
+        positional = X.columns.equals(pd.RangeIndex(4))
+        return self._recompose(X, self._X.columns, positional)
+
+    def _recompose(self, X, columns, positional):
+        """Reconstruct one series per fitted variable at the supplied index."""
+        # A single forecast per original variable is already recomposed.
+        if X.columns.equals(columns) or (positional and X.shape[1] == len(columns)):
+            return X.set_axis(columns, axis=1)
+
+        components = ("transformed", "seasonal", "trend", "resid")
+        if positional and self.return_components and X.shape[1] == 4 * len(columns):
+            values = X.to_numpy().reshape(len(X), len(columns), 4)
+            return pd.DataFrame(
+                values[:, :, 1:].sum(axis=2), index=X.index, columns=columns
+            )
+
+        result = []
+        for col in columns:
+            block = X
+            if len(columns) > 1:
+                levels = col if isinstance(col, tuple) else (col,)
+                names = {underscore_join((*levels, part)): part for part in components}
+                present = [name for name in names if name in X.columns]
+                if not present:
+                    raise ValueError(f"Missing STL components for variable {col!r}.")
+                block = X[present].rename(columns=names)
+            if "transformed" in block:
+                if {"trend", "resid"}.issubset(block.columns):
+                    block = block.drop(columns="transformed")
+                else:
+                    block = block.drop(columns=["trend", "resid"], errors="ignore")
+            result.append(block.sum(axis=1, skipna=False))
+
+        Xt = pd.concat(result, axis=1)
+        Xt.columns = columns
+        return Xt
 
     def _make_return_object(self, X, stl):
         # deseasonalize only
