@@ -132,14 +132,20 @@ class DOBIN(BaseTransformer):
             self._coords = X
             return self
 
+        self.k_ = min(20, max(n_obs // 20, 2)) if self.k is None else self.k
+        if self.k_ >= n_obs:
+            raise ValueError(
+                f"DOBIN requires k < n_obs (number of observations). "
+                f"Got k={self.k_} with n_obs={n_obs}. "
+                f"Either reduce k or supply more observations."
+            )
+
         # if more dimensions than observations, change of basis to subspace
         if n_obs < n_dim:
             pca = PCA(n_components=n_obs)
             X = pca.fit_transform(X)
             self._X_pca = X
             _, n_dim = X.shape
-
-        self.k_ = min(20, max(n_obs // 20, 2)) if self.k is None else self.k
 
         X_copy = X.copy()
         B = np.identity(n_dim)
