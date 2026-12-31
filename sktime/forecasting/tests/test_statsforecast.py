@@ -11,7 +11,11 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
+from sktime.forecasting.statsforecast import (
+    StatsForecastAutoARIMA,
+    StatsForecastAutoCES,
+    StatsForecastMSTL,
+)
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -125,3 +129,82 @@ def test_constant_series_prediction_with_ces() -> None:
 
     # StatsForecast switches from CES to Naive if the series is constant
     assert np.all(dummy_future_predictions == 2)
+
+
+# TODO 1.5.0: remove this deprecation test once default of 'approximation' is False
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastAutoARIMA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_statsforecast_autoarima_approximation_deprecation() -> None:
+    """Test deprecation warning for StatsForecastAutoARIMA approximation default."""
+    import warnings
+
+    y = pd.Series(np.arange(30, dtype=float) + np.sin(np.arange(30)))
+
+    with pytest.warns(DeprecationWarning, match="approximation.*1\\.5\\.0"):
+        default_model = StatsForecastAutoARIMA()
+    assert default_model._get_statsforecast_params()["approximation"] is None
+
+    # Explicit values must not emit DeprecationWarning during init or fit
+    for approx_val in (None, False, True):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            model = StatsForecastAutoARIMA(approximation=approx_val, max_p=1, max_q=1)
+            model.fit(y)
+        dep_warnings = [
+            w
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and "approximation" in str(w.message)
+        ]
+        assert dep_warnings == []
+        assert model._get_statsforecast_params()["approximation"] is approx_val
+
+    # Calling set_params to an explicit value should also silence the warning
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", DeprecationWarning)
+        default_model.set_params(approximation=False)
+    dep_warnings = [
+        w
+        for w in caught
+        if issubclass(w.category, DeprecationWarning)
+        and "approximation" in str(w.message)
+    ]
+    assert dep_warnings == []
+    assert default_model._get_statsforecast_params()["approximation"] is False
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastAutoARIMA),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_statsforecast_autoarima_matches_statsforecast_long_series() -> None:
+    """Verify StatsForecastAutoARIMA matches statsforecast AutoARIMA on long series.
+
+    Regression test for issue #4598: statsforecast.models.AutoARIMA defaults to
+    approximation=False, while approximation=None triggers approximation when
+    len(y) > 150.
+    """
+    from statsforecast.models import AutoARIMA
+    from statsforecast.utils import AirPassengers
+
+    y = np.resize(AirPassengers, 288)
+
+    # New default (approximation=False) matches native statsforecast.models.AutoARIMA()
+    sf_pred = AutoARIMA().fit(y).predict(h=2)["mean"]
+    sk_pred_false = (
+        StatsForecastAutoARIMA(approximation=False).fit(y).predict(fh=[1, 2]).ravel()
+    )
+    np.testing.assert_allclose(sk_pred_false, sf_pred)
+
+    # TODO 1.5.0: remove the approximation=None deprecation comparison below
+    # During deprecation cycle, default retains approximation=None behaviour
+    with pytest.warns(DeprecationWarning, match="approximation.*1\\.5\\.0"):
+        sk_pred_default = StatsForecastAutoARIMA().fit(y).predict(fh=[1, 2]).ravel()
+    sk_pred_none = (
+        StatsForecastAutoARIMA(approximation=None).fit(y).predict(fh=[1, 2]).ravel()
+    )
+    sf_pred_none = AutoARIMA(approximation=None).fit(y).predict(h=2)["mean"]
+    np.testing.assert_allclose(sk_pred_default, sk_pred_none)
+    np.testing.assert_allclose(sk_pred_none, sf_pred_none)

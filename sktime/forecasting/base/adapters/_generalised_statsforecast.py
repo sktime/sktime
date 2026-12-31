@@ -1,6 +1,7 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implements adapter for StatsForecast models."""
 
+import warnings
 from inspect import signature
 from warnings import warn
 
@@ -80,7 +81,9 @@ class _GeneralisedStatsForecastAdapter(BaseForecaster):
         self_params = self.get_params(deep=False)
         self_default_params = self.get_param_defaults()
         self_params.update(self_default_params)
-        cls_with_defaults = type(self)(**self_params)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            cls_with_defaults = type(self)(**self_params)
         return cls_with_defaults._get_statsforecast_params()
 
     def _get_validated_statsforecast_params(self) -> dict:

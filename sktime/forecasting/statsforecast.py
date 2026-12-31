@@ -21,8 +21,13 @@ from sktime.forecasting.base.adapters._generalised_statsforecast import (
     StatsForecastBackAdapter,
     _GeneralisedStatsForecastAdapter,
 )
+from sktime.utils.warnings import warn
 
 
+# TODO 1.5.0:
+# change the default of 'approximation' to False,
+# update the docstring for 'approximation',
+# remove 'self._approximation' and use 'self.approximation' instead
 class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
     """StatsForecast AutoARIMA estimator.
 
@@ -127,7 +132,7 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
         Maximum number of models considered in the stepwise search.
     with_intercept: bool (default True)
         If True, models with a non-zero mean are considered.
-    approximation: bool optional (default None)
+    approximation : bool or None, default=None
         If True, estimation is via conditional sums of squares
         and the information criteria used for model
         selection are approximated.
@@ -135,6 +140,11 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
         maximum likelihood estimation.
         Approximation should be used for long time series
         or a high seasonal period to avoid excessive computation times.
+        If None, ``statsforecast`` enables approximation automatically
+        when the series has more than 150 observations or ``sp > 12``.
+        Default value of ``approximation`` will change from ``None`` to
+        ``False`` in sktime version '1.5.0', to match
+        ``statsforecast.models.AutoARIMA``.
     truncate: bool optional (default None)
         An integer value indicating how many observations
         to use in model selection.
@@ -171,7 +181,7 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
     >>> from sktime.forecasting.statsforecast import StatsForecastAutoARIMA
     >>> y = load_airline()
     >>> forecaster = StatsForecastAutoARIMA(  # doctest: +SKIP
-    ...     sp=12, d=0, max_p=2, max_q=2
+    ...     sp=12, d=0, max_p=2, max_q=2, approximation=False
     ... )
     >>> forecaster.fit(y)  # doctest: +SKIP
     StatsForecastAutoARIMA(...)
@@ -228,7 +238,8 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
         trace: bool = False,
         n_fits: int = 94,
         with_intercept: bool = True,
-        approximation: bool | None = None,
+        # TODO 1.5.0: change default of 'approximation' to False
+        approximation: bool | None | str = "changing_value",
         truncate: bool | None = None,
         blambda: float | None = None,
         biasadj: bool = False,
@@ -270,6 +281,25 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
 
         super().__init__()
 
+        # TODO 1.5.0:
+        # change the default of 'approximation' to False in __init__,
+        # remove the following 'if' check and de-indent the 'else' branch
+        if approximation == "changing_value":
+            warn(
+                "in `StatsForecastAutoARIMA`, the default value of parameter "
+                "'approximation' will change from None to False in sktime "
+                "version '1.5.0' to match `statsforecast.models.AutoARIMA`. "
+                "To keep current behaviour and to silence this warning, "
+                "set 'approximation' to None explicitly. "
+                "To adopt the new default now, set 'approximation' to False "
+                "explicitly.",
+                category=DeprecationWarning,
+                obj=self,
+            )
+            self._approximation = None
+        else:
+            self._approximation = approximation
+
     def _get_statsforecast_class(self):
         """Get the class of the statsforecast forecaster."""
         from statsforecast.models import AutoARIMA
@@ -297,7 +327,8 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
             "stepwise": self.stepwise,
             "nmodels": self.n_fits,
             "trace": self.trace,
-            "approximation": self.approximation,
+            # TODO 1.5.0: replace self._approximation with self.approximation
+            "approximation": self._approximation,
             "method": self.method,
             "truncate": self.truncate,
             "test": self.test,
@@ -335,7 +366,11 @@ class StatsForecastAutoARIMA(_GeneralisedStatsForecastAdapter):
         """
         del parameter_set  # to avoid being detected as unused by ``vulture`` etc.
 
-        params = [{}, {"approximation": True, "max_p": 4, "max_Q": 1}]
+        # TODO 1.5.0: change first dict back to {} once default is False
+        params = [
+            {"approximation": False},
+            {"approximation": True, "max_p": 4, "max_Q": 1},
+        ]
 
         return params
 
