@@ -543,11 +543,15 @@ def _check_inputs(start_values, end_values, feature_name, start_range, end_range
     Raises
     ------
     ValueError
-        Raise an error if start or end values are not in the specified
-        start_range and end_range
+        If the lists have different lengths or a value falls outside the
+        specified range.
     """
     if start_values is None or end_values is None:
         return
+    if len(start_values) != len(end_values):
+        raise ValueError(
+            f"{feature_name}_start and {feature_name}_end must have the same length."
+        )
     for start, end in zip(start_values, end_values):
         if start is not None and (start < start_range or start > end_range):
             raise ValueError(
