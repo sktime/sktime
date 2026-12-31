@@ -1,5 +1,7 @@
 """Tests for the ConformalIntervals probability wrapper."""
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
@@ -108,3 +110,41 @@ def test_conformal_with_hierarchical():
 
     forecaster.predict(X=X_test)
     forecaster.predict_interval(X=X_test)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ConformalIntervals),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_conformal_horizon_uses_h_step_residuals():
+    """Horizon h is calibrated on h-step residuals, not (h+1)-step. See #10766."""
+    rng = np.random.default_rng(0)
+    y = pd.Series(np.cumsum(rng.normal(size=200)))
+    f = ConformalIntervals(
+        NaiveForecaster(strategy="last"),
+        method="empirical",
+        initial_window=30,
+    )
+    f.fit(y, fh=[1, 2, 3])
+    A = f.residuals_matrix_.to_numpy(dtype=float)
+    coverage = 0.9
+    y_pred = f.predict()
+    pred_int = f.predict_interval(coverage=coverage)
+
+    def offsets(resids):
+        resids = resids[~np.isnan(resids)]
+        lower = np.quantile(resids, 0.5 - 0.5 * coverage)
+        upper = np.quantile(resids, 0.5 + 0.5 * coverage)
+        return lower, upper
+
+    for h in [1, 2, 3]:
+        point = y_pred.iloc[h - 1]
+        row = pred_int.iloc[h - 1]
+        lower = row.xs("lower", level=-1).iloc[0]
+        upper = row.xs("upper", level=-1).iloc[0]
+        lo, hi = offsets(np.diagonal(A, offset=h - 1))
+        assert lower == pytest.approx(point + lo, rel=1e-6)
+        assert upper == pytest.approx(point + hi, rel=1e-6)
+        wrong_lo, wrong_hi = offsets(np.diagonal(A, offset=h))
+        assert lower != pytest.approx(point + wrong_lo, rel=1e-3)
+        assert upper != pytest.approx(point + wrong_hi, rel=1e-3)
