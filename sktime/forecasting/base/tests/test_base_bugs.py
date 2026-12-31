@@ -5,13 +5,16 @@
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
 
+from sktime.forecasting.arima import StatsModelsARIMA
 from sktime.forecasting.auto_reg import AutoREG
 from sktime.forecasting.compose import ForecastByLevel, TransformedTargetForecaster
+from sktime.forecasting.ets import AutoETS
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_selection import ForecastingGridSearchCV
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.reconcile import ReconcilerForecaster
 from sktime.forecasting.sarimax import SARIMAX
+from sktime.forecasting.structural import UnobservedComponents
 from sktime.forecasting.trend import PolynomialTrendForecaster
 from sktime.forecasting.varmax import VARMAX
 from sktime.split import ExpandingWindowSplitter
@@ -217,7 +220,15 @@ def test_predict_quantiles_from_interval_multivariate():
     reason="run only if base module has changed and statsmodels is present",
 )
 @pytest.mark.parametrize(
-    "forecaster", [ExponentialSmoothing(trend="add"), SARIMAX(order=(1, 0, 0))]
+    "forecaster",
+    [
+        AutoETS(trend="add"),
+        AutoREG(lags=1),
+        ExponentialSmoothing(trend="add"),
+        SARIMAX(order=(1, 0, 0)),
+        StatsModelsARIMA(order=(1, 0, 0)),
+        UnobservedComponents(level="local level"),
+    ],
 )
 def test_statsmodels_adapter_update_refits(forecaster):
     """Regression test for statsmodels forecasters ignoring new data in update.
@@ -237,6 +248,29 @@ def test_statsmodels_adapter_update_refits(forecaster):
     refitted = forecaster.clone().fit(y[:14], X=X[:14], fh=[1, 2])
 
     assert_series_equal(updated.predict(X=X[14:]), refitted.predict(X=X[14:]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base module has changed and statsmodels is present",
+)
+@pytest.mark.parametrize("update_params", [True, False])
+def test_statsmodels_adapter_update_with_longer_X(update_params):
+    """Rows of X beyond y must not break the refit in update."""
+    from pandas.testing import assert_series_equal
+
+    from sktime.datasets import load_longley
+
+    y, X = load_longley()
+    X = X[["GNP"]]
+
+    updated = SARIMAX(order=(1, 0, 0)).fit(y[:10], X=X[:10], fh=[1, 2])
+    updated.update(y[10:12], X=X[10:14], update_params=update_params)
+    updated.update(y[12:13], X=X[12:13], update_params=True)
+    refitted = SARIMAX(order=(1, 0, 0)).fit(y[:13], X=X[:13], fh=[1, 2])
+
+    assert_series_equal(updated.predict(X=X[13:15]), refitted.predict(X=X[13:15]))
 
 
 @pytest.mark.skipif(
