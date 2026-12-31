@@ -13,30 +13,74 @@ from sktime.performance_metrics.forecasting._functions import mean_squared_log_e
 class MeanSquaredLogError(BaseForecastingErrorMetric):
     r"""Mean Squared Logarithmic Error (MSLE) or Root Mean Squared Log Error (RMSLE).
 
-    MSLE is the Mean Squared Error calculated in logarithmic space.
-    It is useful when targets have exponential growth (e.g., population, sales)
-    or when we care more about relative errors than absolute errors.
+    MSLE measures the mean squared difference between the logarithms of
+    non-negative true and predicted values. Before applying the logarithm,
+    negative values in both inputs are clipped to zero.
+
+    For a univariate, non-hierarchical sample of true values
+    :math:`y_1, \dots, y_n` and predicted values
+    :math:`\widehat{y}_1, \dots, \widehat{y}_n`, define
 
     .. math::
-        \text{MSLE} = \frac{1}{n} \sum_{i=1}^{n} (\log(1 + y_i) - \log(1 + \hat{y}_i))^2
+        \ell_i =
+        \left[
+        \log(1 + \max(0, y_i))
+        -
+        \log(1 + \max(0, \widehat{y}_i))
+        \right]^2.
 
-    If ``square_root`` is True, calculates RMSLE:
+    With ``square_root=False``, ``evaluate`` or a direct call with
+    ``by_index=False`` returns
 
     .. math::
-        \text{RMSLE} = \sqrt{\text{MSLE}}
+        \text{MSLE} = \frac{1}{n}\sum_{i=1}^{n}\ell_i.
+
+    If ``square_root=True``, the metric returns the root mean squared
+    logarithmic error:
+
+    .. math::
+        \text{RMSLE} = \sqrt{\text{MSLE}}.
+
+    Lower values indicate better forecasts. A value of zero indicates that
+    the clipped true and predicted values are equal at every time point.
+
+    ``evaluate_by_index`` returns the individual squared logarithmic errors
+    :math:`\ell_i` when ``square_root=False``. When ``square_root=True``,
+    it returns jackknife pseudo-values of RMSLE:
+
+    .. math::
+        p_i = n \cdot \text{RMSLE}
+        - (n-1)\sqrt{
+        \frac{1}{n-1}\sum_{j \ne i}\ell_j
+        }.
+
+    These pseudo-values are not simply the square root of each individual
+    squared logarithmic error.
 
     Parameters
     ----------
-    multioutput : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple output values.
-    multilevel : {'raw_values', 'uniform_average'}, default='uniform_average'
-        Defines aggregating of multiple hierarchical levels.
+    multioutput : 'uniform_average' (default), 1D array-like, or 'raw_values'
+        Whether and how to aggregate metric values across variables.
+
+        * If ``'uniform_average'``, values are averaged uniformly.
+        * If 1D array-like, values are averaged using the supplied weights,
+          in variable order.
+        * If ``'raw_values'``, values are returned separately for each variable.
+
+    multilevel : {'raw_values', 'uniform_average', 'uniform_average_time'}
+        How to aggregate metric values for hierarchical data.
+
+        * If ``'uniform_average'``, values are averaged across hierarchy levels.
+        * If ``'uniform_average_time'``, the metric is applied across all data,
+          ignoring the hierarchy level index.
+        * If ``'raw_values'``, hierarchy levels are retained without averaging.
+
     square_root : bool, default=False
-        Whether to take the square root of the mean squared log error.
-        If True, returns Root Mean Squared Log Error (RMSLE).
+        Whether to return the square root of MSLE (RMSLE) instead of MSLE.
+
     by_index : bool, default=False
-        If True, return the metric value at each time point.
-        If False, return the aggregate metric value.
+        Controls whether a direct call returns an aggregate value or
+        per-time-point values, equivalent to ``evaluate_by_index``.
 
     Examples
     --------
