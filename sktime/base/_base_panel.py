@@ -534,7 +534,7 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
         Parameters
         ----------
         X : input data for the estimator, any Panel mtype
-        X_mtype : str, a Panel mtype string, e.g., "pd_multiindex", "numpy3D"
+        X_mtype : str, a Panel mtype string, e.g., "pd-multiindex", "numpy3D"
 
         Returns
         -------
