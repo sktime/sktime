@@ -135,14 +135,35 @@ class NormalHedgeEnsemble(HedgeExpertEnsemble):
 
     Parameters
     ----------
-    n_estimators : float
-        number of estimators
-    T : int
-        forecasting horizon (in terms of timesteps)
-    a : float
-        normalizing constant
-    loss_func : function
-        loss function which follows sklearn.metrics API, for updating weights
+    n_estimators : int, default=10
+        Number of forecasters.
+    a : float, default=1
+        Normalizing constant.
+    loss_func : callable, default=None
+        Loss function following the ``sklearn.metrics`` API. Supply a loss
+        function when constructing the ensemble to use ``update``.
+
+    Examples
+    --------
+    Start with two equally weighted forecasters and use mean squared error
+    to measure their losses.
+
+    >>> import numpy as np
+    >>> from sklearn.metrics import mean_squared_error
+    >>> from sktime.forecasting.online_learning import NormalHedgeEnsemble
+    >>> ensemble = NormalHedgeEnsemble(n_estimators=2, loss_func=mean_squared_error)
+    >>> ensemble.weights.tolist()
+    [0.5, 0.5]
+
+    Each row of ``y_pred`` contains one forecaster's predictions for three
+    time points. The first forecaster predicts all three observations
+    exactly and receives all the weight after the update.
+
+    >>> y_pred = np.array([[1, 2, 3], [2, 3, 4]])
+    >>> y_true = np.array([1, 2, 3])
+    >>> ensemble.update(y_pred, y_true)
+    >>> ensemble.weights.tolist()
+    [1.0, 0.0]
     """
 
     _tags = {
@@ -163,10 +184,12 @@ class NormalHedgeEnsemble(HedgeExpertEnsemble):
 
         Parameters
         ----------
-        y_pred : np.array(), shape=(time_axis,estimator_axis)
-            array with predictions from the estimators
-        y_true : np.array(), shape=(time_axis)
-            array with actual values for predicted quantity
+        y_pred : np.ndarray of shape (n_estimators, n_timepoints)
+            Predictions with one row per forecaster and one column per time point.
+        y_true : np.ndarray of shape (n_timepoints,)
+            Observed values in the same order as the columns of ``y_pred``.
+        low_c : float, default=0.01
+            Lower bound for the root search when updating the weights.
         """
         assert y_pred.shape[1] == len(y_true), "Time Dimension Matches"
         time_length = y_pred.shape[1]
