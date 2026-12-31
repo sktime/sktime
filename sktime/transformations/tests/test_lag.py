@@ -136,3 +136,13 @@ def test_lag_fit_transform_column_names(X, index_out, lags):
 
     elif isinstance(Xt, pd.Series):
         assert Xt.name is None
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Lag),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_lag_empty_lags_raises():
+    """Test that passing an empty lags list raises a clear ValueError."""
+    with pytest.raises(ValueError, match="at least one lag"):
+        Lag(lags=[])
