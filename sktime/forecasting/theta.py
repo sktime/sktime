@@ -239,7 +239,8 @@ class ThetaForecaster(ExponentialSmoothing):
         else:
             # Calculate drift from SES parameters, see Hyndman & Billah (2003)
             # the first step ahead is already contained in the term with alpha
-            steps = fh.to_numpy() - 1
+            # cast first, as unsigned integers would wrap around at the cutoff
+            steps = fh.to_numpy(dtype=np.int64) - 1
             # in-sample values are one-step-ahead forecasts from fewer observations
             n_timepoints = len(self._cur_y) + np.minimum(steps, 0)
             drift = self.trend_ * (
