@@ -1,5 +1,6 @@
 """Tests for matching detected alarms to true events."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -247,3 +248,49 @@ def test_match_rejects_nan_offset(name):
 
     with pytest.raises(ValueError, match=f"{name} must not be NaN"):
         _match_alarms_to_events(y_true, y_pred, X, **offsets)
+
+
+@SKIP_IF_UNCHANGED
+@pytest.mark.parametrize("time_index", [False, True])
+@pytest.mark.parametrize(
+    "events, alarms, lower, upper",
+    [
+        ([8, 10, 8], [15, 7, 9, 7, 0, 13, 8, 19], -2, 3),
+        ([3, 10, 17], [19, 2, 3, 7, 9, 10, 14, 16, 17, 18], -1, 1),
+        ([5, 5, 12], [12, 5, 5, 4, 6, 11, 13], 0, 0),
+        ([6, 7, 8, 9], [19, 0, 10, 5], -10, 10),
+        ([5, 10], [0, 19], -1, 1),
+    ],
+    ids=["overlap", "disjoint", "duplicate_exact", "all_covered", "no_hits"],
+)
+def test_match_against_direct_window_membership(
+    time_index, events, alarms, lower, upper
+):
+    """Window unions preserve alarm order, duplicates, and the earliest hit."""
+    X = _make_X(n_timepoints=20, time_index=time_index)
+    y_true = pd.DataFrame({"ilocs": events})
+    y_pred = pd.DataFrame({"ilocs": alarms})
+    unit = pd.Timedelta("1s") if time_index else 1
+
+    match = _match_alarms_to_events(
+        y_true, y_pred, X, min_offset=lower * unit, max_offset=upper * unit
+    )
+
+    event_times = X.index.take(events)
+    alarm_times = X.index.take(alarms)
+    membership = np.array(
+        [
+            (alarm_times >= event + lower * unit)
+            & (alarm_times <= event + upper * unit)
+            for event in event_times
+        ]
+    )
+    expected_earliest = np.full(len(events), -1, dtype=int)
+    for i, members in enumerate(membership):
+        candidates = np.flatnonzero(members)
+        if len(candidates):
+            expected_earliest[i] = candidates[alarm_times[candidates].argmin()]
+
+    np.testing.assert_array_equal(match.hit, membership.any(axis=1))
+    np.testing.assert_array_equal(match.earliest_hit, expected_earliest)
+    np.testing.assert_array_equal(match.false_alarm, ~membership.any(axis=0))
