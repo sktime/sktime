@@ -199,6 +199,96 @@ def _extend_conversions(convert_dict, extension_sequence):
     return convert_dict
 
 
+def _extend_key_set(keys, mtype, anchor, scitype, mtype_universe):
+    """Add conversion keys reachable via anchor mtype to ``keys``."""
+    if (mtype, anchor, scitype) not in keys or (anchor, mtype, scitype) not in keys:
+        return
+    for tp in mtype_universe:
+        if tp in (mtype, anchor):
+            continue
+        if (anchor, tp, scitype) in keys:
+            keys.add((mtype, tp, scitype))
+        if (tp, anchor, scitype) in keys:
+            keys.add((tp, mtype, scitype))
+
+
+@lru_cache(maxsize=1)
+def _get_all_supported_conversion_keys():
+    """Return all conversion keys supported when all soft dependencies are present."""
+    from sktime.datatypes._registry import generate_mtype_list
+
+    legacy_soft_dep_mtypes = {
+        "xr.DataArray",
+        "dask_series",
+        "pl.DataFrame",
+        "pl.LazyFrame",
+        "gluonts_ListDataset_series",
+        "gluonts_PandasDataset_series",
+        "dask_panel",
+        "polars_panel",
+        "gluonts_ListDataset_panel",
+        "gluonts_PandasDataset_panel",
+        "polars_eager_table",
+        "polars_lazy_table",
+    }
+    keys = {
+        k
+        for k in generate_convert_dict(soft_deps="all")
+        if k[0] not in legacy_soft_dep_mtypes and k[1] not in legacy_soft_dep_mtypes
+    }
+
+    series_mtypes = generate_mtype_list(scitype="Series", soft_deps="all")
+    panel_mtypes = generate_mtype_list(scitype="Panel", soft_deps="all")
+    table_mtypes = generate_mtype_list(scitype="Table", soft_deps="all")
+
+    for mtype in ("xr.DataArray", "dask_series"):
+        keys.add((mtype, "pd.DataFrame", "Series"))
+        keys.add(("pd.DataFrame", mtype, "Series"))
+        _extend_key_set(keys, mtype, "pd.DataFrame", "Series", series_mtypes)
+
+    keys.update(
+        {
+            ("pl.DataFrame", "pd.Series", "Series"),
+            ("pl.DataFrame", "pd.DataFrame", "Series"),
+            ("pd.DataFrame", "pl.DataFrame", "Series"),
+            ("pd.Series", "pl.DataFrame", "Series"),
+            ("pl.LazyFrame", "pd.DataFrame", "Series"),
+            ("pd.DataFrame", "pl.LazyFrame", "Series"),
+        }
+    )
+
+    for mtype in ("gluonts_ListDataset_series", "gluonts_PandasDataset_series"):
+        keys.add(("pd.DataFrame", mtype, "Series"))
+        keys.add((mtype, "pd.DataFrame", "Series"))
+    for mtype in ("gluonts_ListDataset_series", "gluonts_PandasDataset_series"):
+        _extend_key_set(keys, mtype, "pd.DataFrame", "Series", series_mtypes)
+
+    for mtype in ("dask_panel", "polars_panel"):
+        keys.add((mtype, "pd-multiindex", "Panel"))
+        keys.add(("pd-multiindex", mtype, "Panel"))
+        _extend_key_set(keys, mtype, "pd-multiindex", "Panel", panel_mtypes)
+    for mtype in ("gluonts_ListDataset_panel", "gluonts_PandasDataset_panel"):
+        keys.add(("pd-multiindex", mtype, "Panel"))
+        keys.add((mtype, "pd-multiindex", "Panel"))
+    for mtype in ("gluonts_ListDataset_panel", "gluonts_PandasDataset_panel"):
+        _extend_key_set(keys, mtype, "pd-multiindex", "Panel", panel_mtypes)
+
+    keys.update(
+        {
+            ("pd_DataFrame_Table", "polars_eager_table", "Table"),
+            ("pd_DataFrame_Table", "polars_lazy_table", "Table"),
+            ("polars_eager_table", "pd_DataFrame_Table", "Table"),
+            ("polars_lazy_table", "pd_DataFrame_Table", "Table"),
+            ("polars_lazy_table", "polars_eager_table", "Table"),
+            ("polars_eager_table", "polars_lazy_table", "Table"),
+        }
+    )
+    for mtype in ("polars_eager_table", "polars_lazy_table"):
+        _extend_key_set(keys, mtype, "pd_DataFrame_Table", "Table", table_mtypes)
+
+    return frozenset(keys)
+
+
 def convert(
     obj,
     from_type: str,
@@ -279,10 +369,18 @@ def convert(
     convert_dict = generate_convert_dict()
 
     if key not in convert_dict.keys():
+        if key in _get_all_supported_conversion_keys():
+            from skbase.utils.dependencies import _check_estimator_deps
+
+            from sktime.datatypes._registry import _generate_mtype_cls_list
+
+            for cls in _generate_mtype_cls_list(soft_deps="all"):
+                if cls.get_class_tag("name") in (from_type, to_type):
+                    _check_estimator_deps(cls, severity="error")
+
         raise NotImplementedError(
             "no conversion defined from type " + str(from_type) + " to " + str(to_type)
         )
-
     if store_behaviour == "freeze":
         store = deepcopy(store)
     elif store_behaviour == "reset":
