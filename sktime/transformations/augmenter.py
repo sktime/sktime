@@ -97,14 +97,20 @@ class WhiteNoiseAugmenter(_AugmenterTags, BaseTransformer):
         from scipy.stats import norm
 
         if self.scale in self._allowed_statistics:
-            scale = self.scale(X)
+            # by column, np.std of a DataFrame is a single number from pandas 3 on
+            # as float64, since columns of different types can give an object array
+            scale = self.scale(X.to_numpy(dtype=np.float64), axis=0)
         elif isinstance(self.scale, (int, float)):
             scale = self.scale
         else:
             raise TypeError(
                 "Type of parameter 'scale' must be a non-negative float value."
             )
-        return X[0] + norm.rvs(0, scale, size=len(X), random_state=self.random_state)
+        # add noise to every column, rather than to a column literally named 0 -
+        # X[0] only resolved for an unnamed univariate series, and dropped all but
+        # the first column for multivariate input
+        noise = norm.rvs(0, scale, size=X.shape, random_state=self.random_state)
+        return X + noise
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
