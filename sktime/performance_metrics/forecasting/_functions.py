@@ -14,6 +14,7 @@ from sklearn.metrics import mean_absolute_error as _mean_absolute_error
 from sklearn.metrics import mean_squared_error as _mean_squared_error
 from sklearn.metrics import median_absolute_error as _median_absolute_error
 from sklearn.utils.validation import check_consistent_length
+from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.performance_metrics.forecasting._coerce import (
     _coerce_to_1d_numpy,
@@ -1041,7 +1042,7 @@ def mean_squared_error(
 
     if not square_root:
         metric_function = _mean_squared_error
-    elif sklearn.__version__ < "1.4.0":
+    elif _check_soft_dependencies("scikit-learn<1.4", severity="none")
         # Scikit-learn argument `squared` returns MSE when True and RMSE when False
         # Scikit-time argument `square_root` returns RMSE when True and MSE when False
         # Therefore need to pass the opposite of square_root as squared argument
