@@ -1,7 +1,7 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implements compositor for different forecast by fh index."""
 
-from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 
 __author__ = ["fkiraly"]
 __all__ = ["FhPlexForecaster"]
@@ -205,7 +205,13 @@ class FhPlexForecaster(BaseForecaster):
                 ix = fh_key
 
             if not fh_contiguous or fh_rel[i] <= 0:
-                fh_i = [fh_key]
+                # A plain list loses absolute integer semantics and is not a
+                # supported horizon container for Period or Timestamp keys.
+                fh_i = ForecastingHorizon(
+                    fh_keys.to_pandas()[[i]],
+                    is_relative=fh_keys.is_relative,
+                    freq=fh_keys.freq,
+                )
             else:
                 fh_rel = fh.to_relative(self.cutoff)
                 fh_i = range(1, fh_rel[i] + 1)
