@@ -66,6 +66,41 @@ class DtwDtaidistUniv(BasePairwiseTransformerPanel):
     .. [1] H. Sakoe, S. Chiba, "Dynamic programming algorithm optimization for
            spoken word recognition," IEEE Transactions on Acoustics, Speech and
            Signal Processing, vol. 26(1), pp. 43--49, 1978.
+
+    Examples
+    --------
+    The first two series have the same peak, shifted by one time point.
+    The third series is constant.
+
+    >>> import numpy as np
+    >>> from sktime.dists_kernels.dtw import DtwDtaidistUniv
+    >>>
+    >>> X = np.array(
+    ...     [
+    ...         [[0, 0, 1, 2, 1, 0]],
+    ...         [[0, 1, 2, 1, 0, 0]],
+    ...         [[1, 1, 1, 1, 1, 1]],
+    ...     ]
+    ... )  # shape (n_instances, n_variables, n_timepoints)
+    >>> dist = DtwDtaidistUniv()
+    >>> dist.transform(X)
+    array([[0., 0., 2.],
+           [0., 0., 2.],
+           [2., 2., 0.]])
+
+    Warping aligns the shifted peaks, so their distance is zero.
+    With ``window=1``, no warping is allowed, and the result is the
+    Euclidean distance:
+
+    >>> DtwDtaidistUniv(window=1).transform(X)
+    array([[0., 2., 2.],
+           [2., 0., 2.],
+           [2., 2., 0.]])
+
+    Passing two panels computes the distances between their instances:
+
+    >>> dist.transform(X[:1], X[1:])
+    array([[0., 2.]])
     """
 
     _tags = {
@@ -243,6 +278,36 @@ class DtwDtaidistMultiv(BasePairwiseTransformerPanel):
     .. [1] H. Sakoe, S. Chiba, "Dynamic programming algorithm optimization for
            spoken word recognition," IEEE Transactions on Acoustics, Speech and
            Signal Processing, vol. 26(1), pp. 43--49, 1978.
+
+    Examples
+    --------
+    Each series has two variables. From the first to the second series, both
+    variables are shifted by one time point. From the first to the third series,
+    only the first variable is shifted.
+
+    >>> import numpy as np
+    >>> from sktime.dists_kernels.dtw import DtwDtaidistMultiv
+    >>>
+    >>> X = np.array(
+    ...     [
+    ...         [[0, 0, 1, 2, 1, 0], [0, 0, 3, 0, 0, 0]],
+    ...         [[0, 1, 2, 1, 0, 0], [0, 3, 0, 0, 0, 0]],
+    ...         [[0, 1, 2, 1, 0, 0], [0, 0, 3, 0, 0, 0]],
+    ...     ]
+    ... )  # shape (n_instances, n_variables, n_timepoints)
+    >>> dist = DtwDtaidistMultiv()
+    >>> dist.transform(X).round(2)
+    array([[0.  , 0.  , 1.73],
+           [0.  , 0.  , 1.73],
+           [1.73, 1.73, 0.  ]])
+
+    All variables are warped together, along the same time alignment. The distance
+    is therefore zero for the first two series, but not for the first and third.
+
+    Passing two panels computes the distances between their instances:
+
+    >>> dist.transform(X[:1], X[1:]).round(2)
+    array([[0.  , 1.73]])
     """
 
     _tags = {

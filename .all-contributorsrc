@@ -4579,6 +4579,15 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "PrinjaA",
+      "name": "PrinjaA",
+      "avatar_url": "https://avatars.githubusercontent.com/u/66033500?v=4",
+      "profile": "https://github.com/PrinjaA",
+      "contributions": [
+        "doc"
+      ]
     }
   ]
 }
