@@ -165,11 +165,19 @@ class WaveletPacketTransformer(BaseTransformer):
             return [arr]
 
         s = math.sqrt(2.0)
-        approx = np.empty(half)
-        detail = np.empty(half)
-        for i in range(half):
-            approx[i] = (arr[2 * i] + arr[2 * i + 1]) / s
-            detail[i] = (arr[2 * i] - arr[2 * i + 1]) / s
+        if arr.dtype == np.dtype(float):
+            even, odd = arr[::2], arr[1::2]
+            approx = even + odd
+            detail = even - odd
+            approx /= s
+            detail /= s
+        else:
+            # Preserve scalar promotion for other input dtypes.
+            approx = np.empty(half)
+            detail = np.empty(half)
+            for i in range(half):
+                approx[i] = (arr[2 * i] + arr[2 * i + 1]) / s
+                detail[i] = (arr[2 * i] - arr[2 * i + 1]) / s
 
         return self._decompose(approx, level - 1) + self._decompose(detail, level - 1)
 
