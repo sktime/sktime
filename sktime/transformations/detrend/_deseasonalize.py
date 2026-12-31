@@ -455,6 +455,13 @@ class STLTransformer(BaseTransformer):
     Deseasonalizer
     STLForecaster
 
+    Notes
+    -----
+    ``transform`` uses the fitted observations as context. It decomposes the
+    combined history when supplied values change or extend it, and returns
+    only the requested time points. The fitted components remain unchanged.
+    At repeated timestamps, observations are matched in occurrence order.
+
     References
     ----------
     .. [1] https://www.statsmodels.org/devel/generated/statsmodels.tsa.seasonal.STL.html
@@ -536,15 +543,21 @@ class STLTransformer(BaseTransformer):
         -------
         self: a fitted instance of the estimator
         """
+        self._X = X.copy()
+        self.stl_ = self._decompose(self._X)
+        self.seasonal_ = pd.Series(self.stl_.seasonal, index=X.index)
+        self.resid_ = pd.Series(self.stl_.resid, index=X.index)
+        self.trend_ = pd.Series(self.stl_.trend, index=X.index)
+
+        return self
+
+    def _decompose(self, X):
+        """Compute STL with the same settings in fit and transform."""
         from statsmodels.tsa.seasonal import STL as _STL
 
-        # remember X for transform
-        self._X = X
-        sp = self.sp
-
-        self.stl_ = _STL(
+        return _STL(
             X.values.flatten(),
-            period=sp,
+            period=self.sp,
             seasonal=self.seasonal,
             trend=self.trend,
             low_pass=self.low_pass,
@@ -557,36 +570,13 @@ class STLTransformer(BaseTransformer):
             low_pass_jump=self.low_pass_jump,
         ).fit()
 
-        self.seasonal_ = pd.Series(self.stl_.seasonal, index=X.index)
-        self.resid_ = pd.Series(self.stl_.resid, index=X.index)
-        self.trend_ = pd.Series(self.stl_.trend, index=X.index)
-
-        return self
-
     def _transform(self, X, y=None):
-        from statsmodels.tsa.seasonal import STL as _STL
-
-        # fit again if indices not seen, but don't store anything
-        if not X.index.equals(self._X.index):
-            X_full = X.combine_first(self._X)
-            new_stl = _STL(
-                X_full.values.flatten(),
-                period=self.sp,
-                seasonal=self.seasonal,
-                trend=self.trend,
-                low_pass=self.low_pass,
-                seasonal_deg=self.seasonal_deg,
-                trend_deg=self.trend_deg,
-                low_pass_deg=self.low_pass_deg,
-                robust=self.robust,
-                seasonal_jump=self.seasonal_jump,
-                trend_jump=self.trend_jump,
-                low_pass_jump=self.low_pass_jump,
-            ).fit()
-
-            ret_obj = self._make_return_object(X_full, new_stl)
-        else:
-            ret_obj = self._make_return_object(X, self.stl_)
+        """Use fitted observations for context, then select the requested rows."""
+        X_full, rows = _combine_stl_history(X, self._X)
+        stl = self.stl_ if X_full.equals(self._X) else self._decompose(X_full)
+        ret_obj = self._make_return_object(X_full, stl)
+        if rows is not None:
+            return ret_obj.iloc[rows].set_axis(X.index)
 
         return ret_obj
 
@@ -643,3 +633,31 @@ class STLTransformer(BaseTransformer):
         params3 = {"sp": 12}
 
         return [params1, params2, params3]
+
+
+def _combine_stl_history(X, fitted):
+    """Return the combined series and positions of the requested observations."""
+    if X.index.equals(fitted.index):
+        return X, None
+
+    if isinstance(X, pd.DataFrame):
+        # STL receives one variable at a time, even if its label has changed.
+        X = X.set_axis(fitted.columns, axis=1)
+
+    def with_occurrence(frame):
+        count = frame.groupby(level=0, sort=False).cumcount()
+        # Match levels by position even if the input time axes have different names.
+        keys = pd.MultiIndex.from_arrays([frame.index, count], names=[None, None])
+        return frame.set_axis(keys)
+
+    # A timestamp alone cannot identify an individual repeated observation.
+    repeated = not (X.index.is_unique and fitted.index.is_unique)
+    if repeated:
+        X = with_occurrence(X)
+        fitted = with_occurrence(fitted)
+
+    full = X.combine_first(fitted)
+    rows = full.index.get_indexer(X.index)
+    if repeated:
+        full.index = full.index.droplevel(-1)
+    return full, rows
