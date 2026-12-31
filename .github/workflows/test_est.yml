@@ -86,4 +86,4 @@ jobs:
           MODULES: ${{ steps.find_modules.outputs.modules }}
         shell: bash
         run: |
-          pytest --pyargs $MODULES --only_vm_estimators True
+          pytest --pyargs $MODULES --only_vm_estimators True --matrixdesign True
