@@ -89,19 +89,19 @@ def _twe_cost_matrix(
         for j in range(1, y_size):
             if np.isfinite(bounding_matrix[i, j]):
                 # Deletion in x
-                # Euclidean distance to x[:, i - 1] and y[:, i]
+                # Euclidean distance between consecutive points x[:, i - 1] and x[:, i]
                 deletion_x_euclid_dist = 0
                 for k in range(dimensions):
-                    deletion_x_euclid_dist += (x[k][i - 1] - y[k][i]) ** 2
+                    deletion_x_euclid_dist += (x[k][i - 1] - x[k][i]) ** 2
                 deletion_x_euclid_dist = np.sqrt(deletion_x_euclid_dist)
 
                 del_x = cost_matrix[i - 1, j] + deletion_x_euclid_dist + delete_addition
 
                 # Deletion in y
-                # Euclidean distance to x[:, j - 1] and y[:, j]
+                # Euclidean distance between consecutive points y[:, j - 1] and y[:, j]
                 deletion_y_euclid_dist = 0
                 for k in range(dimensions):
-                    deletion_y_euclid_dist += (x[k][j - 1] - y[k][j]) ** 2
+                    deletion_y_euclid_dist += (y[k][j - 1] - y[k][j]) ** 2
                 deletion_y_euclid_dist = np.sqrt(deletion_y_euclid_dist)
 
                 del_y = cost_matrix[i, j - 1] + deletion_y_euclid_dist + delete_addition
