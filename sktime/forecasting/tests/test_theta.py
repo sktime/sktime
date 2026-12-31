@@ -150,6 +150,27 @@ def test_theta_unsigned_integer_horizon():
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(ThetaForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("initial_level", [0.5, 1e-9])
+def test_theta_timedelta_horizon(initial_level):
+    """Check that a horizon of time differences is counted in periods.
+
+    Failure case: the drift was computed from the number of nanoseconds.
+    The very small level covers the case where the drift is the simple trend.
+    """
+    index = pd.date_range("2024-01-01", periods=30, freq="D")
+    y = pd.Series(np.arange(30.0) + np.sin(np.arange(30)), index=index)
+    f = ThetaForecaster(initial_level=initial_level, deseasonalize=False).fit(y)
+    f.initial_level_ = initial_level
+
+    y_pred = f.predict(fh=pd.TimedeltaIndex(["-1D", "0D", "1D", "2D"]))
+
+    np.testing.assert_allclose(y_pred, f.predict(fh=[-1, 0, 1, 2]))
+
+
+@pytest.mark.skipif(
     not run_test_for_class([ThetaForecaster, ThetaModularForecaster]),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
