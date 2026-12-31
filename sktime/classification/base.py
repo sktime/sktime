@@ -217,8 +217,16 @@ class BaseClassifier(BasePanelMixin):
 
             for specifications, see ``examples/AA_datatypes_and_datasets.ipynb``
 
-            Not all estimators support panels with multivariate or unequal length
-            series, see the :ref:`tag reference <panel_tags>` for details.
+            Each of the following properties of ``X`` requires the corresponding
+            :ref:`capability tag <panel_tags>` to be ``True``:
+
+            * Multiple variables per series: ``capability:multivariate``
+            * Series of different lengths: ``capability:unequal_length``
+            * Missing values: ``capability:missing_values``
+            * Categorical features: ``capability:categorical_in_X``
+
+            For example, use ``clf.get_tag("capability:missing_values")`` to
+            check whether classifier ``clf`` supports missing values.
 
         y : sktime compatible tabular data container, Table scitype
             1D iterable, of shape [n_instances]
@@ -318,8 +326,16 @@ class BaseClassifier(BasePanelMixin):
 
             for specifications, see ``examples/AA_datatypes_and_datasets.ipynb``
 
-            Not all estimators support panels with multivariate or unequal length
-            series, see the :ref:`tag reference <panel_tags>` for details.
+            Each of the following properties of ``X`` requires the corresponding
+            :ref:`capability tag <panel_tags>` to be ``True``:
+
+            * Multiple variables per series: ``capability:multivariate``
+            * Series of different lengths: ``capability:unequal_length``
+            * Missing values: ``capability:missing_values``
+            * Categorical features: ``capability:categorical_in_X``
+
+            For example, use ``clf.get_tag("capability:missing_values")`` to
+            check whether classifier ``clf`` supports missing values.
 
         Returns
         -------
@@ -374,8 +390,16 @@ class BaseClassifier(BasePanelMixin):
 
             for specifications, see ``examples/AA_datatypes_and_datasets.ipynb``
 
-            Not all estimators support panels with multivariate or unequal length
-            series, see the :ref:`tag reference <panel_tags>` for details.
+            Each of the following properties of ``X`` requires the corresponding
+            :ref:`capability tag <panel_tags>` to be ``True``:
+
+            * Multiple variables per series: ``capability:multivariate``
+            * Series of different lengths: ``capability:unequal_length``
+            * Missing values: ``capability:missing_values``
+            * Categorical features: ``capability:categorical_in_X``
+
+            For example, use ``clf.get_tag("capability:missing_values")`` to
+            check whether classifier ``clf`` supports missing values.
 
         Returns
         -------
@@ -431,8 +455,16 @@ class BaseClassifier(BasePanelMixin):
 
             for specifications, see ``examples/AA_datatypes_and_datasets.ipynb``
 
-            Not all estimators support panels with multivariate or unequal length
-            series, see the :ref:`tag reference <panel_tags>` for details.
+            Each of the following properties of ``X`` requires the corresponding
+            :ref:`capability tag <panel_tags>` to be ``True``:
+
+            * Multiple variables per series: ``capability:multivariate``
+            * Series of different lengths: ``capability:unequal_length``
+            * Missing values: ``capability:missing_values``
+            * Categorical features: ``capability:categorical_in_X``
+
+            For example, use ``clf.get_tag("capability:missing_values")`` to
+            check whether classifier ``clf`` supports missing values.
 
         y : sktime compatible tabular data container, Table scitype
             1D iterable, of shape [n_instances]
@@ -510,8 +542,16 @@ class BaseClassifier(BasePanelMixin):
 
             for specifications, see ``examples/AA_datatypes_and_datasets.ipynb``
 
-            Not all estimators support panels with multivariate or unequal length
-            series, see the :ref:`tag reference <panel_tags>` for details.
+            Each of the following properties of ``X`` requires the corresponding
+            :ref:`capability tag <panel_tags>` to be ``True``:
+
+            * Multiple variables per series: ``capability:multivariate``
+            * Series of different lengths: ``capability:unequal_length``
+            * Missing values: ``capability:missing_values``
+            * Categorical features: ``capability:categorical_in_X``
+
+            For example, use ``clf.get_tag("capability:missing_values")`` to
+            check whether classifier ``clf`` supports missing values.
 
         y : sktime compatible tabular data container, Table scitype
             1D iterable, of shape [n_instances]
@@ -586,8 +626,16 @@ class BaseClassifier(BasePanelMixin):
 
             for specifications, see ``examples/AA_datatypes_and_datasets.ipynb``
 
-            Not all estimators support panels with multivariate or unequal length
-            series, see the :ref:`tag reference <panel_tags>` for details.
+            Each of the following properties of ``X`` requires the corresponding
+            :ref:`capability tag <panel_tags>` to be ``True``:
+
+            * Multiple variables per series: ``capability:multivariate``
+            * Series of different lengths: ``capability:unequal_length``
+            * Missing values: ``capability:missing_values``
+            * Categorical features: ``capability:categorical_in_X``
+
+            For example, use ``clf.get_tag("capability:missing_values")`` to
+            check whether classifier ``clf`` supports missing values.
 
         y : sktime compatible tabular data container, Table scitype
             1D iterable, of shape [n_instances]
