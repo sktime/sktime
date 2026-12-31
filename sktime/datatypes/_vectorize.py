@@ -445,6 +445,44 @@ class VectorizedDF:
             len(self.X_mi_columns) if iterate_cols else 1,
         )
 
+    def subset_rows(self, row_indices):
+        """Return a shallow copy of this schema restricted to ``row_indices``.
+
+        Parameters
+        ----------
+        row_indices : pd.Index or iterable of row group keys
+            Subset (and desired ordering) of ``self.iter_indices[0]``.
+
+        Returns
+        -------
+        VectorizedDF
+            New schema sharing column/index metadata with updated ``iter_indices``
+            and ``shape``.
+        """
+        orig_row_ix, col_ix = self.iter_indices
+        if orig_row_ix is None:
+            raise ValueError(
+                "Cannot subset rows of a VectorizedDF that is not row-vectorized."
+            )
+        if isinstance(row_indices, pd.Index):
+            new_row_ix = row_indices
+        elif isinstance(orig_row_ix, pd.MultiIndex):
+            new_row_ix = pd.MultiIndex.from_tuples(
+                list(row_indices), names=orig_row_ix.names
+            )
+        else:
+            new_row_ix = pd.Index(list(row_indices), name=orig_row_ix.name)
+
+        from copy import copy
+
+        sub = copy(self)
+        sub.iter_indices = (new_row_ix, col_ix)
+        sub.shape = (
+            len(new_row_ix),
+            len(self.X_mi_columns) if self.iterate_cols else 1,
+        )
+        return sub
+
     def as_list(self, X=None):
         """Return iterated slices as a list.
 

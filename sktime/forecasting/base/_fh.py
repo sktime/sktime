@@ -58,6 +58,9 @@ DELEGATED_METHODS = (
 )
 
 
+_UNSET = object()
+
+
 def _delegator(method):
     """Automatically decorate ForecastingHorizon class with pandas.Index methods.
 
@@ -66,9 +69,225 @@ def _delegator(method):
     """
 
     def delegated(obj, *args, **kwargs):
+        if method in ("__eq__", "__ne__") and args:
+            other = args[0]
+            if isinstance(other, ForecastingHorizon) and not _instances_equal(
+                obj._instances, other._instances
+            ):
+                res = getattr(obj.to_pandas(), method)(*args, **kwargs)
+                if isinstance(res, (np.ndarray, pd.Index)):
+                    fill_val = method == "__ne__"
+                    return np.full(res.shape, fill_val, dtype=bool)
+                return method == "__ne__"
         return getattr(obj.to_pandas(), method)(*args, **kwargs)
 
     return delegated
+
+
+def _typed_key(key):
+    """Build a hashable key preserving bool/np.bool_ vs int distinction."""
+    if isinstance(key, tuple):
+        return tuple(
+            (bool, bool(x)) if isinstance(x, (bool, np.bool_)) else (object, x)
+            for x in key
+        )
+    if isinstance(key, (bool, np.bool_)):
+        return (bool, bool(key))
+    return (object, key)
+
+
+def _same_key_element(a, b) -> bool:
+    """Compare two index key elements without conflating bool/np.bool_ and int."""
+    if isinstance(a, (bool, np.bool_)) ^ isinstance(b, (bool, np.bool_)):
+        return False
+    return a == b
+
+
+def _same_instance_item(a, b) -> bool:
+    """Compare two normalized instance items/tuples without conflating bool and int."""
+    a_t = a if isinstance(a, tuple) else (a,)
+    b_t = b if isinstance(b, tuple) else (b,)
+    return len(a_t) == len(b_t) and all(
+        _same_key_element(u, v) for u, v in zip(a_t, b_t)
+    )
+
+
+def _instances_equal(a, b) -> bool:
+    """Compare two normalized ``_instances`` tuples (or None)."""
+    if a is None and b is None:
+        return True
+    if a is None or b is None or len(a) != len(b):
+        return False
+    return all(_same_instance_item(x, y) for x, y in zip(a, b))
+
+
+def _ensure_hashable_element(el):
+    """Validate that an instance identifier element is non-None and hashable."""
+    if el is None:
+        raise TypeError(
+            "Invalid `instances`. Elements must be hashable scalars (not None), "
+            f"found {type(el)}."
+        )
+    try:
+        hash(el)
+    except TypeError as exc:
+        raise TypeError(
+            "Invalid `instances`. Elements must be hashable scalars, "
+            f"found unhashable {type(el)}."
+        ) from exc
+
+
+def _normalize_instance_item(item):
+    """Normalize one element of an `instances` specification."""
+    if isinstance(item, (list, tuple, np.ndarray, pd.Index)):
+        tup = tuple(item)
+        if len(tup) == 0:
+            raise ValueError("Invalid `instances`. Tuple/list entries cannot be empty.")
+        for el in tup:
+            _ensure_hashable_element(el)
+        return tup
+    if isinstance(item, dict):
+        raise TypeError(
+            "Invalid `instances`. Entries must be hashable scalars or non-empty "
+            f"sequences, but found {type(item)}."
+        )
+    _ensure_hashable_element(item)
+    return item
+
+
+def _check_instances(instances):
+    """Validate and normalize ``instances`` parameter for ``ForecastingHorizon``.
+
+    Parameters
+    ----------
+    instances : iterable of instance IDs/tuples/lists, pd.Index, or None
+        Instance identifiers or hierarchical prefixes.
+
+    Returns
+    -------
+    tuple or None
+        Deduplicated immutable tuple preserving first-seen order, or None.
+    """
+    if instances is None:
+        return None
+    if isinstance(instances, (str, bytes, dict)) or not hasattr(instances, "__iter__"):
+        raise TypeError(
+            "Invalid `instances`. Expected None, pd.Index, or an iterable of "
+            f"instance keys/tuples (not str/bytes/scalar), found {type(instances)}."
+        )
+
+    if isinstance(instances, pd.MultiIndex):
+        raw_items = [tuple(x) for x in instances]
+    else:
+        raw_items = [_normalize_instance_item(item) for item in instances]
+
+    if len(raw_items) == 0:
+        raise ValueError("Invalid `instances`. `instances` must not be empty.")
+
+    deduped = []
+    for item in raw_items:
+        if any(_same_instance_item(item, existing) for existing in deduped):
+            continue
+        deduped.append(item)
+    return tuple(deduped)
+
+
+def _resolve_instances(y_inst_idx, instances):
+    """Resolve ``fh.instances`` against fitted panel or hierarchical instance indices.
+
+    Parameters
+    ----------
+    y_inst_idx : pd.Index, pd.MultiIndex, or None
+        Unique fitted instance keys (without time level), or None for ``Series`` data.
+    instances : iterable of instance IDs, tuples, or shorter hierarchical prefixes
+        Requested instance selectors from ``ForecastingHorizon.instances``.
+
+    Returns
+    -------
+    pd.Index or pd.MultiIndex
+        Matched unique instance keys in requested order, preserving hierarchy names.
+    """
+    if y_inst_idx is None:
+        raise ValueError(
+            "`fh.instances` can only be used with Panel or Hierarchical data, "
+            "not Series data."
+        )
+
+    checked_instances = _check_instances(instances)
+    n_inst_levels = y_inst_idx.nlevels
+    fitted_items = list(y_inst_idx)
+    fitted_tuples = [
+        (key, key if isinstance(key, tuple) else (key,)) for key in fitted_items
+    ]
+
+    matched_keys = []
+    matched_set = set()
+    for query in checked_instances:
+        q_tuple = query if isinstance(query, tuple) else (query,)
+        q_len = len(q_tuple)
+        if q_len > n_inst_levels:
+            raise ValueError(
+                f"Requested instance {query!r} has {q_len} levels, which exceeds "
+                f"the {n_inst_levels} instance level(s) in fitted data."
+            )
+        hits = [
+            key
+            for key, inst_t in fitted_tuples
+            if all(_same_key_element(a, b) for a, b in zip(inst_t[:q_len], q_tuple))
+        ]
+        if not hits:
+            raise ValueError(
+                f"Requested instance or hierarchy prefix {query!r} was not found "
+                "in fitted instances."
+            )
+        for key in hits:
+            tkey = _typed_key(key)
+            if tkey not in matched_set:
+                matched_set.add(tkey)
+                matched_keys.append(key)
+
+    if n_inst_levels == 1:
+        return pd.Index(matched_keys, name=y_inst_idx.name)
+    return pd.MultiIndex.from_tuples(matched_keys, names=y_inst_idx.names)
+
+
+def _filter_df_by_instances(
+    df, matched_inst_idx, n_inst_levels=None, context="prediction index"
+):
+    """Filter a MultiIndex DataFrame/Series to ``matched_inst_idx`` in requested order.
+
+    Parameters
+    ----------
+    df : pd.DataFrame or pd.Series with MultiIndex
+        Frame whose levels ``0 .. n_inst_levels - 1`` identify instances.
+    matched_inst_idx : pd.Index or pd.MultiIndex
+        Ordered instance keys to retain.
+    n_inst_levels : int, optional (default=None)
+        Number of leading instance index levels to group by. Defaults to
+        ``df.index.nlevels - 1``.
+    context : str, optional (default="prediction index")
+        Context label used in missing-instance error messages.
+
+    Returns
+    -------
+    pd.DataFrame or pd.Series
+        Filtered object containing only ``matched_inst_idx`` in requested order.
+    """
+    if n_inst_levels is None:
+        n_inst_levels = df.index.nlevels - 1
+    if n_inst_levels <= 0 or df.index.nlevels <= n_inst_levels:
+        raise ValueError(
+            "`fh.instances` filtering requires a Panel or Hierarchical MultiIndex."
+        )
+    level_arg = 0 if n_inst_levels == 1 else list(range(n_inst_levels))
+    groups = {
+        _typed_key(key): grp
+        for key, grp in df.groupby(level=level_arg, sort=False, observed=True)
+    }
+    missing = [key for key in matched_inst_idx if _typed_key(key) not in groups]
+    if missing:
+        raise ValueError(f"Requested instance(s) {missing!r} not found in {context}.")
+    return pd.concat([groups[_typed_key(key)] for key in matched_inst_idx], axis=0)
 
 
 def _check_values(values) -> pd.Index:
@@ -235,6 +454,11 @@ class ForecastingHorizon:
         object carrying frequency information on values
         ignored unless values is without inferable freq
 
+    instances : iterable, pd.Index, or None, optional (default=None)
+        Optional instance selector(s) for Panel or Hierarchical forecasting.
+        Entries may be panel instance IDs, full hierarchical index tuples/lists,
+        or shorter hierarchical prefix tuples/lists matching all descendant instances.
+
     Examples
     --------
     >>> from sktime.forecasting.base import ForecastingHorizon
@@ -292,7 +516,7 @@ class ForecastingHorizon:
     >>> # ForecastingHorizon([1, 2, 3], dtype='int64', is_relative=True)
     """
 
-    def __new__(cls, values=None, is_relative=None, freq=None):
+    def __new__(cls, values=None, is_relative=None, freq=None, instances=None):
         """Create a new ForecastingHorizon object."""
         # We want the ForecastingHorizon class to be an extension of the
         # pandas index, but since subclassing pandas indices is not
@@ -304,7 +528,7 @@ class ForecastingHorizon:
             setattr(cls, method, _delegator(method))
         return object.__new__(cls)
 
-    def __init__(self, values=None, is_relative=None, freq=None):
+    def __init__(self, values=None, is_relative=None, freq=None, instances=None):
         # coercing inputs
 
         # values to pd.Index self._values
@@ -342,8 +566,9 @@ class ForecastingHorizon:
             if not is_in_valid_absolute_index_types(values):
                 raise TypeError(error_msg)
         self._is_relative = is_relative
+        self._instances = _check_instances(instances)
 
-    def _new(self, values=None, is_relative=None, freq=None):
+    def _new(self, values=None, is_relative=None, freq=None, instances=_UNSET):
         """Construct new ForecastingHorizon based on current object.
 
         Parameters
@@ -356,6 +581,8 @@ class ForecastingHorizon:
             - If False, values are absolute.
         freq : str, optional (default=None)
             Frequency string
+        instances : iterable, pd.Index, or None, optional (default=self.instances)
+            Instance selectors to attach to the constructed ForecastingHorizon.
 
         Returns
         -------
@@ -367,8 +594,31 @@ class ForecastingHorizon:
         if is_relative is None:
             is_relative = self._is_relative
         if freq is None:
-            freq = self._freq
-        return type(self)(values=values, is_relative=is_relative, freq=freq)
+            freq = getattr(self, "_freq", None)
+        if instances is _UNSET:
+            instances = self._instances
+        return type(self)(
+            values=values, is_relative=is_relative, freq=freq, instances=instances
+        )
+
+    @property
+    def instances(self):
+        """Normalized instance selectors for Panel/Hierarchical subset prediction."""
+        return self._instances
+
+    def copy(self):
+        """Return a shallow copy of this ForecastingHorizon."""
+        return self._new()
+
+    def equals(self, other) -> bool:
+        """Check whether two ForecastingHorizon instances are identical."""
+        if not isinstance(other, ForecastingHorizon):
+            return False
+        return (
+            self.is_relative == other.is_relative
+            and self.to_pandas().equals(other.to_pandas())
+            and _instances_equal(self._instances, other._instances)
+        )
 
     @property
     def is_relative(self) -> bool:
@@ -802,6 +1052,9 @@ class ForecastingHorizon:
         else:
             y_index = None
 
+        if self._instances is not None and not isinstance(y_index, pd.MultiIndex):
+            _resolve_instances(None, self._instances)
+
         if cutoff is None and not isinstance(y_index, pd.MultiIndex):
             _cutoff = get_cutoff(y)
         else:
@@ -811,7 +1064,11 @@ class ForecastingHorizon:
             fh_idx = pd.Index(self.to_absolute_index(_cutoff))
 
         if cutoff is not None and isinstance(y_index, pd.MultiIndex):
-            y_inst_idx = y_index.droplevel(-1).unique().sort_values()
+            y_inst_idx = y_index.droplevel(-1).unique()
+            if self._instances is not None:
+                y_inst_idx = _resolve_instances(y_inst_idx, self._instances)
+            else:
+                y_inst_idx = y_inst_idx.sort_values()
             if isinstance(y_inst_idx, pd.MultiIndex) and sort_by_time:
                 fh_list = [x + (y,) for y in fh_idx for x in y_inst_idx]
             elif isinstance(y_inst_idx, pd.MultiIndex) and not sort_by_time:
@@ -825,6 +1082,8 @@ class ForecastingHorizon:
 
         elif isinstance(y_index, pd.MultiIndex):
             y_inst_idx = y_index.droplevel(-1).unique()
+            if self._instances is not None:
+                y_inst_idx = _resolve_instances(y_inst_idx, self._instances)
 
             if isinstance(y_inst_idx, pd.MultiIndex):
                 fh_list = [x + (z,) for x in y_inst_idx for z in _make_y_pred(y.loc[x])]
@@ -847,6 +1106,11 @@ class ForecastingHorizon:
         """Generate repr based on wrapped index repr."""
         class_name = self.__class__.__name__
         pandas_repr = repr(self.to_pandas()).split("(")[-1].strip(")")
+        if self._instances is not None:
+            return (
+                f"{class_name}({pandas_repr}, is_relative={self.is_relative}, "
+                f"instances={self._instances!r})"
+            )
         return f"{class_name}({pandas_repr}, is_relative={self.is_relative})"
 
 

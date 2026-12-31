@@ -1089,3 +1089,133 @@ def test_timestamp_format_to_absolute():
     fh = ForecastingHorizon([1, 2, 3], freq="D")
     y_pred_idx = fh.to_absolute_index(cutoff)
     assert "12:00:00" in str(y_pred_idx)
+
+
+def test_fh_instances_construction_conversions_and_equality():
+    """Test ForecastingHorizon(instances=...) construction and conversions."""
+    fh_none = ForecastingHorizon([1, 2])
+    assert fh_none.instances is None
+    assert "instances" not in repr(fh_none)
+
+    fh_inst = ForecastingHorizon([0, 1, 2], instances=["b", "a", "b"])
+    assert fh_inst.instances == ("b", "a")
+    assert "instances=('b', 'a')" in repr(fh_inst)
+    assert fh_none.copy().equals(fh_none)
+    assert fh_inst.copy().equals(fh_inst)
+
+    fh_bool_int = ForecastingHorizon([1, 2], instances=[True, 1, True])
+    assert fh_bool_int.instances == (True, 1)
+    fh_np_bool_int = ForecastingHorizon([1, 2], instances=[np.bool_(True), 1])
+    assert len(fh_np_bool_int.instances) == 2
+    assert fh_bool_int.equals(fh_np_bool_int)
+
+    fh_abs = fh_inst.to_absolute(cutoff=10)
+    assert fh_abs.instances == ("b", "a")
+    assert fh_abs.to_relative(cutoff=10).instances == ("b", "a")
+    assert fh_abs.to_absolute_int(start=5, cutoff=10).instances == ("b", "a")
+    assert fh_inst.to_in_sample(cutoff=10).instances == ("b", "a")
+    assert fh_inst.to_out_of_sample(cutoff=10).instances == ("b", "a")
+    assert fh_inst.copy().equals(fh_inst)
+    assert fh_inst._new(instances=None).instances is None
+
+    fh_same = ForecastingHorizon([0, 1, 2], instances=pd.Index(["b", "a"]))
+    assert fh_inst.equals(fh_same)
+    fh_diff = ForecastingHorizon([0, 1, 2], instances=["a", "b"])
+    fh_same_inst = ForecastingHorizon([0, 1, 2], instances=["b", "a"])
+    assert fh_inst.equals(fh_same_inst)
+    assert np.all(fh_inst == fh_same_inst)
+    assert not fh_inst.equals(fh_diff)
+    assert not np.any(fh_inst == fh_diff)
+    assert np.all(fh_inst != fh_diff)
+    assert not fh_inst.equals(fh_none)
+
+    fh_true = ForecastingHorizon([1, 2], instances=[True])
+    fh_one = ForecastingHorizon([1, 2], instances=[1])
+    assert not fh_true.equals(fh_one)
+    assert np.all(fh_true != fh_one)
+
+    # Hashability and set/dict interoperability
+    assert isinstance(hash(fh_none), int)
+    assert isinstance(hash(fh_true), int)
+    assert len({fh_none, fh_true, fh_one}) == 3
+
+    mi_in = pd.MultiIndex.from_tuples([("r1", "s1"), ("r2", "s2")], names=["l0", "l1"])
+    fh_mi = ForecastingHorizon([1, 2], instances=mi_in)
+    assert fh_mi.instances == (("r1", "s1"), ("r2", "s2"))
+
+    fh_mi_clean = ForecastingHorizon(
+        [1, 2], instances=pd.MultiIndex.from_tuples([("l1", "l2")])
+    )
+    fh_nested_list = ForecastingHorizon([1, 2], instances=[["l1", "l2"]])
+    assert fh_mi_clean.instances == (("l1", "l2"),)
+    assert fh_nested_list.instances == (("l1", "l2"),)
+    assert fh_mi_clean.equals(fh_nested_list)
+
+
+def test_fh_instances_expected_pred_idx():
+    """Test get_expected_pred_idx resolution for panel and hierarchical selectors."""
+    from sktime.utils._testing.hierarchical import _make_hierarchical
+
+    y_panel = _make_hierarchical(
+        hierarchy_levels=(3,),
+        max_timepoints=6,
+        min_timepoints=6,
+        same_cutoff=True,
+    )
+    fh_panel = ForecastingHorizon([1, 2], freq="D", instances=["h0_2", "h0_0"])
+    idx_with_cutoff = fh_panel.get_expected_pred_idx(
+        y_panel, cutoff=get_cutoff(y_panel)
+    )
+    assert list(idx_with_cutoff.droplevel(-1).unique()) == ["h0_2", "h0_0"]
+    assert idx_with_cutoff.names == y_panel.index.names
+
+    idx_no_cutoff = fh_panel.get_expected_pred_idx(y_panel, sort_by_time=True)
+    assert set(idx_no_cutoff.droplevel(-1)) == {"h0_2", "h0_0"}
+
+    y_hier = _make_hierarchical(
+        hierarchy_levels=(2, 2),
+        max_timepoints=6,
+        min_timepoints=6,
+        same_cutoff=True,
+    )
+    fh_prefix = ForecastingHorizon(
+        [1, 2], freq="D", instances=[("h0_1",), ("h0_0", "h1_0")]
+    )
+    hier_idx = fh_prefix.get_expected_pred_idx(y_hier)
+    assert list(hier_idx.droplevel(-1).unique()) == [
+        ("h0_1", "h1_0"),
+        ("h0_1", "h1_1"),
+        ("h0_0", "h1_0"),
+    ]
+    assert hier_idx.names == y_hier.index.names
+
+
+def test_fh_instances_validation_errors():
+    """Test validation errors for invalid ForecastingHorizon.instances values."""
+    with raises(ValueError, match="must not be empty"):
+        ForecastingHorizon([1, 2], instances=[])
+    with raises(ValueError, match="cannot be empty"):
+        ForecastingHorizon([1, 2], instances=[()])
+    for bad in ["a", 1, {"a": 1}]:
+        with raises(TypeError):
+            ForecastingHorizon([1, 2], instances=bad)
+    for bad_elem in [[None], [[["a"]]], [({"k": 1}, "b")], [("a", None)]]:
+        with raises(TypeError):
+            ForecastingHorizon([1, 2], instances=bad_elem)
+
+    y_series = _make_series(n_timepoints=6)
+    fh_inst = ForecastingHorizon([1, 2], instances=["h0_0"])
+    with raises(ValueError, match="not Series data"):
+        fh_inst.get_expected_pred_idx(y_series)
+
+    from sktime.utils._testing.hierarchical import _make_hierarchical
+
+    y_hier = _make_hierarchical(
+        hierarchy_levels=(2, 2), max_timepoints=6, min_timepoints=6
+    )
+    with raises(ValueError, match="was not found"):
+        ForecastingHorizon([1, 2], instances=["missing"]).get_expected_pred_idx(y_hier)
+    with raises(ValueError, match="exceeds"):
+        ForecastingHorizon(
+            [1, 2], instances=[("h0_0", "h1_0", "extra")]
+        ).get_expected_pred_idx(y_hier)
