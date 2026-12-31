@@ -39,8 +39,9 @@ class RMSEnormalizedByIQR(BaseForecastingErrorMetric):
     ``evaluate_by_index`` returns jackknife pseudo-values of the IQR error,
     at each time index :math:`t_i`, computed as
     :math:`n \cdot \text{IQR} - (n-1) \cdot \text{IQR}_{-i}`,
-    where :math:`\text{IQR}_{-i}` is the metric with the i-th observation
-    removed.
+    where :math:`\text{IQR}_{-i}` omits observation :math:`i` when computing
+    the RMSE. The denominator uses the interquartile range of the full
+    series for every index.
 
     Parameters
     ----------
@@ -195,6 +196,10 @@ class RMSEnormalizedByIQR(BaseForecastingErrorMetric):
         q75 = y_true.quantile(0.75)
         q25 = y_true.quantile(0.25)
         iqr = np.maximum(q75 - q25, eps)
+        if n == 1:
+            # Leaving out the only observation would give an empty sample.
+            return self._handle_multioutput(sqe.pow(0.5) / iqr, multioutput)
+
         full_val = rmse / iqr
 
         # Jackknife leave-one-out: remove each squared error from the sum
