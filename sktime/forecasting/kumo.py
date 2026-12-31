@@ -119,7 +119,7 @@ class KumoForecaster(BaseForecaster):
     ... )
     >>> forecaster = KumoForecaster(ckpt="run8_best_model_cr.pt")  # doctest: +SKIP
     >>> forecaster.fit(y_multi)  # doctest: +SKIP
-    >>> y_pred = forecaster.predict(fh=[1, 2, 3])  # doctest: +SKIP
+    >>> y_pred = forecaster.predict(fh=3)  # doctest: +SKIP
     """
 
     _tags = {
