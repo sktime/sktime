@@ -75,9 +75,9 @@ class MACNNClassifierTorch(BaseDeepClassifierPytorch):
 
         Recommended activations: ``ReLU``, ``Tanh``, ``Sigmoid``, ``LeakyReLU``,
         ``ELU``, ``SELU``, ``GELU``.
-    num_epochs : int, default=1500
+    num_epochs : int, default=100
         The number of epochs to train the model.
-    batch_size : int, default=4
+    batch_size : int, default=1
         The size of each mini-batch during training.
     optimizer : case insensitive str or None, or a class or instance of optimizers
         defined in torch.optim, default = "RMSprop"
