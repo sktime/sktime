@@ -28,6 +28,22 @@ class OnlineEnsembleForecaster(EnsembleForecaster):
         The number of jobs to run in parallel for fit. None means 1 unless
         in a joblib.parallel_backend context.
         -1 means using all processors.
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.naive import NaiveForecaster
+    >>> from sktime.forecasting.online_learning import OnlineEnsembleForecaster
+    >>> y = load_airline()
+    >>> forecaster = OnlineEnsembleForecaster(
+    ...     forecasters=[
+    ...         ("last", NaiveForecaster(strategy="last")),
+    ...         ("mean", NaiveForecaster(strategy="mean")),
+    ...     ]
+    ... )
+    >>> forecaster.fit(y[:100])
+    OnlineEnsembleForecaster(...)
+    >>> y_pred = forecaster.predict(fh=[1, 2, 3])
     """
 
     _tags = {
@@ -47,7 +63,6 @@ class OnlineEnsembleForecaster(EnsembleForecaster):
         # CI and test flags
         # -----------------
         "tests:skip_by_name": [
-            "test_class_has_doctest_example",
             "test_get_test_params_coverage",
         ],
     }
