@@ -46,7 +46,11 @@ def _edr_cost_matrix(
     dimensions = x.shape[0]
     x_size = x.shape[1]
     y_size = y.shape[1]
-    cost_matrix = np.zeros((x_size + 1, y_size + 1))
+    # aligning the first i points of x with nothing takes i edits; cells outside
+    # the bounding matrix are never reached, so they must be inf
+    cost_matrix = np.full((x_size + 1, y_size + 1), np.inf)
+    cost_matrix[:, 0] = np.arange(x_size + 1)
+    cost_matrix[0, :] = np.arange(y_size + 1)
     for i in range(1, x_size + 1):
         for j in range(1, y_size + 1):
             if np.isfinite(bounding_matrix[i - 1, j - 1]):

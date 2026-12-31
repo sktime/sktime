@@ -46,6 +46,15 @@ def compute_min_return_path(
         if alignment[-1] == (0, 0):
             break
 
+        # on the first row or column there is only one way back to (0, 0);
+        # index -1 would wrap to the last row or column and leave the matrix
+        if i == 0:
+            j = j - 1
+            continue
+        if j == 0:
+            i = i - 1
+            continue
+
         arr = np.array(
             [
                 cost_matrix[i - 1, j - 1],

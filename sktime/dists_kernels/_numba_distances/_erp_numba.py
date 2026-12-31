@@ -43,7 +43,10 @@ def _erp_cost_matrix(
     dimensions = x.shape[0]
     x_size = x.shape[1]
     y_size = y.shape[1]
-    cost_matrix = np.zeros((x_size + 1, y_size + 1))
+    # cells outside the bounding matrix are never reached, so they must be inf;
+    # a value of 0 would let neighbouring cells skip all previous costs
+    cost_matrix = np.full((x_size + 1, y_size + 1), np.inf)
+    cost_matrix[0, 0] = 0.0
     gx_distance = np.zeros(x_size)
     gy_distance = np.zeros(y_size)
     for j in range(x_size):
@@ -54,8 +57,10 @@ def _erp_cost_matrix(
         for i in range(dimensions):
             gy_distance[j] += (y[i][j] - g) * (y[i][j] - g)
         gy_distance[j] = np.sqrt(gy_distance[j])
-    cost_matrix[1:, 0] = np.sum(gx_distance)
-    cost_matrix[0, 1:] = np.sum(gy_distance)
+    # aligning the first i points of x with gaps costs the sum of their distances
+    # to g, i.e., the cumulative (not the total) sum
+    cost_matrix[1:, 0] = np.cumsum(gx_distance)
+    cost_matrix[0, 1:] = np.cumsum(gy_distance)
 
     for i in range(1, x_size + 1):
         for j in range(1, y_size + 1):
