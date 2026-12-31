@@ -72,6 +72,7 @@ def _sliding_window_transform(
     scitype="tabular-regressor",
     pooling="local",
     windows_identical=True,
+    X_treatment="auto",
 ):
     """Transform time series data using sliding window.
 
@@ -108,6 +109,10 @@ def _sliding_window_transform(
         (True: Total observations + 1 - window_length - maximum forecasting horizon)
         or a different number of observations (False: Total observations + 1
         - window_length - forecasting horizon).
+    X_treatment : str {"auto", "windowed", "concurrent"}, default="auto"
+        Which values of ``X`` are used as features, see ``make_reduction``.
+        "concurrent" with ``pooling="local"`` requires a one-step-ahead ``fh``,
+        and ``scitype="tabular-regressor"``.
 
     Returns
     -------
@@ -128,10 +133,14 @@ def _sliding_window_transform(
 
     kwargs = {"y": y, "window_length": window_length, "X": X}
     if pooling == "global":
-        kwargs = {"transformers": transformers}
+        kwargs = {"transformers": transformers, "X_treatment": X_treatment}
         _sliding_window_trans_f = _sliding_window_transform_global
     else:  # if pooling == "local":
-        kwargs = {"fh": fh, "windows_identical": windows_identical}
+        kwargs = {
+            "fh": fh,
+            "windows_identical": windows_identical,
+            "X_treatment": X_treatment,
+        }
         _sliding_window_trans_f = _sliding_window_transform_local
 
     yt, Xt = _sliding_window_trans_f(y=y, X=X, window_length=window_length, **kwargs)
@@ -147,7 +156,9 @@ def _sliding_window_transform(
     return yt, Xt
 
 
-def _sliding_window_transform_local(y, window_length, fh, X, windows_identical):
+def _sliding_window_transform_local(
+    y, window_length, fh, X, windows_identical, X_treatment="auto"
+):
     """Transform time series data using sliding window for local pooling."""
     z = _concat_y_X(y, X)
     n_timepoints, n_variables = z.shape
@@ -181,17 +192,51 @@ def _sliding_window_transform_local(y, window_length, fh, X, windows_identical):
         Zt = Zt[effective_window_length:-effective_window_length]
     else:
         Zt = Zt[effective_window_length:-window_length]
-    # Return transformed feature and target variables separately. This
+    # Return transformed feature and target variables separately. By default, this
     # excludes contemporaneous values of the exogenous variables. Including them
     # would lead to unequal-length data, with more time points for
     # exogenous series than the target series, which is currently not supported.
     yt = Zt[:, 0, window_length + fh]
     Xt = Zt[:, :, :window_length]
 
+    if X_treatment == "concurrent" and X is not None:
+        # window only y, and add X at the time stamp of the (one-step-ahead) target
+        Xt = np.column_stack([Xt[:, 0, :], Zt[:, 1:, window_length + fh[0]]])
+
     return yt, Xt
 
 
-def _sliding_window_transform_global(y, window_length, X, transformers):
+def _lag_X(X, window_length):
+    """Lag all columns of X by 1, ..., window_length, separately per instance.
+
+    Parameters
+    ----------
+    X : pd.DataFrame, in pd.DataFrame, pd-multiindex, or pd_multiindex_hier mtype
+        Exogenous data to lag
+    window_length : int
+        Largest lag
+
+    Returns
+    -------
+    pd.DataFrame with same index as X, and columns ``X_{col}_lag_{i}``, ordered by
+        column of X first, then by lag, most recent lag first.
+        The prefix avoids name clashes with lags of ``y``, named ``{col}_lag_{i}``.
+    """
+    X_grouped = X
+    if isinstance(X.index, pd.MultiIndex):
+        X_grouped = X.groupby(level=list(range(X.index.nlevels - 1)))
+
+    lags = range(1, window_length + 1)
+    X_shifted = {lag: X_grouped.shift(lag) for lag in lags}
+    return pd.concat(
+        [X_shifted[lag][col].rename(f"X_{col}_lag_{lag}") for col in X for lag in lags],
+        axis=1,
+    )
+
+
+def _sliding_window_transform_global(
+    y, window_length, X, transformers, X_treatment="auto"
+):
     """Transform time series data using sliding window for global pooling."""
     n_cut = -window_length
 
@@ -208,6 +253,8 @@ def _sliding_window_transform_global(y, window_length, X, transformers):
     yt = _cut_df(y, n_obs=n_cut)
 
     if X is not None:
+        if X_treatment == "windowed":
+            X = _lag_X(X, window_length)
         X_cut = _cut_df(X, n_obs=n_cut)
         Xt = pd.concat([X_from_y_cut, X_cut], axis=1)
     else:
@@ -237,6 +284,10 @@ class _Reducer(_BaseWindowForecaster):
         "capability:pred_int:insample": False,
         "capability:update": True,
     }
+
+    # which values of X are used as features, "auto" = default of the pooling mode
+    # overridden by reducers that expose this as parameter X_treatment
+    _X_treatment = "auto"
 
     def __init__(
         self,
@@ -487,12 +538,18 @@ class _Reducer(_BaseWindowForecaster):
         # contains the value the window is summarized to.
 
         if self._cur_X is not None:
-            X = _create_fcst_df([index_range[-1]], self._cur_X)
+            X_windowed = self._X_treatment == "windowed"
+            # if X is windowed, the entire window is needed to compute the lags,
+            # otherwise only the time stamp that is forecast
+            X_range = index_range if X_windowed else [index_range[-1]]
+            X = _create_fcst_df(X_range, self._cur_X)
             common_X_idx = X.index.intersection(self._cur_X.index)
             X.loc[common_X_idx] = self._cur_X.loc[common_X_idx]
             if X_update is not None:
                 common_Xu_idx = X.index.intersection(X_update.index)
                 X.loc[common_Xu_idx] = X_update.loc[common_Xu_idx]
+            if X_windowed:
+                X = _lag_X(X, self.window_length_)
             X_cut = _cut_df(X)
             X = pd.concat([X_from_y_cut, X_cut], axis=1)
             # X_from_y_cut is added to X dataframe (no features need to be calculated).
@@ -915,7 +972,41 @@ class _RecursiveReducer(_Reducer):
             transformers=self.transformers_,
             scitype=self._estimator_scitype,
             pooling=self.pooling,
+            X_treatment=self._X_treatment,
         )
+
+    def _complete_X(self, X, fh_max):
+        """Align X with the time stamps 1, ..., fh_max steps ahead of the cutoff.
+
+        Rows are matched by index. Time stamps for which no X is available
+        are filled with the last available value of the same instance.
+
+        Parameters
+        ----------
+        X : pd.DataFrame
+            Exogenous data passed to predict
+        fh_max : int
+            Largest step ahead that is forecast
+
+        Returns
+        -------
+        pd.DataFrame, X at exactly the time stamps 1, ..., fh_max steps ahead
+        """
+        fh_all = ForecastingHorizon(range(1, fh_max + 1), is_relative=True)
+        index = fh_all.get_expected_pred_idx(self._cur_y, cutoff=self.cutoff)
+
+        X_pool = X.combine_first(self._cur_X)[self._cur_X.columns]
+        missing = index.difference(X_pool.index)
+        if len(missing) > 0:
+            X_pool = X_pool.reindex(X_pool.index.union(index))
+            if isinstance(index, pd.MultiIndex):
+                levels = list(range(index.nlevels - 1))
+                X_filled = X_pool.groupby(level=levels).ffill()
+            else:
+                X_filled = X_pool.ffill()
+            # only fill time stamps that were not passed, not nans that were passed
+            X_pool.loc[missing] = X_filled.loc[missing]
+        return X_pool.loc[index]
 
     def _fit(self, y, X, fh):
         """Fit to training data.
@@ -1042,6 +1133,9 @@ class _RecursiveReducer(_Reducer):
                 "`X` must be passed to `predict` if `X` is given in `fit`."
             )
 
+        if self._cur_X is not None and self._X_treatment != "auto":
+            X = self._complete_X(X, fh_max=fh.to_relative(self.cutoff)[-1])
+
         # Get last window of available data.
         # If we cannot generate a prediction from the available data, return nan.
 
@@ -1120,6 +1214,12 @@ class _RecursiveReducer(_Reducer):
             for i in range(fh_max):
                 # Slice prediction window.
                 X_pred = last[:, :, i : window_length + i]
+
+                if self._X_treatment == "concurrent":
+                    # y is windowed, X is taken at the time stamp that is forecast
+                    X_pred = np.column_stack(
+                        [X_pred[:, 0, :], last[:, 1:, window_length + i]]
+                    )
 
                 # Reshape data into tabular array.
                 if self._estimator_scitype == "tabular-regressor":
@@ -1377,6 +1477,15 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
     pooling: str {"local", "global"}, optional
         Specifies whether separate models will be fit at the level of each instance
         (local) of if you wish to fit a single model to all instances ("global").
+    X_treatment : str {"auto", "windowed", "concurrent"}, default="auto"
+        Specifies which values of the exogenous data ``X`` are used as features
+        to forecast ``y(t+1)``, in addition to the features obtained from ``y``.
+
+        * "windowed": ``X(t)``, ``X(t-1)``, ..., ``X(t-window_length+1)``,
+          i.e., the same window as for ``y``. ``X(t+1)`` is not used.
+        * "concurrent": only ``X(t+1)``, i.e., ``X`` is not lagged.
+        * "auto": depends on ``pooling`` - "windowed" if ``pooling="local"``,
+          and "concurrent" if ``pooling="global"``.
     """
 
     _tags = {
@@ -1393,11 +1502,20 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         window_length=10,
         transformers=None,
         pooling="local",
+        X_treatment="auto",
     ):
         super(_RecursiveReducer, self).__init__(
             estimator=estimator, window_length=window_length, transformers=transformers
         )
         self.pooling = pooling
+        self.X_treatment = X_treatment
+
+        valid_X_treatment = ("auto", "windowed", "concurrent")
+        if X_treatment not in valid_X_treatment:
+            raise ValueError(
+                f"X_treatment in {type(self).__name__} must be one of "
+                f"{valid_X_treatment}, but found {X_treatment}"
+            )
 
         if pooling == "local":
             mtypes_y = "pd.Series"
@@ -1418,6 +1536,41 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         self.set_tags(**{"y_inner_mtype": mtypes_y})
 
     _estimator_scitype = "tabular-regressor"
+
+    @property
+    def _X_treatment(self):
+        return self.X_treatment
+
+    @classmethod
+    def get_test_params(cls, parameter_set="default"):
+        """Return testing parameter settings for the estimator.
+
+        Parameters
+        ----------
+        parameter_set : str, default="default"
+            Name of the set of test parameters to return, for use in tests. If no
+            special parameters are defined for a value, will return ``"default"`` set.
+
+        Returns
+        -------
+        params : list of dict
+            Parameters to create testing instances of the class
+        """
+        from sklearn.linear_model import LinearRegression
+
+        params = super().get_test_params(parameter_set=parameter_set)
+        params_concurrent = {
+            "estimator": LinearRegression(),
+            "window_length": 3,
+            "X_treatment": "concurrent",
+        }
+        params_windowed_global = {
+            "estimator": LinearRegression(),
+            "window_length": 3,
+            "pooling": "global",
+            "X_treatment": "windowed",
+        }
+        return params + [params_concurrent, params_windowed_global]
 
 
 class DirRecTabularRegressionForecaster(_DirRecReducer):
@@ -1622,6 +1775,7 @@ def make_reduction(
     transformers=None,
     pooling="local",
     windows_identical=True,
+    X_treatment="auto",
 ):
     r"""Make forecaster based on reduction to tabular or time-series regression.
 
@@ -1744,6 +1898,19 @@ def make_reduction(
         (False: Number of windows = total observations + 1 - window_length
         - forecasting horizon). See pictionary below for more information.
 
+    X_treatment : str {"auto", "windowed", "concurrent"}, default="auto"
+        Specifies which values of the exogenous data ``X`` are used as features
+        to forecast ``y(t+1)``, in addition to the features obtained from ``y``.
+
+        * "windowed": ``X(t)``, ``X(t-1)``, ..., ``X(t-window_length+1)``,
+          i.e., the same window as for ``y``. ``X(t+1)`` is not used.
+        * "concurrent": only ``X(t+1)``, i.e., ``X`` is not lagged.
+        * "auto": depends on ``pooling`` - "windowed" if ``pooling="local"``,
+          and "concurrent" if ``pooling="global"``.
+
+        Values other than "auto" are currently supported only for
+        ``strategy="recursive"`` with a tabular regressor.
+
     Returns
     -------
     forecaster : an sktime forecaster object
@@ -1776,12 +1943,21 @@ def make_reduction(
 
     Forecaster = _get_forecaster(scitype, strategy)
 
+    if X_treatment != "auto" and Forecaster != RecursiveTabularRegressionForecaster:
+        raise ValueError(
+            "Error in make_reduction, X_treatment other than 'auto' is currently "
+            "supported only for strategy='recursive' with a tabular regressor, but "
+            f"found X_treatment={X_treatment!r}, strategy={strategy!r}, and "
+            f"scitype of estimator {scitype!r}."
+        )
+
     dispatch_params = {
         "estimator": estimator,
         "window_length": window_length,
         "transformers": transformers,
         "pooling": pooling,
         "windows_identical": windows_identical,
+        "X_treatment": X_treatment,
     }
 
     return construct_dispatch(Forecaster, dispatch_params)
