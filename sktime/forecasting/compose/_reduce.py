@@ -2530,6 +2530,11 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         In-sample, predictions are obtained in a single step, with potential
         missing values obtained via the ``impute`` strategy chosen.
 
+        When using exogenous data, provide ``X`` for every instance and every
+        step up to the last requested future time, including intermediate steps.
+        If no complete lag window was available for training, predictions use
+        the training mean for each target in the fitted pool.
+
     Parameters
     ----------
     estimator : sklearn regressor, must be compatible with sklearn interface
@@ -2568,6 +2573,7 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         "category": ["reduction"],
         "requires-fh-in-fit": False,  # is the forecasting horizon required in fit?
         "capability:exogenous": True,
+        "capability:non_contiguous_X": False,
         "capability:unequal_length": False,
         "capability:update": True,
         "X_inner_mtype": ["pd.DataFrame", "pd-multiindex", "pd_multiindex_hier"],
@@ -2733,6 +2739,13 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         y_pred : pd.DataFrame, same type as y in _fit
             Point predictions
         """
+        # With no complete training window, _fit stores the target means.
+        if isinstance(self.estimator_, pd.Series):
+            index = self._get_expected_pred_idx(fh)
+            return pd.DataFrame(
+                self.estimator_.to_dict(), index=index, columns=self._cur_y.columns
+            ).sort_index()
+
         if X is not None and self._cur_X is not None:
             X_pool = X.combine_first(self._cur_X)
         elif X is None and self._cur_X is not None:
@@ -2757,14 +2770,31 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
 
         return y_pred
 
+    def _predict_at_index(self, X_lagged, X_pool, index):
+        """Select lag and exogenous rows in the order used to label predictions."""
+        # Slicing a panel one date at a time gives time-major rows, while
+        # the prediction index groups all dates of each instance together.
+        features = X_lagged.loc[index]
+        if X_pool is not None:
+            try:
+                X_rows = X_pool.loc[index]
+            except KeyError as exc:
+                missing = index.difference(X_pool.index, sort=False)
+                raise ValueError(
+                    "X must cover every instance and forecast step, including "
+                    f"intermediate steps. Missing rows include {missing[:3].tolist()}."
+                ) from exc
+            features = pd.concat([X_rows, features], axis=1)
+        # Regressor outputs are positional, even when returned as a pandas object.
+        values = np.asarray(self.estimator_.predict(prep_skl_df(features)))
+        return pd.DataFrame(values, columns=self._cur_y.columns, index=index)
+
     def _predict_out_of_sample(self, X_pool, fh):
         """Recursive reducer: predict out of sample (ahead of cutoff)."""
         # very similar to _predict_concurrent of DirectReductionForecaster - refactor?
         from sktime.transformations.lag import Lag
 
-        fh_idx = self._get_expected_pred_idx(fh=fh, y_fit_index=self._cur_y.index)
-        y_cols = self._cur_y.columns
-
+        fh_idx = self._get_expected_pred_idx(fh)
         lagger_y_to_X = self.lagger_y_to_X_
 
         fh_rel = fh.to_relative(self.cutoff)
@@ -2781,7 +2811,7 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         y_plus_preds = self._cur_y
         y_pred_list = []
 
-        for _ in y_lags_no_gaps:
+        for predict_idx in y_abs_no_gaps:
             if hasattr(self.fh, "freq") and self.fh.freq is not None:
                 y_plus_preds = apply_method_per_series(
                     y_plus_preds,
@@ -2797,31 +2827,8 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
                 lag_plus = lag_plus * self._impute_method.clone()
 
             Xtt = lag_plus.fit_transform(Xt)
-            y_plus_one = lag_plus.fit_transform(y_plus_preds)
-            predict_idx = y_plus_one.iloc[[-1]].index.get_level_values(-1)[0]
-            Xtt_predrow = slice_at_ix(Xtt, predict_idx)
-            if X_pool is not None:
-                Xtt_predrow = pd.concat(
-                    [slice_at_ix(X_pool, predict_idx), Xtt_predrow], axis=1
-                )
-
-            Xtt_predrow = prep_skl_df(Xtt_predrow)
-
-            estimator = self.estimator_
-
-            # if = no training indices in _fit, fill in y training mean
-            if isinstance(estimator, pd.Series):
-                y_pred_i = pd.DataFrame(index=[0], columns=y_cols)
-                y_pred_i.iloc[0] = estimator
-            # otherwise proceed as per direct reduction algorithm
-            else:
-                y_pred_i = estimator.predict(Xtt_predrow)
-
-            y_fit_index = self._cur_y.index
-            y_pred_new_idx = self._get_expected_pred_idx(
-                fh=[predict_idx], y_fit_index=y_fit_index
-            )
-            y_pred_new = pd.DataFrame(y_pred_i, columns=y_cols, index=y_pred_new_idx)
+            step_index = self._get_expected_pred_idx([predict_idx])
+            y_pred_new = self._predict_at_index(Xtt, X_pool, step_index)
 
             y_pred_list.append(y_pred_new)
             y_plus_preds = y_plus_preds.combine_first(y_pred_new)
@@ -2832,15 +2839,11 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
         return y_pred
 
     def _predict_in_sample(self, X_pool, fh):
-        """Recursive reducer: predict out of sample (in past of of cutoff)."""
+        """Predict at or before the cutoff using observed lags."""
         from sktime.transformations.lag import Lag
 
-        fh_idx = self._get_expected_pred_idx(fh=fh, y_fit_index=self._cur_y.index)
-        y_cols = self._cur_y.columns
-
+        fh_idx = self._get_expected_pred_idx(fh)
         lagger_y_to_X = self.lagger_y_to_X_
-
-        fh_abs = fh.to_absolute(self.cutoff)
         y = self._cur_y
 
         Xt = lagger_y_to_X.transform(y)
@@ -2852,27 +2855,7 @@ class RecursiveReductionForecaster(_ReducerMixin, BaseForecaster):
 
         Xtt = lag_plus.fit_transform(Xt)
 
-        Xtt_predrows = slice_at_ix(Xtt, fh_abs)
-        if X_pool is not None:
-            Xtt_predrows = pd.concat(
-                [slice_at_ix(X_pool, fh_abs), Xtt_predrows], axis=1
-            )
-
-        Xtt_predrows = prep_skl_df(Xtt_predrows)
-
-        estimator = self.estimator_
-
-        # if = no training indices in _fit, fill in y training mean
-        if isinstance(estimator, pd.Series):
-            y_pred = pd.DataFrame(index=fh_idx, columns=y_cols)
-            y_pred = y_pred.fillna(self.estimator)
-        # otherwise proceed as per direct reduction algorithm
-        else:
-            y_pred = estimator.predict(Xtt_predrows)
-            # 2D numpy array with col index = (var) and 1 row
-            y_pred = pd.DataFrame(y_pred, columns=y_cols, index=fh_idx)
-
-        return y_pred
+        return self._predict_at_index(Xtt, X_pool, fh_idx)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
