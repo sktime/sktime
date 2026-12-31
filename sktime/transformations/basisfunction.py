@@ -200,7 +200,18 @@ class RBFTransformer(BaseTransformer):
         x_reshaped = x[:, :, np.newaxis]
         c_reshaped = c[np.newaxis, np.newaxis, :]
 
-        squared_diff = (x_reshaped - c_reshaped) ** 2
+        if x.dtype.kind in "iu" and c.dtype.kind in "iu":
+            # Float64 avoids wraparound, but can collapse nearby large integers
+            # (e.g. nanosecond timestamps). Subtract those as Python integers.
+            large = any(
+                int(a.min(initial=0)) < -(2**53) or int(a.max(initial=0)) > 2**53
+                for a in (x, c)
+            )
+            dtype = object if large else float
+            diff = np.subtract(x_reshaped, c_reshaped, dtype=dtype)
+            squared_diff = diff.astype(float, copy=False) ** 2
+        else:
+            squared_diff = (x_reshaped - c_reshaped) ** 2
 
         if self.rbf_type == "gaussian":
             return np.exp(-self.gamma * squared_diff)
