@@ -51,6 +51,10 @@ jobs:
                   print(f"Skipping {name}: {e}")
                   continue
 
+              if py_ver is None:
+                  print(f"skipping {name}, no python version compatible with sktime")
+                  continue
+
               matrix_data.append({
                   "name": name,
                   "python_version": py_ver,
