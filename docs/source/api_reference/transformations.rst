@@ -516,6 +516,14 @@ Filtering and denoising
 
     HPFilter
 
+.. currentmodule:: sktime.transformations.misofilter
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    MISOFilter
+
 .. currentmodule:: sktime.transformations.kalman_filter
 
 .. autosummary::
