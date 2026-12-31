@@ -55,6 +55,7 @@ from sktime.base import BaseEstimator
 from sktime.base._pretrain import _PretrainMixin
 from sktime.base._proba import _PredictProbaMixin
 from sktime.datatypes import (
+    VectorizedDF,
     check_is_error_msg,
     check_is_scitype,
     convert_to,
@@ -80,6 +81,68 @@ def _coerce_to_list(obj):
         return [obj]
     else:
         return obj
+
+
+def _align_vectorized_rows(frame, schema, target, name):
+    """Order complete groups for the positional loop over target series."""
+    groups, _ = schema.get_iter_indices()
+    expected, _ = target.get_iter_indices()
+    if expected is None or expected.equals(groups):
+        return frame
+    if groups is None or expected.nlevels != groups.nlevels:
+        raise ValueError(f"{name} must have the same instance levels as y.")
+
+    # Arrays and lists have positional instance keys.
+    mtypes = {schema.X_orig_mtype, target.X_orig_mtype}
+    if mtypes.intersection({"numpy3D", "df-list"}):
+        if len(groups) != len(expected):
+            raise ValueError(f"{name} must have the same number of instances as y.")
+        return frame
+
+    # Drop time, and also the innermost instance level for panel estimators.
+    # get_indexer_for selects all rows of each group in their original order.
+    levels = -1 if schema.iterate_as == "Series" else [-1, -2]
+    keys = frame.index.droplevel(levels)
+    positions = keys.get_indexer_for(expected)
+    if (positions < 0).any():
+        raise ValueError(f"{name} must contain all target instance labels.")
+    return frame.iloc[positions]
+
+
+def _align_vectorized_input(frame, schema, target, y_metadata=None):
+    """Match a vectorized y update or exogenous X to the target ordering."""
+    is_y = y_metadata is not None
+    if is_y and schema.shape != target.shape:
+        raise ValueError("y must have the same instances and columns as in fit.")
+
+    aligned = _align_vectorized_rows(frame, schema, target, "y" if is_y else "X")
+    _, columns = target.get_iter_indices()
+    mtypes = {target.X_orig_mtype, schema.X_orig_mtype}
+    if (
+        is_y
+        and columns is not None
+        and not mtypes.intersection({"np.ndarray", "numpy3D"})
+        and not frame.columns.equals(columns)
+    ):
+        positions = frame.columns.get_indexer(columns)
+        if (positions < 0).any():
+            raise ValueError("y must have the same column labels as in fit.")
+        aligned = aligned.iloc[:, positions]
+        y_metadata["feature_names"] = list(columns)
+        kinds = y_metadata["feature_kind"]
+        y_metadata["feature_kind"] = [kinds[i] for i in positions]
+
+    if aligned is not frame:
+        schema = VectorizedDF(
+            aligned,
+            iterate_as=schema.iterate_as,
+            iterate_cols=schema.iterate_cols,
+            is_scitype=schema.is_scitype,
+            X_orig_mtype=schema.X_orig_mtype,
+            converter_store=schema.converter_store,
+            freq=schema.freq,
+        )
+    return schema, aligned
 
 
 class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
@@ -1202,6 +1265,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
     def update(self, y, X=None, update_params=True):
         """Update cutoff value and, optionally, fitted parameters.
 
+        When separate forecasters are fitted per instance or variable,
+        supply the same labels in each update. Their order may change.
+        Forecasts retain the fitted order. Unlabeled axes match by position.
+
         If no estimator-specific update method has been implemented,
         default fall-back is as follows:
 
@@ -1270,7 +1337,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             return self
 
         # input checks and minor coercions on X, y
-        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y)
+        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y, update=True)
 
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
@@ -1407,7 +1474,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         self.check_is_fitted()
 
         # input checks and minor coercions on X, y
-        X_inner, y_inner, _, _ = self._check_X_y(X=X, y=y)
+        X_inner, y_inner, _, _ = self._check_X_y(X=X, y=y, update=True)
 
         cv = check_cv(cv)
 
@@ -1520,7 +1587,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         self.check_is_fitted()
 
         # input checks and minor coercions on X, y
-        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y)
+        X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y, update=True)
 
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
@@ -1770,7 +1837,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         return fitted_params
 
-    def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
+    def _check_X_y(
+        self, X=None, y=None, y_inner_mtype=None, multivariate=None, update=False
+    ):
         """Check and coerce X/y for fit/predict/update functions.
 
         Parameters
@@ -1784,6 +1853,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         multivariate : None, True or False, optional (default=None)
             if not-None, overrides the capability tag ``capability:multivariate``
             in internal behaviour. Overridden currently from: the ``pretrain`` method.
+        update : bool, default=False
+            Align vectorized updates with the fitted target groups and variables.
 
         Returns
         -------
@@ -1916,8 +1987,6 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 )
 
             y_scitype = y_metadata["scitype"]
-            self._y_metadata = y_metadata
-            self._y_mtype_last_seen = y_metadata["mtype"]
 
             req_vec_because_rows = y_scitype not in y_inner_scitype
             req_vec_because_cols = not multivariate and not y_metadata["is_univariate"]
@@ -2016,6 +2085,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         #  if vectorization is required, we wrap in Vect
 
         if not requires_vectorization:
+            if update and self._is_vectorized:
+                raise ValueError(
+                    "y must have the same instances and columns as in fit."
+                )
             # converts y, skips conversion if already of right type
             y_inner = convert_to(
                 y,
@@ -2046,6 +2119,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                     # store=self._converter_store_y,
                     # store_behaviour="reset",
                 )
+                if update and self._is_vectorized:
+                    y_schema, y_inner = _align_vectorized_input(
+                        y_inner, y_schema, self._y_schema, y_metadata
+                    )
             else:
                 y_inner = None
                 y_schema = None
@@ -2055,10 +2132,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 X_schema, X_inner = prepare_VectorizedDF(
                     X=X, iterate_as=iterate_as, is_scitype=X_scitype
                 )
+                target = y_schema if y is not None else getattr(self, "_y_schema", None)
+                if target is not None:
+                    X_schema, X_inner = _align_vectorized_input(
+                        X_inner, X_schema, target
+                    )
             else:
                 X_inner = None
                 X_schema = None
 
+        if y is not None:
+            self._y_metadata = y_metadata
+            self._y_mtype_last_seen = y_metadata["mtype"]
         return X_inner, y_inner, X_schema, y_schema
 
     def _check_X(self, X=None):
