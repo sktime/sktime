@@ -31,6 +31,100 @@ from sktime.utils.validation.forecasting import check_sp
 from sktime.utils.warnings import warn
 
 
+def _get_datetime_freq(index):
+    """Return set or inferred frequency of a DatetimeIndex, None if there is none."""
+    if not isinstance(index, pd.DatetimeIndex):
+        return None
+    if index.freq is not None:
+        return index.freq
+    # pd.infer_freq requires at least 3 time points
+    return pd.infer_freq(index) if len(index) >= 3 else None
+
+
+def _to_nanoseconds(index):
+    """Return time stamps as python integers, which can not overflow."""
+    values = index.to_numpy()
+    unit_ns = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
+    factor = unit_ns[np.datetime_data(values.dtype)[0]]
+    return values.astype("int64").astype(object) * factor
+
+
+def _get_datetime_positions(timestamps, index, freq):
+    """Return signed integer positions of time stamps, counted from start of index.
+
+    Positions are counted on the actual time stamps, as converting to periods
+    miscounts the steps across daylight saving time transitions.
+
+    Parameters
+    ----------
+    timestamps : pd.DatetimeIndex
+        time stamps to locate, can be before, in, or after ``index``
+    index : pd.DatetimeIndex
+        regular index with frequency ``freq``
+    freq : str or pandas offset
+
+    Returns
+    -------
+    positions : np.ndarray of int
+        position of each time stamp, 0 if the time stamp is not on the grid
+    on_grid : np.ndarray of bool
+        whether the time stamp can be reached from ``index`` in steps of ``freq``
+    """
+    # time stamps with and without time zone can not be compared
+    if (timestamps.tz is None) != (index.tz is None):
+        n = len(timestamps)
+        return np.zeros(n, dtype="int64"), np.zeros(n, dtype=bool)
+
+    first = index[:1]
+    offset = pd.tseries.frequencies.to_offset(freq)
+    is_daily = isinstance(offset, (pd.offsets.Day, pd.offsets.Week))
+    is_elapsed = isinstance(offset, pd.offsets.Tick) and not is_daily
+    if index.tz is not None:
+        # steps shorter than a day are counted in elapsed time, others in local time
+        count_tz = "UTC" if is_elapsed else index.tz
+        timestamps = timestamps.tz_convert(count_tz).tz_localize(None)
+        first = first.tz_convert(count_tz).tz_localize(None)
+
+    if is_daily or is_elapsed:
+        # steps of fixed length
+        if is_elapsed:
+            step = offset.nanos
+        else:
+            n_days = 7 if isinstance(offset, pd.offsets.Week) else 1
+            step = offset.n * n_days * 24 * 3600 * 10**9
+        stamps_ns, first_ns = _to_nanoseconds(timestamps), _to_nanoseconds(first)[0]
+        on_grid = (stamps_ns % step == first_ns % step).astype(bool)
+        positions = stamps_ns // step - first_ns // step
+    else:
+        # steps of varying length, e.g., months or business days
+        start = first[0]
+        grid = pd.date_range(start, max(start, timestamps.max()), freq=offset)
+        n_before = 0
+        if timestamps.min() < start:
+            earliest = timestamps.min().normalize() + (start - start.normalize())
+            before = pd.date_range(earliest, start, freq=offset.base)
+            # multiple steps are counted backwards from start
+            before = before[before < start][::-1][offset.n - 1 :: offset.n][::-1]
+            n_before = len(before)
+            grid = before.append(grid)
+        positions = grid.get_indexer(timestamps)
+        on_grid = positions != -1
+        positions = positions - n_before
+
+    return np.where(on_grid, positions, 0).astype("int64"), on_grid
+
+
+def _get_fh_positions(fh, cutoff, index, freq):
+    """Return integer positions of fh and whether they are on the grid of index."""
+    fh_relative = fh.to_pandas()
+    if fh.is_relative and pd.api.types.is_integer_dtype(fh_relative):
+        cutoff_position, _ = _get_datetime_positions(cutoff[-1:], index, freq)
+        positions = fh_relative.to_numpy() + cutoff_position[0]
+        return positions, np.ones(len(positions), dtype=bool)
+    fh_absolute = fh.to_absolute(cutoff).to_pandas()
+    return _get_datetime_positions(fh_absolute, index, freq)
+
+
 class NaiveForecaster(_BaseWindowForecaster):
     """Forecast based on naive assumptions about past trends continuing.
 
@@ -379,6 +473,23 @@ class NaiveForecaster(_BaseWindowForecaster):
         lagger = Lag(1, keep_column_names=True, freq=freq)
 
         expected_index = fh.to_absolute(cutoff).to_pandas()
+        # index used for seasonal pivoting, one entry per element of fh
+        pivot_index = expected_index
+
+        # pivot regular DatetimeIndex by integer position, not by time stamp
+        # conversion to periods requires freq, and loses time of day and time zone
+        inferred_freq = _get_datetime_freq(_y.index) if sp > 1 else None
+        if inferred_freq is not None:
+            positions, on_grid = _get_fh_positions(fh, cutoff, _y.index, inferred_freq)
+            # outside of the observed range, only the season of a position matters
+            # moving it next to that range avoids inexact floats in the pivot
+            n = len(_y)
+            positions = np.where(positions >= n, n + (positions - n) % sp, positions)
+            positions = np.where(positions < 0, positions % sp - sp, positions)
+            pivot_index = pd.Index(positions)
+            _y = _y.reset_index(drop=True)
+            lagger = Lag(1, keep_column_names=True)
+
         if strategy == "last" and sp == 1:
             y_old = lagger.fit_transform(_y)
             y_new = pd.DataFrame(index=expected_index, columns=[0], dtype="float64")
@@ -393,7 +504,7 @@ class NaiveForecaster(_BaseWindowForecaster):
             y_old = _pivot_sp(_y, sp, anchor_side="end")
             y_old = lagger.fit_transform(y_old)
 
-            y_new_mask = pd.Series(index=expected_index, dtype="float64")
+            y_new_mask = pd.Series(index=pivot_index, dtype="float64")
             y_new = _pivot_sp(y_new_mask, sp, anchor=_y, anchor_side="end")
             full_y = pd.concat([y_old, y_new], keys=["a", "b"]).sort_index(level=-1)
             y_filled = full_y.ffill().bfill()
@@ -403,9 +514,13 @@ class NaiveForecaster(_BaseWindowForecaster):
             y_pred = _unpivot_sp(y_pred, template=_y)
 
             # subset to required indices
-            y_pred = y_pred.reindex(expected_index)
+            y_pred = y_pred.reindex(pivot_index)
             # convert to pd.Series from pd.DataFrame
             y_pred = y_pred.iloc[:, 0]
+
+        # time stamps between two steps do not belong to any season
+        if inferred_freq is not None:
+            y_pred = y_pred.where(on_grid)
 
         y_pred.index = expected_index
         y_pred.name = _y.name
