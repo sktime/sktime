@@ -130,6 +130,9 @@ class _DartsRegressionAdapter(BaseForecaster):
         # testing configuration
         # ---------------------
         "tests:vm": True,
+        # Darts cannot fit daily series on pandas 3.1 until the test environment
+        # includes the fix in https://github.com/unit8co/darts/pull/3289.
+        "tests:python_dependencies": ["pandas<3.1"],
         # libs tag is set so child classes get tested if this file changes
         "tests:libs": ["sktime.forecasting.base.adapters._darts"],
     }
@@ -376,10 +379,6 @@ class _DartsRegressionAdapter(BaseForecaster):
         if isinstance(expected_index, pd.PeriodIndex):
             endogenous_point_predictions.index = (
                 endogenous_point_predictions.index.to_period(expected_index.freqstr)
-            )
-        if isinstance(expected_index, pd.RangeIndex):
-            endogenous_point_predictions.index = pd.RangeIndex(
-                start=0, stop=len(endogenous_point_predictions)
             )
         if isinstance(expected_index, pd.DatetimeIndex):
             endogenous_point_predictions.index = pd.date_range(
