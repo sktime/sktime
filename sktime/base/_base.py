@@ -88,6 +88,8 @@ class BaseObject(_HTMLDocumentationLinkMixin, _BaseObject):
         "python_dependencies": None,  # PEP 440 dependency strs, e.g., "pandas>=1.0"
         "env_marker": None,  # PEP 508 environment marker, e.g., "os_name=='posix'"
         "sktime_version": SKTIME_VERSION,  # current sktime version
+        "source_pkg": "sktime",  # root source package for documentation linking
+        "source_pkg_version": None,  # version of source_pkg, defaults to pkg __version__
         # default property tags
         "property:randomness": "deterministic",
         "capability:random_state": False,
