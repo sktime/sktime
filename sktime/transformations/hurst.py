@@ -164,19 +164,33 @@ class HurstExponentTransformer(BaseTransformer):
 
     def _rs_method(self, ts: pd.Series) -> float:
         """Rescaled range (R/S) method for Hurst exponent calculation."""
-        tau = [self._calculate_rs(ts, lag) for lag in self._effective_lags]
-        tau = [t for t in tau if np.isfinite(t)]  # Remove any NaN or infinite values
-        if not tau:
-            raise ValueError("Unable to calculate valid R/S values")
-        return self._fit_hurst(self._effective_lags[: len(tau)], tau)
+        pairs = [
+            (lag, t)
+            for lag in self._effective_lags
+            if np.isfinite(t := self._calculate_rs(ts, lag)) and t > 0
+        ]
+        if len(pairs) < 2:
+            raise ValueError(
+                "Unable to calculate valid R/S values: "
+                f"at least 2 valid lags are required, got {len(pairs)}."
+            )
+        valid_lags, valid_tau = zip(*pairs)
+        return self._fit_hurst(list(valid_lags), list(valid_tau))
 
     def _dfa_method(self, ts: pd.Series) -> float:
         """Detrended Fluctuation Analysis method for Hurst exponent calculation."""
-        tau = [self._calculate_dfa(ts, lag) for lag in self._effective_lags]
-        tau = [t for t in tau if np.isfinite(t)]  # Remove any NaN or infinite values
-        if not tau:
-            raise ValueError("Unable to calculate valid DFA values")
-        return self._fit_hurst(self._effective_lags[: len(tau)], tau)
+        pairs = [
+            (lag, t)
+            for lag in self._effective_lags
+            if np.isfinite(t := self._calculate_dfa(ts, lag)) and t > 0
+        ]
+        if len(pairs) < 2:
+            raise ValueError(
+                "Unable to calculate valid DFA values: "
+                f"at least 2 valid lags are required, got {len(pairs)}."
+            )
+        valid_lags, valid_tau = zip(*pairs)
+        return self._fit_hurst(list(valid_lags), list(valid_tau))
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
         """Calculate rescaled range for a given lag."""
@@ -187,8 +201,10 @@ class HurstExponentTransformer(BaseTransformer):
             - dev_from_mean.rolling(window=lag).min()
         )
         std_ts = ts.rolling(window=lag).std()
-        rs = range_ts / std_ts
-        return np.nanmean(rs)
+        rs = (range_ts / std_ts).dropna()
+        if rs.empty:
+            return np.nan
+        return float(rs.mean())
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
