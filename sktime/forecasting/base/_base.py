@@ -1091,12 +1091,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         implement meaningful pretraining logic. For all other forecasters,
         ``pretrain`` is a no-op that still transitions the state.
 
-        If called when the forecaster is already in the ``"pretrained"`` or
-        ``"fitted"`` state, the internal ``_pretrain_update`` method is called
-        instead, enabling incremental pretraining on additional data batches.
+        If called after ``fit``, fitted state is cleared
+        while pretrained attributes are preserved. If pretrained state exists,
+        pretraining updates it with the new data; otherwise, pretraining starts
+        from scratch.
 
         State change:
-            Changes ``state`` from ``"new"`` to ``"pretrained"``.
+            Changes ``state`` to ``"pretrained"`` regardless of prior state.
 
         Writes to self:
 
@@ -1196,6 +1197,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         _fh = fh
         if fh is not None and not isinstance(fh, ForecastingHorizon):
             _fh = ForecastingHorizon(fh)
+        if (
+            _fh is not None
+            and not _fh.is_relative
+            and self._state == "fitted"
+            and self.cutoff is not None
+        ):
+            _fh = _fh.to_relative(self.cutoff)
 
         return self._pretrain_and_track(y=y_inner, X=X_inner, fh=_fh)
 

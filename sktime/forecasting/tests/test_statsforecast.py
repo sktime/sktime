@@ -11,8 +11,26 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
+from sktime.forecasting.base.adapters._generalised_statsforecast import (
+    _GeneralisedStatsForecastAdapter,
+)
 from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
 from sktime.tests.test_switch import run_test_for_class
+
+
+def test_statsforecast_unsupported_python_does_not_import_native_code():
+    """Construction on unsupported Python must not import native dependencies."""
+
+    class _UnsupportedAdapter(_GeneralisedStatsForecastAdapter):
+        _tags = {"python_version": "<0", "python_dependencies": []}
+
+    with patch.object(_UnsupportedAdapter, "_get_statsforecast_class") as get_class:
+        with pytest.warns(UserWarning, match="python version"):
+            forecaster = _UnsupportedAdapter()
+
+    get_class.assert_not_called()
+    assert not forecaster._support_pred_int
+    assert not forecaster._support_pred_int_in_sample
 
 
 @pytest.mark.skipif(

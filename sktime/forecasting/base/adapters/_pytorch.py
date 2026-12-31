@@ -51,6 +51,13 @@ class BaseDeepNetworkPyTorch(BaseForecaster):
         "capability:multivariate": True,
         "capability:exogenous": False,
         "capability:update": True,
+        "pretrain:fitted_params": [
+            "network",
+            "_criterion",
+            "_optimizer",
+            "_pretrain_pred_len",
+            "n_pretrain_instances_",
+        ],
         # CI and testing tags
         # -------------------
         "tests:vm": True,
