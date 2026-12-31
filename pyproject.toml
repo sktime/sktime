@@ -277,6 +277,7 @@ requires = [
 "sktime.libs.saturn" = ["LICENSE", "models.env", "README.md"]
 sktime = [
   "utils/_estimator_html_repr.css",
+  "utils/_estimator_html_repr.js",
   "*.csv",
   "*.csv.gz",
   "*.arff",
