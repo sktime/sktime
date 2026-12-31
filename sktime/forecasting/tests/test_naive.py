@@ -11,7 +11,7 @@ from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.datatypes._utilities import get_cutoff
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.naive import NaiveForecaster
+from sktime.forecasting.naive import NaiveForecaster, NaiveVariance
 from sktime.forecasting.tests._config import (
     TEST_OOS_FHS,
     TEST_SPS,
@@ -488,3 +488,47 @@ def test_insample_with_numpy_input():
     forecaster.fit(y)
     y_pred = forecaster.predict(np.arange(0, 10))
     assert len(y_pred) == 10
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveVariance), reason="Run if class changed."
+)
+@pytest.mark.parametrize("relative", [True, False])
+@pytest.mark.parametrize("cov", [True, False])
+def test_naive_variance_horizon_alignment(relative, cov):
+    """Check one-step errors in sample and h-step errors beyond the cutoff."""
+    y = pd.Series(np.arange(7.0), index=pd.RangeIndex(10, 17))
+    steps = np.array([-1, 0, 1, 2, 5])
+    errors = np.array([1, 1, 1, 2, 5])
+    dates = y.index[-1] + steps
+    fh = ForecastingHorizon(steps if relative else dates, is_relative=relative)
+    model = NaiveVariance(NaiveForecaster(), initial_window=2)
+    model.fit(y, fh=fh if relative else None)
+
+    result = model.predict_var(fh=fh, cov=cov)
+
+    np.testing.assert_array_equal(result.index, dates)
+    if cov:
+        np.testing.assert_array_equal(result.columns, dates)
+        np.testing.assert_allclose(result, np.outer(errors, errors))
+    else:
+        np.testing.assert_allclose(result.iloc[:, 0], errors**2)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(NaiveVariance), reason="Run if class changed."
+)
+@pytest.mark.parametrize("relative", [True, False])
+def test_naive_variance_quantiles_at_cutoff(relative):
+    """The last observation has a one-step prediction with finite quantiles."""
+    from scipy.stats import norm
+
+    y = pd.Series(np.arange(7.0), index=pd.RangeIndex(10, 17))
+    fh = ForecastingHorizon([0] if relative else [16], is_relative=relative)
+    model = NaiveVariance(NaiveForecaster(), initial_window=2).fit(y)
+    alpha = [0.1, 0.9]
+
+    result = model.predict_quantiles(fh=fh, alpha=alpha)
+
+    np.testing.assert_array_equal(result.index, [16])
+    np.testing.assert_allclose(result.iloc[0], 5 + norm.ppf(alpha))
