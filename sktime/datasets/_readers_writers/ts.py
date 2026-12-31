@@ -810,6 +810,8 @@ def write_dataframe_to_tsfile(
     else:  # Write by iterating over dataframe
         if class_value_list is not None and class_label is None:
             class_label = np.unique(class_value_list)
+        if any(len(series) == 0 for _, dim in data.items() for series in dim):
+            raise ValueError("Empty series cannot be written to a ts file.")
         file = _write_header(
             path,
             problem_name,
@@ -822,12 +824,16 @@ def write_dataframe_to_tsfile(
         )
         n_cases, n_dimensions = data.shape
         for i in range(0, n_cases):
+            case = []
             for j in range(0, n_dimensions):
-                series = data.iloc[i, j]
-                for k in range(0, series.size - 1):
-                    file.write(f"{series[k]},")
-                file.write(f"{series[series.size - 1]}:")
-            file.write(f"{class_value_list[i]}\n")
+                series = np.asarray(data.iloc[i, j])
+                case.append(",".join(f"{value}" for value in series))
+            if class_value_list is not None:
+                case.append(f"{class_value_list[i]}")
+            elif class_label is not None:
+                case.append(missing_values)
+            file.write(":".join(case) + "\n")
+        file.close()
 
 
 def write_ndarray_to_tsfile(
@@ -982,6 +988,15 @@ def write_panel_to_tsfile(
             comment=header,
         )
     else:
+        # the conversion would drop empty series and shift the labels
+        if data_metadata["is_empty"]:
+            raise ValueError("Empty series cannot be written to a ts file.")
+        data = convert_to(
+            data,
+            to_type="nested_univ",
+            as_scitype="Panel",
+            store_behaviour="freeze",
+        )
         write_dataframe_to_tsfile(
             data,
             path,
