@@ -46,3 +46,18 @@ def test_combined_distance_existing_reductions(operation, expected):
     components = [ConstantPwTrafoPanel(c) for c in [2, 4, 9]]
     result = CombinedDistance(components, operation=operation).transform(X)
     assert_allclose(result, np.full((2, 2), expected))
+
+
+@pytest.mark.parametrize(
+    "n_instances, n_instances_2", [(0, 3), (2, 0), (0, 0), (0, None)]
+)
+@pytest.mark.parametrize("operation", [np.sum, np.median, _range])
+def test_combined_distance_callable_empty_panels(n_instances, n_instances_2, operation):
+    """Scalar callbacks preserve empty square and rectangular distance matrices."""
+    X = np.zeros((n_instances, 1, 4))
+    X2 = None if n_instances_2 is None else np.zeros((n_instances_2, 1, 4))
+    components = [ConstantPwTrafoPanel(c) for c in [2, 4, 9]]
+    result = CombinedDistance(components, operation=operation).transform(X, X2)
+    expected_n = n_instances if n_instances_2 is None else n_instances_2
+    assert result.shape == (n_instances, expected_n)
+    assert result.size == 0

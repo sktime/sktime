@@ -224,6 +224,9 @@ class CombinedDistance(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel)
             distmat = operation.reduce(distmat_stack)
         elif operation in (np.mean, np.min, np.max):
             distmat = operation(distmat_stack, axis=0)
+        elif 0 in distmat_stack.shape[1:]:
+            # There are no series pairs on which to call a scalar reducer.
+            distmat = np.empty(distmat_stack.shape[1:], dtype=distmat_stack.dtype)
         else:
             distmat = np.apply_along_axis(operation, 0, distmat_stack)
 
