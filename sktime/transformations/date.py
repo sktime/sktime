@@ -273,7 +273,7 @@ class DateTimeFeatures(BaseTransformer):
             if self.ts_freq is not None:
                 supported = _get_supported_calendar(self.ts_freq, DUMMIES=self.dummies)
                 if not all(
-                    elem in supported["dummy"] for elem in self.manual_selection
+                    elem in supported["dummy"].values for elem in self.manual_selection
                 ):
                     warnings.warn(
                         "Level of selected dummy variable "

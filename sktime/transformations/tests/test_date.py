@@ -423,3 +423,31 @@ def test_fit_transform_no_warnings():
         warnings.simplefilter("always")
         transformer.fit_transform(y)
         assert len(w) == 0
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_manual_selection_no_warning_if_supported_by_ts_freq():
+    """Test that no warning is raised if ts_freq supports the selected feature."""
+    y = load_airline()
+    transformer = DateTimeFeatures(
+        ts_freq="M", manual_selection=["year", "month_of_year"]
+    )
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        transformer.fit_transform(y)
+        assert not any("Level of selected dummy" in str(x.message) for x in w)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DateTimeFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_manual_selection_warns_if_not_supported_by_ts_freq():
+    """Test that a warning is raised if ts_freq does not support the feature."""
+    y = load_airline()
+    transformer = DateTimeFeatures(ts_freq="M", manual_selection=["day_of_week"])
+    with pytest.warns(UserWarning, match="Level of selected dummy"):
+        transformer.fit_transform(y)
