@@ -55,11 +55,9 @@ class SlidingGreedySplitter(BaseSplitter):
 
     >>> ts = np.arange(10)
     >>> splitter = SlidingGreedySplitter(train_size=4, test_size=2, folds=2)
-    >>> list(splitter.split(ts))  # doctest: +SKIP
-    [
-        (array([2, 3, 4, 5]), array([6, 7])),
-        (array([4, 5, 6, 7]), array([8, 9]))
-    ]
+    >>> list(splitter.split(ts))  # doctest: +NORMALIZE_WHITESPACE
+    [(array([2, 3, 4, 5]), array([6, 7])),
+     (array([4, 5, 6, 7]), array([8, 9]))]
     """
 
     _tags = {"split_hierarchical": True}
