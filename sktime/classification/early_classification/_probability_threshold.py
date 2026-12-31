@@ -131,8 +131,10 @@ class ProbabilityThresholdEarlyClassifier(BaseClassifier):
         # remove duplicates
         self._classification_points = list(set(self._classification_points))
         self._classification_points.sort()
-        # remove classification points that are less than 3 time stamps
-        self._classification_points = [i for i in self._classification_points if i >= 3]
+        # keep only usable points within the observed training series
+        self._classification_points = [
+            i for i in self._classification_points if 3 <= i <= series_length
+        ]
         # make sure the full series length is included
         if self._classification_points[-1] != series_length:
             self._classification_points.append(series_length)
