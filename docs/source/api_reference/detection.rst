@@ -43,6 +43,7 @@ Change Point Detection
     :template: class.rst
 
     crops.CROPS
+    mmd.MMDCPD
     moving_window.MovingWindow
     pelt.PELT
     seeded_binseg.SeededBinarySegmentation
