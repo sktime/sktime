@@ -316,9 +316,10 @@ class ThetaForecaster(ExponentialSmoothing):
         index = pd.MultiIndex.from_product([var_names, alpha])
         pred_quantiles = pd.DataFrame(columns=index)
 
-        sem = self.sigma_ * np.sqrt(
-            self.fh.to_relative(self.cutoff) * self.initial_level_**2 + 1
-        )
+        # In-sample fitted values use the residual scale. Only future horizons
+        # accumulate additional forecast uncertainty.
+        steps_ahead = np.maximum(fh.to_relative(self.cutoff).to_numpy(), 0)
+        sem = self.sigma_ * np.sqrt(steps_ahead * self.initial_level_**2 + 1)
 
         y_pred = self._predict(fh, X)
 

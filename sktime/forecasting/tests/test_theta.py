@@ -7,6 +7,7 @@ __author__ = ["big-o", "kejsitake", "ciaran-g"]
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 from sktime.datasets import load_airline
 from sktime.forecasting.tests._config import TEST_OOS_FHS
@@ -38,6 +39,40 @@ def test_predictive_performance_on_airline():
     y_pred = f.predict(fh=fh)
 
     np.testing.assert_allclose(y_pred, y_test, rtol=0.05)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ThetaForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("is_relative", [True, False])
+def test_theta_interval_with_in_sample_horizon(is_relative):
+    """Use fitted residual scale for historical points in a mixed horizon."""
+    t = np.arange(24)
+    index = pd.period_range("2000-01", periods=len(t), freq="M")
+    y = pd.Series(100 + 2 * t + 10 * np.sin(t * np.pi / 6), index=index, name="y")
+    f = ThetaForecaster(deseasonalize=False).fit(y)
+
+    expected_index = pd.PeriodIndex(
+        ["2000-04", "2001-08", "2001-12", "2002-01", "2002-03"], freq="M"
+    )
+    fh = [-20, -4, 0, 1, 3] if is_relative else expected_index
+    point = f.predict(fh=fh)
+    intervals = f.predict_interval(fh=fh, coverage=0.9)
+
+    pd.testing.assert_index_equal(intervals.index, expected_index)
+    expected_scale = f.sigma_ * np.array(
+        [
+            1,
+            1,
+            1,
+            np.sqrt(1 + f.initial_level_**2),
+            np.sqrt(1 + 3 * f.initial_level_**2),
+        ]
+    )
+    half_width = norm.ppf(0.95) * expected_scale
+    np.testing.assert_allclose(intervals[("y", 0.9, "lower")], point - half_width)
+    np.testing.assert_allclose(intervals[("y", 0.9, "upper")], point + half_width)
 
 
 @pytest.mark.skipif(
