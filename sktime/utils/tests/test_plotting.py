@@ -341,7 +341,7 @@ def test_univariate_plots_output_type(y_airline, plot_func):
     or not _check_soft_dependencies("matplotlib", severity="none"),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-@pytest.mark.parametrize("lags", [2, (1, 2, 3)])
+@pytest.mark.parametrize("lags", [2, [2], (2,), np.array([2]), (1, 2, 3)])
 @pytest.mark.parametrize("suptitle", ["Lag Plot", None])
 def test_plot_lags_arguments(y_airline, lags, suptitle):
     """Tests whether plot_lags run with different input arguments."""
@@ -354,7 +354,9 @@ def test_plot_lags_arguments(y_airline, lags, suptitle):
 
     series_to_plot = y_airline
 
-    plot_lags(series_to_plot, lags=lags, suptitle=suptitle)
+    fig, axes = plot_lags(series_to_plot, lags=lags, suptitle=suptitle)
+    assert isinstance(fig, plt.Figure)
+    assert isinstance(axes, np.ndarray)
     plt.gcf().canvas.draw_idle()
     plt.close()
 
