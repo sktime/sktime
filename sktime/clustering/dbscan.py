@@ -33,7 +33,7 @@ class TimeSeriesDBSCAN(BaseClusterer):
 
     Parameters
     ----------
-    distance : str, sktime pairwise transformer, or callable, optional. default ='dtw'
+    distance : str, sktime pairwise transformer, or callable, optional. default ='euclidean'
         distance measure between time series
 
         * if str, must be one of the following strings:

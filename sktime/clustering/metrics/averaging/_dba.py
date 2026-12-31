@@ -32,7 +32,7 @@ def dba(
         than this value, the Expectation-Maximization procedure stops.
     averaging_distance_metric: str, default='dtw'
         String that is the distance metric to derive the distance alignment path.
-    medoids_distance_metric: str, default='euclidean'
+    medoids_distance_metric: str, default='dtw'
         String that is the distance metric to use with medoids
     precomputed_medoids_pairwise_distance: np.ndarray (of shape (len(X), len(X)),
                 default=None

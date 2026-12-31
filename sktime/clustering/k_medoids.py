@@ -20,7 +20,7 @@ class TimeSeriesKMedoids(BaseTimeSeriesLloyds):
         The number of clusters to form as well as the number of
         centroids to generate.
     init_algorithm: str, np.ndarray (3d array of shape (n_clusters, n_dimensions,
-        series_length)), defaults = 'forgy'
+        series_length)), defaults = 'random'
         Method for initializing cluster centers or an array of initial cluster centers.
         If string, any of the following strings are valid:
             ['kmeans++', 'random', 'forgy'].
@@ -36,7 +36,7 @@ class TimeSeriesKMedoids(BaseTimeSeriesLloyds):
         Number of times the k-means algorithm will be run with different
         centroid seeds. The final result will be the best output of n_init
         consecutive runs in terms of inertia.
-    max_iter: int, defaults = 30
+    max_iter: int, defaults = 300
         Maximum number of iterations of the k-means algorithm for a single
         run.
     tol: float, defaults = 1e-6
