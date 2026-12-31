@@ -921,7 +921,11 @@ def from_nested_to_3d_numpy(X):
 
 
 def from_nested_to_3d_numpy_adp(obj, store=None):
-    return from_nested_to_3d_numpy(X=obj)
+    res = from_nested_to_3d_numpy(X=obj)
+    if isinstance(store, dict):
+        store["columns"] = obj.columns
+
+    return res
 
 
 convert_dict[("nested_univ", "numpy3D", "Panel")] = from_nested_to_3d_numpy_adp
@@ -982,7 +986,15 @@ def from_3d_numpy_to_nested(X, column_names=None, cells_as_numpy=False):
 
 
 def from_3d_numpy_to_nested_adp(obj, store=None):
-    return from_3d_numpy_to_nested(X=obj)
+    column_names = None
+    if (
+        isinstance(store, dict)
+        and "columns" in store.keys()
+        and len(store["columns"]) == obj.shape[1]
+    ):
+        column_names = store["columns"]
+
+    return from_3d_numpy_to_nested(X=obj, column_names=column_names)
 
 
 convert_dict[("numpy3D", "nested_univ", "Panel")] = from_3d_numpy_to_nested_adp
