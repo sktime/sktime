@@ -87,7 +87,7 @@ def random_partition(n, k=2, seed=42):
     k : int, optional, default=2
         number of sets to partition into
     seed : int
-        random seed, used in random.shuffle
+        random seed, used in a local random generator
 
     Returns
     -------
@@ -98,9 +98,9 @@ def random_partition(n, k=2, seed=42):
         elements of elements of `parts` are in no particular order
         `parts` is sampled uniformly at random, subject to the above properties
     """
-    random.seed(seed)
+    rng = random.Random(seed)
     idx = list(range(n))
-    random.shuffle(idx)
+    rng.shuffle(idx)
 
     parts = []
     for i in range(k):

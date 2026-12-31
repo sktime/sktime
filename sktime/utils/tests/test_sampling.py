@@ -1,5 +1,7 @@
 """Testing sampling utilities."""
 
+import random
+
 import numpy as np
 import pytest
 
@@ -78,3 +80,14 @@ def test_stratified_resample():
     unique_test_new, counts_test_new = np.unique(new_testy, return_counts=True)
     assert list(counts_train_new) == list(counts_train)
     assert list(counts_test_new) == list(counts_test)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.utils.sampling"]),
+    reason="Run if the sampling module has changed.",
+)
+def test_random_partition_preserves_random_state():
+    """Partitioning should not affect the caller's random sequence."""
+    state = random.getstate()
+    random_partition(10, 3, seed=42)
+    assert random.getstate() == state
