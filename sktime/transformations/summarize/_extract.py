@@ -86,9 +86,6 @@ class PlateauFinder(BaseTransformer):
             if np.isnan(self.value):
                 i = np.where(np.isnan(x), 1, 0)
 
-            elif np.isinf(self.value):
-                i = np.where(np.isinf(x), 1, 0)
-
             else:
                 i = np.where(x == self.value, 1, 0)
 
