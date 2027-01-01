@@ -100,7 +100,6 @@ class RBFTransformer(BaseTransformer):
     >>> y_transformed = transformer.fit_transform(y)
     """
 
-    
     _tags = {
         # packaging info
         # --------------
