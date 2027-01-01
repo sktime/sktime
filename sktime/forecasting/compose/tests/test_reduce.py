@@ -887,3 +887,27 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.utils"]),
+    reason="run test only if forecasting or utils module has changed",
+)
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_reduce_irregular_datetime_index_raises_value_error(strategy):
+    """Test that reducer predict raises an actionable ValueError on irregular dates.
+
+    Regression test for issue #4159.
+    """
+    dates = pd.date_range("2020-01-01", periods=20, freq="D").delete([5, 10])
+    y = pd.Series(np.arange(len(dates), dtype=float), index=dates)
+    assert y.index.freq is None
+
+    fh = ForecastingHorizon(
+        pd.date_range("2020-01-21", periods=3, freq="D"), is_relative=False
+    )
+    forecaster = make_reduction(LinearRegression(), window_length=5, strategy=strategy)
+    forecaster.fit(y, fh=fh)
+
+    with pytest.raises(ValueError, match="freq=None"):
+        forecaster.predict(fh=fh)
