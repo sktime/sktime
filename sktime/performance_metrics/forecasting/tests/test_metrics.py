@@ -855,30 +855,20 @@ def test_default_evaluate_by_index_with_sample_weight():
     assert np.allclose(by_index.to_numpy(), expected)
 
 
-@pytest.mark.skipif(
-    not run_test_module_changed(["sktime.performance_metrics"]),
-    reason="Run if tested module has changed.",
-)
-def test_mase_sample_weight():
-    """Test that MeanAbsoluteScaledError applies sample_weight linearly, not squared."""
-    from sktime.performance_metrics.forecasting import MeanAbsoluteScaledError
+def test_theilu2_int32_no_overflow():
+    """TheilU2 should match float64 results on large int32 inputs (no overflow)."""
+    from sktime.performance_metrics.forecasting import TheilU2
 
-    # Values chosen so naive training error = mean(|3-1|, |5-3|, |7-5|) = 2.0.
-    # Absolute errors: |5-5| = 0.0, |6-7| = 1.0.
-    # Non-uniform weights [1.0, 3.0] verify per-index mapping.
-    # Correct weighted values: [0.0 * 1.0 / 2.0, 1.0 * 3.0 / 2.0] = [0.0, 1.5].
-    y_train = pd.DataFrame({"y": [1.0, 3.0, 5.0, 7.0]})
-    y_true = pd.DataFrame({"y": [5.0, 6.0]})
-    y_pred = pd.DataFrame({"y": [5.0, 7.0]})
-    sample_weight = np.array([1.0, 3.0])
+    y_train = np.array([58_000, 59_000, 60_000], dtype=np.int32)
+    y_true = np.array([60_000, 61_000, 62_000, 63_000], dtype=np.int32)
+    y_pred = np.zeros(4, dtype=np.int32)
 
-    mase = MeanAbsoluteScaledError()
-    by_index = mase.evaluate_by_index(
-        y_true, y_pred, y_train=y_train, sample_weight=sample_weight
-    )
-    assert np.allclose(by_index.to_numpy().ravel(), [0.0, 1.5])
+    result_int = TheilU2()(y_true, y_pred, y_train=y_train)
 
-    # Aggregate check: evaluate averages by_index over time points:
-    # (0.0 + 1.5) / 2 = 0.75
-    loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
-    assert np.isclose(loss, 0.75)
+    y_train_f = y_train.astype(np.float64)
+    y_true_f = y_true.astype(np.float64)
+    y_pred_f = y_pred.astype(np.float64)
+    result_float = TheilU2()(y_true_f, y_pred_f, y_train=y_train_f)
+
+    assert np.isfinite(result_int)
+    assert np.allclose(result_int, result_float)

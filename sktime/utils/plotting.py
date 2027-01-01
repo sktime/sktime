@@ -302,10 +302,8 @@ def plot_lags(series, lags=1, suptitle=None):
     check_y(series)
 
     if isinstance(lags, int):
-        single_lag = True
         lags = [lags]
     elif isinstance(lags, (tuple, list, np.ndarray)):
-        single_lag = False
     else:
         raise ValueError("`lags should be an integer, tuple, list, or np.ndarray.")
 
@@ -319,13 +317,16 @@ def plot_lags(series, lags=1, suptitle=None):
         sharex=True,
         sharey=True,
     )
-    if single_lag:
-        axes = ax
-        pd.plotting.lag_plot(series, lag=lags[0], ax=axes)
+    # plt.subplots returns a single Axes (not an ndarray) when only one
+    # subplot is created. Always normalize to a flat array of Axes so that
+    # length-1 sequences behave the same as a scalar lag.
+    if not isinstance(ax, np.ndarray):
+        axes = np.array([ax])
     else:
         axes = ax.ravel()
-        for i, val in enumerate(lags):
-            pd.plotting.lag_plot(series, lag=val, ax=axes[i])
+
+    for i, val in enumerate(lags):
+        pd.plotting.lag_plot(series, lag=val, ax=axes[i])
 
     if suptitle is None:
         fig.suptitle(

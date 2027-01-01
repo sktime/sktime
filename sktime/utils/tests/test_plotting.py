@@ -360,6 +360,27 @@ def test_plot_lags_arguments(y_airline, lags, suptitle):
 
 
 @pytest.mark.skipif(
+    not run_test_for_class(plot_lags)
+    or not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("lags", [[2], (2,), np.array([2])])
+def test_plot_lags_single_sequence(y_airline, lags):
+    """Length-1 sequences must not raise (plt.subplots returns a single Axes)."""
+    _check_soft_dependencies("matplotlib")
+
+    import matplotlib
+    import matplotlib.pyplot as plt
+
+    matplotlib.use("agg")
+
+    fig, ax = plot_lags(y_airline, lags=lags)
+    assert fig is not None
+    assert ax is not None
+    plt.close()
+
+
+@pytest.mark.skipif(
     not run_test_for_class(plot_correlations)
     or not _check_soft_dependencies("matplotlib", severity="none"),
     reason="run test only if softdeps are present and incrementally (if requested)",
