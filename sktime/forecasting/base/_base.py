@@ -455,6 +455,12 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # if remember_data is True, update internal X/y also
         self._update_y_X(y_inner, X_inner)
 
+        # remember the column order of X, so predict can align a reordered X
+        if X is not None and hasattr(X, "columns") and X.columns.is_unique:
+            self._X_columns_ = list(X.columns)
+        else:
+            self._X_columns_ = None
+
         # check forecasting horizon and coerce to ForecastingHorizon object
         fh = self._check_fh(fh)
 
@@ -1822,6 +1828,20 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         """
         if X is None and y is None:
             return None, None, None, None
+
+        # align X to the column order seen in fit, if the columns are the same
+        # set but in a different order, see issue #12697
+        X_columns_fit = getattr(self, "_X_columns_", None)
+        if (
+            X is not None
+            and X_columns_fit is not None
+            and hasattr(X, "columns")
+            and X.columns.is_unique
+            and len(X.columns) == len(X_columns_fit)
+            and list(X.columns) != X_columns_fit
+            and set(X.columns) == set(X_columns_fit)
+        ):
+            X = X[X_columns_fit]
 
         def _most_complex_scitype(scitypes, smaller_equal_than=None):
             """Return most complex scitype in a list of str."""
