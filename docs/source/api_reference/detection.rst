@@ -31,6 +31,7 @@ Composition
     DetectorPipeline
     UpdateRefitsEveryDetector
     DetectorAsTransformer
+    StreamCalibrateFPR
 
 
 Change Point Detection
@@ -115,6 +116,14 @@ Reduction to Tabular Anomaly Detection
     :template: class.rst
 
     PyODDetector
+
+.. currentmodule:: sktime.detection.reduce
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    ReducerPretrainDetector
 
 Naive Baselines
 ^^^^^^^^^^^^^^^
