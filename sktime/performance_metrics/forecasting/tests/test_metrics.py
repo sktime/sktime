@@ -11,6 +11,36 @@ from skbase.utils.dependencies import _check_estimator_deps
 from sktime.tests.test_switch import run_test_module_changed
 
 
+@pytest.mark.parametrize(
+    "dtype, actual, predicted, expected",
+    [
+        ("uint8", [10, 5], [7, 6], [-3, 1]),
+        ("int8", [-100, 100], [100, -99], [200, -199]),
+        ("uint64", [2**63 + 1, 0], [2**63, 2], [-1, 2]),
+    ],
+)
+def test_mean_bias_integer_residuals(dtype, actual, predicted, expected):
+    """Subtract integer forecasts without wraparound or losing small differences."""
+    from sktime.performance_metrics.forecasting import MeanBias
+
+    y_true = np.array(actual, dtype=dtype)
+    y_pred = np.array(predicted, dtype=dtype)
+    metric = MeanBias()
+    np.testing.assert_allclose(metric.evaluate_by_index(y_true, y_pred), expected)
+    assert metric(y_true, y_pred) == np.mean(expected)
+
+
+def test_mean_bias_mixed_columns():
+    """Preserve fractional errors alongside unsigned integer errors."""
+    from sktime.performance_metrics.forecasting import MeanBias
+
+    y_true = pd.DataFrame({"count": np.uint8([10, 5]), "rate": [0.5, 0.25]})
+    y_pred = pd.DataFrame({"count": np.uint8([7, 6]), "rate": [0.25, 0.75]})
+    metric = MeanBias(multioutput="raw_values")
+    result = metric.evaluate_by_index(y_true, y_pred)
+    np.testing.assert_allclose(result, [[-3, -0.25], [1, 0.5]])
+
+
 @pytest.mark.skipif(
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",

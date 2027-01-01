@@ -113,7 +113,17 @@ class MeanBias(BaseForecastingErrorMetric):
         """
         multioutput = self.multioutput
 
-        raw_values = y_pred - y_true
+        # Subtract integer pairs as Python integers to avoid fixed-width overflow.
+        # Casting to float before subtraction can lose differences above 2**53.
+        integer_cols = y_pred.select_dtypes(include="integer").columns.intersection(
+            y_true.select_dtypes(include="integer").columns
+        )
+        if len(integer_cols):
+            as_object = dict.fromkeys(integer_cols, object)
+            raw_values = y_pred.astype(as_object) - y_true.astype(as_object)
+            raw_values = raw_values.astype(dict.fromkeys(integer_cols, float))
+        else:
+            raw_values = y_pred - y_true
         raw_values = self._get_weighted_df(raw_values, **kwargs)
 
         return self._handle_multioutput(raw_values, multioutput)
