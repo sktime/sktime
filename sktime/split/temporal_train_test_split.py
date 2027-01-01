@@ -252,9 +252,17 @@ class TemporalTrainTestSplitter(BaseSplitter):
         all_ix = np.arange(len_y)
 
         if anchor == "end":
-            y_train_ix = all_ix[:-test_size]
-            y_test_ix = all_ix[-test_size:]
-            y_train_ix = y_train_ix[-train_size:]
+            # -0 == 0 in Python, so a plain all_ix[:-test_size] /
+            # all_ix[-size:] slice silently takes the wrong end when
+            # test_size or train_size is 0. Use the explicit split point
+            # instead of a negative index so a 0 means "no elements" on
+            # both sides, not "every element".
+            test_start = len_y - test_size
+            y_test_ix = all_ix[test_start:]
+            y_train_region = all_ix[:test_start]
+            y_train_ix = (
+                y_train_region[-train_size:] if train_size else y_train_region[:0]
+            )
         else:  # if anchor == "start"
             y_train_ix = all_ix[:train_size]
             y_test_ix = all_ix[train_size:]
