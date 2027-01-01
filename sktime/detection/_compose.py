@@ -146,6 +146,9 @@ class PenalisedScore(BaseIntervalScorer):
     def min_size(self):
         return self.score.min_size
 
+    def get_min_size(self, p):
+        return self.score.get_min_size(p)
+
     def get_model_size(self, p):
         return self.score.get_model_size(p)
 

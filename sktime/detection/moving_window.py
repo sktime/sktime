@@ -53,7 +53,7 @@ def _transform_moving_window(penalised_score, X, bandwidth):
     """
     n_samples = X.shape[0]
     cuts = _make_extended_moving_window_cuts(
-        n_samples, bandwidth, penalised_score.min_size
+        n_samples, bandwidth, penalised_score.get_min_size(X.shape[1])
     )
     scores = np.repeat(np.nan, n_samples)
     scores[cuts[:, 1]] = penalised_score.evaluate(X, cuts).reshape(-1)
@@ -143,7 +143,8 @@ class MovingWindow(BaseDetector):
     penalty : float, np.ndarray, or None, default=None
         Penalty value.
     bandwidth : int or list of int, default=20
-        Window half-width(s).
+        Window half-width(s). Must be at least the minimum interval size of
+        ``change_score``, which can depend on the number of columns in the data.
     selection_method : str, default="local_optimum"
         ``"local_optimum"`` or ``"detection_length"``.
     min_detection_fraction : float, default=0.2
@@ -250,6 +251,13 @@ class MovingWindow(BaseDetector):
             min_length_name="2*max(bandwidth)",
         )
         X_arr = as_2d_array(X_df)
+
+        # each side of a window has at most bandwidth samples
+        check_larger_than(
+            self._penalised_score.get_min_size(X_arr.shape[1]),
+            min(self._bandwidth),
+            "bandwidth",
+        )
 
         scores = _transform_multiple_moving_window(
             self._penalised_score, X_arr, self._bandwidth

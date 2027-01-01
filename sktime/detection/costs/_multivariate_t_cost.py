@@ -467,6 +467,10 @@ class MultivariateTCost(BaseCost):
     def min_size(self):
         return None
 
+    def get_min_size(self, p):
+        # with p or fewer samples, the sample covariance matrix is singular
+        return p + 1
+
     def get_model_size(self, p):
         return 1 + p + p * (p + 1) // 2
 
