@@ -598,3 +598,17 @@ def test_pretrain_respects_preexisting_attrs():
     msg = "pretrain should not misclassify preexisting attrs as set by pretrain"
     assert len(forecaster._pretrained_attrs) == 0, msg
     assert len(forecaster.get_pretrained_params()) == 0, msg
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.base", "sktime.forecasting.base"]),
+    reason="run only if base or forecasting base module has changed",
+)
+def test_predict_proba_default_index_numpy_y():
+    """Test that default predict_proba is indexed by fh if y is a numpy array."""
+    y = 10 + np.random.default_rng(42).standard_normal(80)
+    f = NaiveForecaster().fit(y, fh=[2, 5])
+    pred_proba = f.predict_proba()
+
+    assert list(pred_proba.index) == [81, 84]
+    np.testing.assert_allclose(pred_proba.mean().values, f.predict())
