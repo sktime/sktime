@@ -28,6 +28,19 @@ class PlateauFinder(BaseTransformer):
         Minimum lengths of segments with same value to include.
         If min_length is set to 1, the transformer can be used as a value
         finder.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import pandas as pd
+    >>> from sktime.transformations.summarize import PlateauFinder
+    >>> s = pd.Series([1, np.nan, np.nan, 4, np.nan, np.nan, np.nan])
+    >>> X = pd.DataFrame({"a": [s]})
+    >>> Xt = PlateauFinder(value=np.nan, min_length=2).fit_transform(X)
+    >>> Xt["a_nan_starts"][0].tolist()
+    [1, 4]
+    >>> Xt["a_nan_lengths"][0].tolist()
+    [2, 3]
     """
 
     _tags = {
