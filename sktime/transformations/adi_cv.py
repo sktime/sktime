@@ -33,20 +33,26 @@ class ADICVTransformer(BaseTransformer):
     2. Coefficient of Variation squared (CV^2): CV is calculated on non-zero values
     in the time series. Mathematical definition is:
 
-    .. math:: CV2 = \frac{1}{N}\sum_{t=1}^{T} x_t^2 - \left(\frac{1}{N}\sum_{t=1}^{T} x_t\right)^2
+    .. math:: CV^2 = \frac{\sigma^2}{\mu^2}
+
+    where :math:`\sigma` is the population standard deviation and :math:`\mu` is the
+    mean of the non-zero values:
+
+    .. math:: \mu = \frac{1}{N}\sum_{t: x_t \neq 0} x_t, \quad
+              \sigma^2 = \frac{1}{N}\sum_{t: x_t \neq 0} (x_t - \mu)^2
 
     3. Class: Classification of time series on basis of ADI threshold
     and CV^2 threshold.
 
-    For thresholds ``ADI_threshold`` and ``CV2_threshold``, the classes are:
+    For thresholds ``adi_threshold`` and ``cv_threshold``, the classes are:
 
-    1. Smooth: If ``ADI <= adi_threshold`` and ``CV2 <= cv2_threshold``
-    2. Erratic: If ``ADI <= adi_threshold`` and ``CV2 > cv2_threshold``
-    3. Intermittent: If ``ADI > adi_threshold`` and ``cv2 <= cv2_threshold``
-    4. Lumpy: if ``ADI > adi_threshold`` and ``CV2 > cv2_threshold``
+    1. Smooth: If ``ADI <= adi_threshold`` and ``CV2 <= cv_threshold``
+    2. Erratic: If ``ADI <= adi_threshold`` and ``CV2 > cv_threshold``
+    3. Intermittent: If ``ADI > adi_threshold`` and ``CV2 <= cv_threshold``
+    4. Lumpy: if ``ADI > adi_threshold`` and ``CV2 > cv_threshold``
 
     Default values for the thresholds are taken from the paper by Syntetos/Boylan [1].
-    namely, ``adi_threshold = 1.32`` and ``cv2_threshold = 0.49``.
+    namely, ``adi_threshold = 1.32`` and ``cv_threshold = 0.49``.
     They can also be adjusted by passing them as parameters to the transformer.
 
     Parameters
@@ -54,7 +60,7 @@ class ADICVTransformer(BaseTransformer):
     adi_threshold : float (default = 1.32)
         Specifies the ADI threshold utilized for classifying the time series
 
-    cv2_threshold : float (default = 0.49)
+    cv_threshold : float (default = 0.49)
         Specifies the CV2 threshold utilized for classifying the time series
 
     features : list[str] | None (default = ['adi', 'cv2', 'class'])
@@ -65,7 +71,7 @@ class ADICVTransformer(BaseTransformer):
         Allowable values are ('pool', 'trim', and 'ignore'), corresponding to the
         following treatment of leading/trailing zeros:
         pool => L / N
-        trim => (Last N - First N) / N
+        trim => (Last N - First N) / (N - 1)
         ignore => L / (N - 1)
             - where L is the set of All Observations, and N is the set of Non-Zero observations
 
@@ -126,7 +132,7 @@ class ADICVTransformer(BaseTransformer):
             Threshold for Average Demand Interval. Defaults to 1.32.
 
         cv_threshold : float, optional
-            Threshold for Variance. Defaults to 0.49.
+            Threshold for Coefficient of Variation squared (CV^2). Defaults to 0.49.
 
         adi_trim_handling : str, optional
             Determines how leading and trailing zeros are handled for ADI.
