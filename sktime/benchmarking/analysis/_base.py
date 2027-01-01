@@ -54,6 +54,7 @@ class BaseBenchmarkAnalyzer(BaseObject):
     def __init__(self, metric=None, lower_is_better=True):
         self.metric = metric
         self.lower_is_better = lower_is_better
+        super().__init__()
 
         # this block has a double purpose:
         # - emit a warning if dependencies are not met, but allow instantiation
@@ -236,7 +237,7 @@ class BaseBenchmarkAnalyzer(BaseObject):
 
         Returns
         -------
-        dict
-            Parameters to construct a test instance.
+        list of dict
+            Parameter sets to construct test instances.
         """
-        return {}
+        return [{}, {"metric": "accuracy", "lower_is_better": False}]
