@@ -50,8 +50,13 @@ def _penalise_scores_linear(scores, penalty_values):
     """
     penalty_slope = penalty_values[1] - penalty_values[0]
     penalty_intercept = penalty_values[0] - penalty_slope
-    penalised = np.maximum(scores - penalty_slope, 0.0) - penalty_intercept
-    return penalised.sum(axis=1)
+    excess = scores - penalty_slope
+    positive_total = np.maximum(excess, 0.0).sum(axis=1)
+    # At least one component is required, as in the nonlinear objective.
+    best_nonempty = np.where(
+        np.any(excess > 0.0, axis=1), positive_total, np.max(excess, axis=1)
+    )
+    return best_nonempty - penalty_intercept
 
 
 def _penalise_scores_nonlinear(scores, penalty_values):
