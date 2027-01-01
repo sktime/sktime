@@ -1091,7 +1091,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             else:
                 raise e
 
-        return pred_dist
+        return self._convert_proba_output_index(pred_dist)
 
     def pretrain(self, y, X=None, fh=None):
         """Pre-train forecaster on panel (global) data.
@@ -2018,6 +2018,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             X = None
             X_scitype = None
             X_promote_to_scitype = None
+            X_requires_vectorization = False
+            requires_vectorization = req_vec_because_rows or req_vec_because_cols
         # end checking X
 
         # compatibility checks between X and y
@@ -2163,23 +2165,34 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             store_behaviour="freeze",
         )
 
+    def _drop_promoted_index_levels(self, idx):
+        """Drop dummy MultiIndex levels added by higher-scitype coercion."""
+        if not isinstance(idx, pd.MultiIndex):
+            return idx
+        y_input_scitype = self._y_metadata["scitype"]
+        if y_input_scitype == "Series":
+            return idx.get_level_values(-1)
+        if y_input_scitype == "Panel" and idx.nlevels > 2:
+            n_drop = idx.nlevels - 2
+            return idx.droplevel(list(range(n_drop)))
+        return idx
+
     def _convert_proba_output_index(self, y_pred):
         """Drop dummy index levels added by higher-scitype coercion."""
         if not self._is_higher_scitype_promoted():
             return y_pred
-        if not isinstance(y_pred, pd.DataFrame) or not isinstance(
-            y_pred.index, pd.MultiIndex
-        ):
-            return y_pred
-
-        y_input_scitype = self._y_metadata["scitype"]
-        if y_input_scitype == "Series":
-            y_pred = y_pred.copy()
-            y_pred.index = y_pred.index.get_level_values(-1)
-        elif y_input_scitype == "Panel" and y_pred.index.nlevels > 2:
-            y_pred = y_pred.copy()
-            n_drop = y_pred.index.nlevels - 2
-            y_pred.index = y_pred.index.droplevel(list(range(n_drop)))
+        if isinstance(y_pred, pd.DataFrame):
+            new_index = self._drop_promoted_index_levels(y_pred.index)
+            if new_index is not y_pred.index:
+                y_pred = y_pred.copy()
+                y_pred.index = new_index
+        elif isinstance(getattr(y_pred, "index", None), pd.MultiIndex):
+            new_index = self._drop_promoted_index_levels(y_pred.index)
+            if new_index is not y_pred.index:
+                if hasattr(y_pred, "set_params"):
+                    y_pred = y_pred.set_params(index=new_index)
+                else:
+                    y_pred.index = new_index
         return y_pred
 
     def _update_X(self, X, enforce_index_type=None):
@@ -2700,13 +2713,14 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         be overwritten by subclasses to implement more efficient updating algorithms
         when available.
         """
-        # preserve outer input metadata/store since y passed here is already y_inner
+        # preserve outer input metadata/store; call private _update/_predict directly
+        # so already-converted (y_inner, X_inner) are not revalidated as outer inputs
         mtype_last_seen = self._y_mtype_last_seen
         y_metadata = self._y_metadata
         converter_store_y = self._converter_store_y.copy()
         try:
-            self.update(y=y, X=X, update_params=update_params)
-            y_pred = self.predict(fh=fh, X=X)
+            self._update(y=y, X=X, update_params=update_params)
+            y_pred = self._predict(fh=fh, X=X)
         finally:
             self._y_mtype_last_seen = mtype_last_seen
             self._y_metadata = y_metadata
@@ -2771,23 +2785,37 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         y_first_index = get_cutoff(y, return_index=True, reverse_order=True)
         self_copy._set_cutoff(_shift(y_first_index, by=-1, return_index=True))
 
+        # preserve outer input metadata/store for in-place reset_forecaster=False
+        mtype_last_seen = self._y_mtype_last_seen
+        y_metadata = self._y_metadata
+        converter_store_y = self._converter_store_y.copy()
+
         # iterate over data
-        for new_window, _ in cv.split(y):
-            y_new = y.iloc[new_window]
+        try:
+            for new_window, _ in cv.split(y):
+                y_new = y.iloc[new_window]
 
-            # we use `update_predict_single` here
-            #  this updates the forecasting horizon
-            y_pred = self_copy.update_predict_single(
-                y=y_new,
-                fh=fh,
-                X=X,
-                update_params=update_params,
-            )
-            y_preds.append(y_pred)
-            cutoffs.append(self_copy.cutoff)
+                # we use `update_predict_single` here
+                #  this updates the forecasting horizon
+                y_pred = self_copy.update_predict_single(
+                    y=y_new,
+                    fh=fh,
+                    X=X,
+                    update_params=update_params,
+                )
+                self._y_mtype_last_seen = mtype_last_seen
+                self._y_metadata = y_metadata
+                self._converter_store_y = converter_store_y.copy()
 
-            for i in range(len(y_preds)):
-                y_preds[i] = self._convert_output_y(y_preds[i])
+                y_preds.append(y_pred)
+                cutoffs.append(self_copy.cutoff)
+
+                for i in range(len(y_preds)):
+                    y_preds[i] = self._convert_output_y(y_preds[i])
+        finally:
+            self._y_mtype_last_seen = mtype_last_seen
+            self._y_metadata = y_metadata
+            self._converter_store_y = converter_store_y
         return _format_moving_cutoff_predictions(y_preds, cutoffs)
 
     def _get_varnames(self):

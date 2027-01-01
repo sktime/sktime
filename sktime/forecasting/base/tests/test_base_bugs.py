@@ -452,3 +452,145 @@ def test_forecaster_higher_scitype_coercion_panel_exog_multivariate_proba():
     assert len(y_panel_pred) == 4
     pred_var_panel = f_hier.predict_var()
     assert pred_var_panel.index.nlevels == 2
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+def test_forecaster_higher_scitype_coercion_edge_cases():
+    """Regression test for #7093 edge cases: ignored X, mixed X/y, inplace, proba."""
+    import numpy as np
+    import pandas as pd
+
+    from sktime.base._proba._normal import Normal
+    from sktime.datatypes import check_is_mtype, update_data
+    from sktime.forecasting.base import BaseForecaster
+    from sktime.split import ExpandingWindowSplitter
+    from sktime.utils._testing.panel import _make_panel
+
+    class _BasePanelHelper(BaseForecaster):
+        _tags = {
+            "capability:multivariate": True,
+            "capability:exogenous": False,
+            "capability:update": True,
+            "requires-fh-in-fit": False,
+            "y_inner_mtype": ["pd-multiindex", "pd_multiindex_hier"],
+        }
+
+        def _fit(self, y, X=None, fh=None):
+            self._inner_fit_y = y.copy()
+            return self
+
+        def _update(self, y, X=None, update_params=True):
+            if update_params:
+                self._inner_fit_y = update_data(self._inner_fit_y, y)
+            return self
+
+        def _predict(self, fh, X=None):
+            abs_idx = fh.to_absolute_index(self.cutoff)
+            n_levels = self._inner_fit_y.index.nlevels - 1
+            groups = []
+            for key, grp in self._inner_fit_y.groupby(level=list(range(n_levels))):
+                key_tuple = key if isinstance(key, tuple) else (key,)
+                val = grp.iloc[-1].values
+                mi = pd.MultiIndex.from_tuples(
+                    [(*key_tuple, t) for t in abs_idx],
+                    names=self._inner_fit_y.index.names,
+                )
+                groups.append(
+                    pd.DataFrame(
+                        np.tile(val, (len(abs_idx), 1)),
+                        index=mi,
+                        columns=self._inner_fit_y.columns,
+                    )
+                )
+            return pd.concat(groups)
+
+    # 1. Ignored Panel X must not block Panel->Hierarchical promotion when exog=False
+    class _HierNoExog(_BasePanelHelper):
+        _tags = {
+            "capability:exogenous": False,
+            "y_inner_mtype": "pd_multiindex_hier",
+        }
+
+    yp = _make_panel(n_instances=2, n_timepoints=6, random_state=42)
+    f_no_exog = _HierNoExog().fit(yp, X=yp, fh=[1, 2])
+    assert check_is_mtype(f_no_exog._inner_fit_y, "pd_multiindex_hier")
+    y_no_exog_pred = f_no_exog.predict(X=yp)
+    assert check_is_mtype(y_no_exog_pred, "pd-multiindex")
+    assert y_no_exog_pred.index.nlevels == 2
+
+    # 2. Panel inner y with default Series inner X in update_predict_single
+    class _PanelYSeriesX(_BasePanelHelper):
+        _tags = {
+            "capability:exogenous": True,
+            "y_inner_mtype": "pd-multiindex",
+            "X_inner_mtype": "pd.DataFrame",
+        }
+
+    idx = pd.period_range("2020-01", periods=6, freq="M")
+    idx_new = pd.period_range("2020-07", periods=2, freq="M")
+    y_ser = pd.Series(np.arange(1.0, 7.0), index=idx, name="target")
+    X_tr = pd.DataFrame({"x": np.arange(6.0)}, index=idx)
+    y_new = pd.Series([7.0, 8.0], index=idx_new, name="target")
+    X_new = pd.DataFrame({"x": [6.0, 7.0]}, index=idx_new)
+
+    f_sep = _PanelYSeriesX().fit(y_ser, X=X_tr, fh=[1, 2])
+    f_sep.update(y_new, X=X_new, update_params=True)
+    pred_sep = f_sep.predict(X=X_new)
+
+    f_ups = _PanelYSeriesX().fit(y_ser, X=X_tr, fh=[1, 2])
+    pred_ups = f_ups.update_predict_single(y_new, fh=[1, 2], X=X_new)
+    assert isinstance(pred_ups, pd.Series)
+    assert pred_ups.name == "target"
+    np.testing.assert_allclose(pred_ups.values, pred_sep.values)
+
+    # 3. update_predict with reset_forecaster=False preserves outer metadata/scitype
+    y_new3 = pd.Series(
+        [7.0, 8.0, 9.0],
+        index=pd.period_range("2020-07", periods=3, freq="M"),
+        name="target",
+    )
+    f_sp = _BasePanelHelper().fit(y_ser, fh=1)
+    pred_sp = f_sp.update_predict(
+        y_new3,
+        cv=ExpandingWindowSplitter(fh=1, initial_window=1),
+        reset_forecaster=False,
+    )
+    assert isinstance(pred_sp, pd.Series)
+    assert pred_sp.name == "target"
+    assert not isinstance(pred_sp.index, pd.MultiIndex)
+    assert f_sp._y_metadata["mtype"] == "pd.Series"
+    np.testing.assert_allclose(pred_sp.values, [7.0, 8.0])
+
+    yp_new = _make_panel(n_instances=2, n_timepoints=3, random_state=99)
+    max_t = yp.index.get_level_values(-1).max()
+    new_t = pd.RangeIndex(max_t + 1, max_t + 4)
+    yp_new.index = pd.MultiIndex.from_product(
+        [yp.index.get_level_values(0).unique(), new_t], names=yp.index.names
+    )
+    f_ph = _HierNoExog().fit(yp, fh=1)
+    pred_ph = f_ph.update_predict(
+        yp_new,
+        cv=ExpandingWindowSplitter(fh=1, initial_window=1),
+        reset_forecaster=False,
+    )
+    assert check_is_mtype(pred_ph, "pd-multiindex")
+    assert pred_ph.index.nlevels == 2
+    assert f_ph._y_metadata["mtype"] == "pd-multiindex"
+
+    # 4. Native Panel _predict_proba restores 1-level index for Series input
+    class _NativeProbaPanel(_BasePanelHelper):
+        _tags = {"capability:pred_int": True}
+
+        def _predict_proba(self, fh, X=None, marginal=True):
+            p = self._predict(fh, X=X)
+            return Normal(mu=p, sigma=2.0, index=p.index, columns=p.columns)
+
+    f_proba = _NativeProbaPanel().fit(y_ser, fh=[1, 2])
+    pred_dist = f_proba.predict_proba()
+    assert not isinstance(pred_dist.index, pd.MultiIndex)
+    assert list(pred_dist.index) == list(idx_new)
+    np.testing.assert_allclose(pred_dist.mean().values.ravel(), [6.0, 6.0])
+    np.testing.assert_allclose(pred_dist.var().values.ravel(), [4.0, 4.0])
