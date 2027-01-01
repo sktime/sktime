@@ -88,11 +88,7 @@ def test_overlay_dx_parameters():
     y_pred = np.array([1.1, 2.1, 2.9, 4.1, 4.9])
 
     # Test with custom tolerance range
-    metric = OverlayDX(
-        min_percentage=0.5,
-        max_percentage=50.0,
-        step=0.5
-    )
+    metric = OverlayDX(min_percentage=0.5, max_percentage=50.0, step=0.5)
     score = metric(y_true, y_pred)
 
     assert isinstance(score, (int, float, np.number))
@@ -155,3 +151,91 @@ def test_overlay_dx_weighted_multioutput():
 
     assert isinstance(score, (int, float, np.number))
     assert 0.0 <= score <= 100.0
+
+
+def test_overlay_dx_int8_does_not_overflow():
+    """Test int8 inputs convert to float without overflowing range or differences."""
+    y_true = np.array([-100, 100], dtype=np.int8)
+    y_pred = np.array([-99, 99], dtype=np.int8)
+
+    score = overlay_dx_score(y_true, y_pred)
+    assert np.isclose(score, 99.64965, atol=1e-4)
+
+    by_index = OverlayDX().evaluate_by_index(y_true, y_pred)
+    assert np.allclose(by_index.values, [99.64965, 99.64965], atol=1e-4)
+
+
+def test_overlay_dx_by_index_uses_configured_tolerance_grid():
+    """Test evaluate_by_index honors min_percentage, max_percentage, and step."""
+    y_true = np.array([0.0, 1.0])
+    y_pred = np.array([0.75, 1.75])
+
+    metric = OverlayDX(max_percentage=50.0)
+    assert metric(y_true, y_pred) == 0.0
+    by_index = metric.evaluate_by_index(y_true, y_pred)
+    assert np.allclose(by_index.values, [0.0, 0.0])
+
+
+def test_overlay_dx_nan_raises():
+    """Test NaN values in y_true or y_pred raise ValueError."""
+    y_valid = np.array([1.0, 2.0, 3.0])
+    y_nan = np.array([1.0, np.nan, 3.0])
+
+    with pytest.raises(ValueError, match="NaN"):
+        overlay_dx_score(y_nan, y_valid)
+
+    with pytest.raises(ValueError, match="NaN"):
+        overlay_dx_score(y_valid, y_nan)
+
+    with pytest.raises(ValueError, match="NaN"):
+        OverlayDX().evaluate_by_index(y_nan, y_valid)
+
+
+@pytest.mark.parametrize("step", [0.6, 30.0])
+def test_overlay_dx_threshold_grid_stays_within_bounds(step):
+    """Test non-divisible steps clamp cleanly to max_percentage."""
+    y_true = np.array([0.0, 1.0])
+    y_pred = np.array([0.0, 1.0])
+    score = overlay_dx_score(y_true, y_pred, step=step)
+    assert np.isclose(score, 100.0)
+
+
+@pytest.mark.parametrize("bounds", [(50.0, 50.0), (100.0, 50.0)])
+def test_overlay_dx_invalid_bounds_raises(bounds):
+    """Test empty or reversed percentage intervals raise ValueError."""
+    min_pct, max_pct = bounds
+    with pytest.raises(ValueError, match="min_percentage"):
+        overlay_dx_score(
+            np.array([0.0, 1.0]),
+            np.array([0.0, 1.0]),
+            min_percentage=min_pct,
+            max_percentage=max_pct,
+        )
+
+
+def test_overlay_dx_sample_weight_and_multioutput_variants():
+    """Test sample_weight, ndarray/tuple multioutput, and list inputs."""
+    y_true = np.array([0.0, 1.0])
+    y_pred = np.array([0.0, 3.0])
+    w = [1.0, 0.0]
+
+    assert np.isclose(overlay_dx_score(y_true, y_pred, sample_weight=w), 100.0)
+    assert np.isclose(OverlayDX(sample_weight=w)(y_true, y_pred), 100.0)
+    assert np.isclose(OverlayDX()(y_true, y_pred, sample_weight=w), 100.0)
+
+    by_idx_ctor = OverlayDX(sample_weight=[0.0, 1.0]).evaluate_by_index(y_true, y_pred)
+    by_idx_call = OverlayDX().evaluate_by_index(
+        y_true, y_pred, sample_weight=[0.0, 1.0]
+    )
+    assert np.allclose(by_idx_ctor.values, by_idx_call.values)
+
+    y_true_mv = np.array([[0.0, 0.0], [1.0, 1.0]])
+    y_pred_mv = np.array([[0.0, 0.0], [1.0, 3.0]])
+    s_list = overlay_dx_score(y_true_mv, y_pred_mv, multioutput=[1.0, 3.0])
+    s_tuple = overlay_dx_score(y_true_mv, y_pred_mv, multioutput=(1.0, 3.0))
+    s_array = overlay_dx_score(y_true_mv, y_pred_mv, multioutput=np.array([1.0, 3.0]))
+    assert np.isclose(s_list, s_tuple)
+    assert np.isclose(s_list, s_array)
+
+    assert np.isclose(overlay_dx_score([0.0, 1.0], [0.0, 1.0]), 100.0)
+    assert np.isclose(overlay_dx_score((0.0, 1.0), (0.0, 1.0)), 100.0)

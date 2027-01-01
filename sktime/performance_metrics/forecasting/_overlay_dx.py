@@ -128,6 +128,67 @@ class OverlayDX(BaseForecastingErrorMetric):
             by_index=by_index,
         )
 
+    def _build_thresholds(self):
+        if not (self.min_percentage < self.max_percentage):
+            raise ValueError(
+                f"min_percentage ({self.min_percentage}) must be strictly less "
+                f"than max_percentage ({self.max_percentage})."
+            )
+        if self.step <= 0:
+            raise ValueError(f"step ({self.step}) must be positive.")
+
+        thresholds = np.arange(
+            self.min_percentage,
+            self.max_percentage,
+            self.step,
+            dtype=float,
+        )
+        if len(thresholds) == 0 or not np.isclose(thresholds[-1], self.max_percentage):
+            thresholds = np.append(thresholds, float(self.max_percentage))
+        return thresholds
+
+    def _resolve_sample_weight_kwargs(self, **kwargs):
+        resolved_kwargs = dict(kwargs)
+        if (
+            resolved_kwargs.get("sample_weight") is None
+            and self.sample_weight is not None
+        ):
+            resolved_kwargs["sample_weight"] = self.sample_weight
+        return resolved_kwargs
+
+    def _compute_per_point_scores(self, y_true_np, y_pred_np):
+        y_true_arr = np.asarray(y_true_np, dtype=float)
+        y_pred_arr = np.asarray(y_pred_np, dtype=float)
+        if np.isnan(y_true_arr).any() or np.isnan(y_pred_arr).any():
+            raise ValueError(
+                "OverlayDX does not support NaN values in y_true or y_pred."
+            )
+
+        was_1d = y_true_arr.ndim == 1
+        if was_1d:
+            y_true_arr = y_true_arr.reshape(-1, 1)
+            y_pred_arr = y_pred_arr.reshape(-1, 1)
+
+        abs_errors = np.abs(y_true_arr - y_pred_arr)
+        value_ranges = np.maximum(np.ptp(y_true_arr, axis=0), 1e-10)
+        thresholds = self._build_thresholds()
+
+        interval_width = float(self.max_percentage - self.min_percentage)
+        aucs = np.zeros(y_true_arr.shape, dtype=float)
+        prev_pct = float(thresholds[0])
+        prev_tol = (prev_pct / 100.0) * value_ranges
+        prev_within = 100.0 * (abs_errors <= prev_tol)
+        for next_pct in thresholds[1:]:
+            next_pct_f = float(next_pct)
+            next_tol = (next_pct_f / 100.0) * value_ranges
+            next_within = 100.0 * (abs_errors <= next_tol)
+            aucs += 0.5 * (prev_within + next_within) * (next_pct_f - prev_pct)
+            prev_pct = next_pct_f
+            prev_within = next_within
+
+        per_point_scores = aucs / interval_width
+        return per_point_scores
+
     def _evaluate_by_index(self, y_true, y_pred, **kwargs):
         """Return the metric evaluated at each time point.
 
@@ -144,25 +205,24 @@ class OverlayDX(BaseForecastingErrorMetric):
         loss : pd.Series or pd.DataFrame
             Calculated metric, by time point.
         """
-        # For by_index evaluation, we compute the metric at each time point
-        # This returns whether each prediction is within tolerance
         multioutput = self.multioutput
+        resolved_kwargs = self._resolve_sample_weight_kwargs(**kwargs)
+        per_point = self._compute_per_point_scores(
+            y_true.values if hasattr(y_true, "values") else y_true,
+            y_pred.values if hasattr(y_pred, "values") else y_pred,
+        )
+        if isinstance(y_true, pd.DataFrame):
+            quality_score = pd.DataFrame(
+                per_point, index=y_true.index, columns=y_true.columns
+            )
+        elif isinstance(y_true, pd.Series):
+            quality_score = pd.Series(
+                per_point[:, 0], index=y_true.index, name=y_true.name
+            )
+        else:
+            quality_score = pd.DataFrame(per_point)
 
-        # Compute absolute errors
-        abs_errors = (y_true - y_pred).abs()
-
-        # Get the value range for normalization
-        value_range = y_true.max() - y_true.min()
-        if isinstance(value_range, pd.Series):
-            value_range = value_range.values
-        value_range = np.maximum(value_range, 1e-10)  # Avoid division by zero
-
-        # For by_index, return normalized inverse error (higher is better)
-        # This gives a per-timepoint quality score
-        normalized_error = abs_errors / value_range
-        quality_score = 100.0 * (1.0 - normalized_error.clip(upper=1.0))
-
-        quality_score = self._get_weighted_df(quality_score, **kwargs)
+        quality_score = self._get_weighted_df(quality_score, **resolved_kwargs)
 
         return self._handle_multioutput(quality_score, multioutput)
 
@@ -182,75 +242,32 @@ class OverlayDX(BaseForecastingErrorMetric):
         loss : float or pd.Series
             Calculated metric value.
         """
-        # Convert to numpy for computation
-        y_true_np = y_true.values if hasattr(y_true, "values") else y_true
-        y_pred_np = y_pred.values if hasattr(y_pred, "values") else y_pred
+        y_true_raw = y_true.values if hasattr(y_true, "values") else y_true
+        y_pred_raw = y_pred.values if hasattr(y_pred, "values") else y_pred
+        per_point = self._compute_per_point_scores(y_true_raw, y_pred_raw)
+        n_outputs = per_point.shape[1]
 
-        # Flatten if needed
-        if y_true_np.ndim > 1:
-            n_samples, n_outputs = y_true_np.shape
+        resolved_kwargs = self._resolve_sample_weight_kwargs(**kwargs)
+        sample_weight = self._set_sample_weight_on_kwargs(**resolved_kwargs)
+        if sample_weight is not None:
+            scores = np.average(per_point, axis=0, weights=sample_weight)
         else:
-            n_samples = len(y_true_np)
-            n_outputs = 1
-            y_true_np = y_true_np.reshape(-1, 1)
-            y_pred_np = y_pred_np.reshape(-1, 1)
+            scores = np.mean(per_point, axis=0)
 
-        # Compute absolute errors
-        abs_errors = np.abs(y_true_np - y_pred_np)
+        if isinstance(self.multioutput, str):
+            if self.multioutput == "raw_values":
+                if n_outputs == 1:
+                    return scores[0]
+                return pd.Series(
+                    scores,
+                    index=y_true.columns if hasattr(y_true, "columns") else None,
+                )
+            if self.multioutput == "uniform_average":
+                return np.mean(scores)
+            raise ValueError(f"Unsupported multioutput value: {self.multioutput}")
 
-        # Get value range for each output
-        value_ranges = np.ptp(y_true_np, axis=0)  # peak-to-peak (max - min)
-        value_ranges = np.maximum(value_ranges, 1e-10)  # Avoid division by zero
-
-        # Generate tolerance thresholds
-        thresholds = np.arange(
-            self.min_percentage,
-            self.max_percentage + self.step,
-            self.step
-        )
-
-        # Compute overlay scores for each output
-        scores = []
-        for output_idx in range(n_outputs):
-            output_errors = abs_errors[:, output_idx]
-            output_range = value_ranges[output_idx]
-
-            # Compute percentage within tolerance for each threshold
-            percentages_within = []
-            for threshold_pct in thresholds:
-                tolerance = (threshold_pct / 100.0) * output_range
-                within_tolerance = np.sum(output_errors <= tolerance)
-                pct_within = (within_tolerance / n_samples) * 100.0
-                percentages_within.append(pct_within)
-
-            # Compute area under curve (AUC) using trapezoidal rule
-            try:
-                from scipy.integrate import trapezoid
-                auc = trapezoid(percentages_within, thresholds)
-            except ImportError:
-                # Manual trapezoidal integration for compatibility
-                auc = 0.0
-                for i in range(len(thresholds) - 1):
-                    auc += (percentages_within[i] + percentages_within[i+1]) / 2.0 * (thresholds[i+1] - thresholds[i])
-            # Normalize by the range of thresholds
-            normalized_score = auc / (self.max_percentage - self.min_percentage)
-            scores.append(normalized_score)
-
-        scores = np.array(scores)
-
-        # Handle multioutput
-        if self.multioutput == "raw_values":
-            if n_outputs == 1:
-                return scores[0]
-            else:
-                return pd.Series(scores, index=y_true.columns if hasattr(y_true, "columns") else None)
-        elif self.multioutput == "uniform_average":
-            return np.mean(scores)
-        elif isinstance(self.multioutput, (list, np.ndarray)):
-            weights = np.array(self.multioutput)
-            return np.average(scores, weights=weights)
-        else:
-            return np.mean(scores)
+        weights = np.asarray(self.multioutput, dtype=float)
+        return np.average(scores, weights=weights)
 
 
 def overlay_dx_score(
@@ -302,6 +319,11 @@ def overlay_dx_score(
     >>> y_pred = np.array([2.5, 0.0, 2, 8, 1.25])
     >>> overlay_dx_score(y_true, y_pred)  # doctest: +SKIP
     """
+    if not isinstance(y_true, (pd.Series, pd.DataFrame, np.ndarray)):
+        y_true = np.asarray(y_true)
+    if not isinstance(y_pred, (pd.Series, pd.DataFrame, np.ndarray)):
+        y_pred = np.asarray(y_pred)
+
     metric = OverlayDX(
         multioutput=multioutput,
         sample_weight=sample_weight,
@@ -309,4 +331,4 @@ def overlay_dx_score(
         min_percentage=min_percentage,
         step=step,
     )
-    return metric(y_true, y_pred)
+    return metric(y_true, y_pred, sample_weight=sample_weight)
