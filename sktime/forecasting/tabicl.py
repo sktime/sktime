@@ -339,7 +339,7 @@ class TabICLForecaster(_DelegatedForecaster):
     ...     kv_cache=True,
     ...     device="cpu",
     ... )
-    >>> forecaster.fit(y, fh=[1, 2, 3])  # doctest: +SKIP
+    >>> forecaster.fit(y, fh=3)  # doctest: +SKIP
     TabICLForecaster(...)
     >>> y_pred = forecaster.predict()  # doctest: +SKIP
     """

@@ -174,7 +174,7 @@ class PatchTSTFMForecaster(BaseForecaster):
     >>> from sktime.forecasting.patchtst_fm import PatchTSTFMForecaster
     >>> y = load_airline()
     >>> forecaster = PatchTSTFMForecaster()  # doctest: +SKIP
-    >>> forecaster.fit(y, fh=[1, 2, 3])  # doctest: +SKIP
+    >>> forecaster.fit(y, fh=3)  # doctest: +SKIP
     >>> y_pred = forecaster.predict()  # doctest: +SKIP
     """
 
