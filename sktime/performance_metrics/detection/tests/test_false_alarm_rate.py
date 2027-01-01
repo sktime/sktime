@@ -115,6 +115,25 @@ def test_false_alarm_rate_uneven_time_spacing():
 
 
 @SKIP_IF_UNCHANGED
+@pytest.mark.parametrize(
+    "dtype, start, end",
+    [
+        ("int8", -100, 100),
+        ("int64", -(2**62), 2**62),
+        ("int64", 2**62, 2**62 + 1),
+    ],
+)
+def test_false_alarm_rate_integer_span(dtype, start, end):
+    """The span can exceed the index dtype or be lost in a float conversion."""
+    index = pd.Index([start, end], dtype=dtype)
+    X = pd.DataFrame({"foo": [0, 1]}, index=index)
+
+    score = FalseAlarmRate()(_events([0]), _events([1]), X)
+
+    assert score == 1 / (end - start)
+
+
+@SKIP_IF_UNCHANGED
 def test_false_alarm_rate_zero_span():
     """With a single time point there is no span, so the rate is missing."""
     X = _make_X(n_timepoints=1)
