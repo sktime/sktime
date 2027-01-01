@@ -142,7 +142,7 @@ class ThetaLinesTransformer(BaseTransformer):
 
 def _theta_transform(Z, trend, theta):
     # obtain one Theta-line
-    theta_line = Z * theta + (1 - theta) * trend
+    theta_line = Z * float(theta) + (1 - theta) * trend
     theta_line = theta_line.values.flatten()
     return theta_line
 
