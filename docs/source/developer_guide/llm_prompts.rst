@@ -21,6 +21,7 @@ with ``todo`` markers that guide you through implementing custom estimators. By 
 your requirements, you can rapidly prototype sktime-compatible estimators.
 
 **Workflow:**
+
 1. Copy the relevant prompt below
 2. Paste into your preferred LLM (Claude, ChatGPT, Gemini, etc.)
 3. Fill in the ``[BRACKETED PLACEHOLDERS]`` with your specific requirements
@@ -190,8 +191,8 @@ Copy and paste this prompt, then replace the bracketed sections:
            self : reference to self
            """
            # todo: implement fitting logic
-           self._y = y
-           self._X = X
+           # Note: Do not assign to reserved attributes _y, _X
+           # Store any needed data under non-reserved names (e.g., self._custom_y)
            return self
 
        def _predict(self, fh, X=None):
@@ -209,8 +210,8 @@ Copy and paste this prompt, then replace the bracketed sections:
            y_pred : pd.Series or pd.DataFrame
                Point predictions at fh, with same index as fh.
            """
-           # todo: implement prediction logic
-           return self._y.iloc[-fh.to_relative(self._y.index)[-1]:]
+           # todo: implement prediction logic using stored data (e.g., self._custom_y)
+           return self._custom_y.iloc[-fh.to_relative(self._custom_y.index)[-1]:]
 
        @classmethod
        def get_test_params(cls, parameter_set="default"):
@@ -313,6 +314,7 @@ Copy and paste this prompt, then replace the bracketed sections:
    from sktime.classification.base import BaseClassifier
 
    # todo: add any necessary imports here
+   import numpy as np
 
    # todo: for imports of sktime soft dependencies:
    # make sure to fill in the "python_dependencies" tag with the package import name
@@ -381,9 +383,9 @@ Copy and paste this prompt, then replace the bracketed sections:
            self : reference to self
            """
            # todo: implement fitting logic
-           self._X = X
-           self._y = y
-           self.classes_ = np.unique(y)
+           # Note: BaseClassifier.fit sets self.classes_ before calling _fit
+           # Do not assign to reserved attributes: _X, _y, classes_
+           # Store any needed data under non-reserved names (e.g., self._custom_X)
            return self
 
        def _predict(self, X):
@@ -444,8 +446,8 @@ Copy and paste this prompt, then replace the bracketed sections:
    **Requirements:**
    - Transformer name: [MyTransformer]
    - Transformation type: [e.g., feature extraction / differencing / scaling / windowing / custom]
-   - Input scitype: [Series / Panel / Hierarchical]
-   - Output scitype: [Series / Panel / Primitives / Tabular]
+   - Input scitype: [Series / Panel]  (Hierarchical handled via vectorization)
+   - Output scitype: [Series / Panel / Primitives]  (use Primitives, not Tabular)
    - Instance-wise or batch: [instancewise=True/False]
    - Parameters: [list your hyperparameters with types and defaults]
    - Inverse transform needed: [yes/no]
@@ -554,8 +556,8 @@ Copy and paste this prompt, then replace the bracketed sections:
            #
            # behavioural tags: transformer type
            # ----------------------------------
-           "scitype:transform-input": "Series",  # or "Panel", "Hierarchical"
-           "scitype:transform-output": "Series",  # or "Panel", "Primitives", "Tabular"
+           "scitype:transform-input": "Series",  # or "Panel" (Hierarchical handled via vectorization)
+           "scitype:transform-output": "Series",  # or "Panel", "Primitives" (not Tabular)
            "scitype:transform-labels": "None",    # or "Series", "Panel"
            "scitype:instancewise": True,          # True = instance-wise, False = batch
            # "X_inner_mtype": "pd.DataFrame",      # internal mtype for X
@@ -566,7 +568,7 @@ Copy and paste this prompt, then replace the bracketed sections:
            # "capability:multivariate": True,
            # "capability:missing_values": True,
            # "capability:unequal_length": True,
-           # "fit_is_empty": False,
+           # "fit_is_empty": False,  # set to False if _fit learns state; default is True (skips _fit)
            #
            # packaging info
            # --------------
@@ -632,6 +634,8 @@ Copy and paste this prompt, then replace the bracketed sections:
                Original data format.
            """
            # todo: implement inverse transformation if needed
+           # Note: If implementing _inverse_transform, also set
+           # "capability:inverse_transform": True in _tags (default is False)
            return X
 
        @classmethod
@@ -651,23 +655,58 @@ Other Estimator Types
 
 The same pattern applies to other estimator types. Find templates in the `extension_templates/` directory:
 
-| Task | Template File | Base Class |
-|------|---------------|------------|
-| Forecasting (simple) | `forecasting_simple.py` | `BaseForecaster` |
-| Forecasting (super-simple) | `forecasting_supersimple.py` | `BaseForecaster` |
-| Classification | `classification.py` | `BaseClassifier` |
-| Regression | `regression.py` | `BaseRegressor` |
-| Clustering | `clustering.py` | `BaseClusterer` |
-| Anomaly Detection | `detection.py` | `BaseDetector` |
-| Change Point Detection | `detection.py` | `BaseDetector` |
-| Distance/Kernel (Panel) | `dist_kern_panel.py` | `BasePairwiseTransformerPanel` |
-| Distance/Kernel (Tabular) | `dist_kern_tab.py` | `BasePairwiseTransformerTabular` |
-| Alignment | `alignment.py` | `BaseAligner` |
-| Splitters (CV) | `split.py` | `BaseSplitter` |
-| Parameter Estimation | `param_est.py` | `BaseParamFitter` |
-| Metric Forecasting | `metric_forecasting.py` | `BaseMetricForecaster` |
-| Transformer (simple) | `transformer_simple.py` | `BaseTransformer` |
-| Transformer (super-simple) | `transformer_supersimple.py` | `BaseTransformer` |
+.. list-table:: Extension Templates by Task
+   :header-rows: 1
+   :widths: 30 30 40
+
+   * - Task
+     - Template File
+     - Base Class
+   * - Forecasting (simple)
+     - ``forecasting_simple.py``
+     - ``BaseForecaster``
+   * - Forecasting (super-simple)
+     - ``forecasting_supersimple.py``
+     - ``BaseForecaster``
+   * - Classification
+     - ``classification.py``
+     - ``BaseClassifier``
+   * - Regression
+     - ``regression.py``
+     - ``BaseRegressor``
+   * - Clustering
+     - ``clustering.py``
+     - ``BaseClusterer``
+   * - Anomaly Detection
+     - ``detection.py``
+     - ``BaseDetector``
+   * - Change Point Detection
+     - ``detection.py``
+     - ``BaseDetector``
+   * - Distance/Kernel (Panel)
+     - ``dist_kern_panel.py``
+     - ``BasePairwiseTransformerPanel``
+   * - Distance/Kernel (Tabular)
+     - ``dist_kern_tab.py``
+     - ``BasePairwiseTransformer``
+   * - Alignment
+     - ``alignment.py``
+     - ``BaseAligner``
+   * - Splitters (CV)
+     - ``split.py``
+     - ``BaseSplitter``
+   * - Parameter Estimation
+     - ``param_est.py``
+     - ``BaseParamFitter``
+   * - Metric Forecasting
+     - ``metric_forecasting.py``
+     - ``BaseForecastingErrorMetric``
+   * - Transformer (simple)
+     - ``transformer_simple.py``
+     - ``BaseTransformer``
+   * - Transformer (super-simple)
+     - ``transformer_supersimple.py``
+     - ``BaseTransformer``
 
 To create a prompt for any of these, use the same structure: provide the template, your requirements, and the instruction pattern.
 
@@ -679,6 +718,7 @@ Tips for Better Results
 1. **Be specific about your algorithm** — The more detail you give about the mathematical/statistical approach, the better the implementation.
 
 2. **Specify tags explicitly** — Tags determine estimator capabilities. Key tags:
+
    - ``capability:multivariate`` — handles multivariate series
    - ``capability:exogenous`` — accepts exogenous variables (forecasters)
    - ``capability:pred_int`` — supports prediction intervals
@@ -690,13 +730,16 @@ Tips for Better Results
 4. **Ask for numpydoc docstrings** — sktime requires numpydoc format for API documentation generation.
 
 5. **Iterate with check_estimator** — After first generation, run:
-   ```python
-   from sktime.utils.estimator_checks import check_estimator
-   check_estimator(MyEstimator)
-   ```
+
+   .. code-block:: python
+
+      from sktime.utils.estimator_checks import check_estimator
+      check_estimator(MyEstimator)
+
    Feed any failures back to the LLM for fixes.
 
 6. **Soft dependencies** — If your estimator needs optional packages (e.g., ``statsmodels``, ``torch``), ask the LLM to:
+
    - Add ``"python_dependencies": "package_name"`` to tags
    - Import inside methods, not at module level
    - Handle ``ImportError`` gracefully
@@ -729,10 +772,10 @@ Contributing Your Estimator
 If you create an estimator you'd like to contribute to sktime:
 
 1. Ensure ``check_estimator`` passes completely
-2. Add to API reference (see :ref:`developer_guide/documentation`)
+2. Add to API reference (see :ref:`developer_guide_documentation`)
 3. Set ``authors`` and ``maintainers`` tags with GitHub handles
 4. Handle soft dependencies properly
-5. Submit PR following :ref:`developer_guide/git_workflow`
+5. Submit PR following :ref:`git_workflow`
 6. Join the `Discord <https://discord.gg/sktime>`_ for review coordination
 
 ---
