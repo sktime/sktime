@@ -131,7 +131,7 @@ def test_missing_column_raises():
     reason="run_test_for_class marks if the test should be run for this class",
 )
 def test_missing_tmean_col_raises():
-    """Missing tmean_col should raise ValueError, not silently fall back to auto mode."""
+    """Missing tmean_col raises ValueError, not silent auto fallback."""
     X = pd.DataFrame({"humidity": [80.0, 90.0], "temp": [30.0, 40.0]})
     tx = DegreeDayFeatures(tmean_col="tmep")  # typo / absent column
 

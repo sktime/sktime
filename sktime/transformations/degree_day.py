@@ -183,9 +183,7 @@ class DegreeDayFeatures(BaseTransformer):
         # Highest priority: explicit tmean_col
         if self.tmean_col is not None:
             if self.tmean_col not in X.columns:
-                raise ValueError(
-                    f"Missing required column: '{self.tmean_col}'"
-                )
+                raise ValueError(f"Missing required column: '{self.tmean_col}'")
             return "tmean"
 
         # Next: explicit tmax/tmin if provided
