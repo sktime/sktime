@@ -134,3 +134,22 @@ def test_expanding_greedy_splitter_forecast_horizon():
     _ = list(cv_float_test.split(ts))  # Call split to should initialize fh
     assert len(cv_float_test.fh) == 2
     assert all(cv_float_test.fh == np.array([1, 2]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingGreedySplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("test_size", [4, 0.4])
+def test_expanding_greedy_splitter_skips_empty_train_folds(test_size):
+    """Test that folds without training data are skipped if y is too short."""
+    y = np.arange(10)
+    cv = ExpandingGreedySplitter(test_size=test_size, folds=5)
+
+    splits = [(trn.tolist(), tst.tolist()) for trn, tst in cv.split(y)]
+
+    assert splits == [
+        ([0, 1], [2, 3, 4, 5]),
+        ([0, 1, 2, 3, 4, 5], [6, 7, 8, 9]),
+    ]
+    assert cv.get_n_splits(y) == 2

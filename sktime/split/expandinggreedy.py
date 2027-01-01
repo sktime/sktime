@@ -42,7 +42,8 @@ class ExpandingGreedySplitter(BaseSplitter):
             Cave: not the ``loc`` proportion between start and end locations,
             but a proportion of total number of consecutive ``iloc`` indices.
     folds : int, default = 5
-        The number of folds.
+        The maximum number of folds. Folds without any training data are skipped,
+        so fewer folds are returned if the time series is too short.
     step_length : int, optional
         The number of steps advanced for each fold. Defaults to ``test_size``.
 
@@ -107,7 +108,10 @@ class ExpandingGreedySplitter(BaseSplitter):
             tst_indices = np.flatnonzero(
                 (reverse_idx < trn_end) & (reverse_idx >= tst_end)
             )
-            yield trn_indices, tst_indices
+
+            # skip folds without training data, these occur if y is too short
+            if len(trn_indices) > 0:
+                yield trn_indices, tst_indices
 
     def _fh(self):
         """Forecasting horizon, in integer resp array of integer, relative to cutoff.
