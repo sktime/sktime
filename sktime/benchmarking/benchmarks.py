@@ -382,6 +382,13 @@ class BaseBenchmark:
         estimator_id : str, optional (default=None)
             Identifier for estimator. If none given then uses estimator's class name.
         """
+        if isinstance(estimator, list):
+            # Let the registry resolve duplicate names before any can be lost.
+            _check_estimators_type(estimator)
+            for model in estimator:
+                self._add_estimator(model)
+            return
+
         estimators = _coerce_estimator_and_id(estimator, estimator_id)
         for estimator_id, estimator in estimators.items():
             self._add_estimator(estimator, estimator_id)
