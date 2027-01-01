@@ -217,4 +217,4 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from sktime.libs.timesfm.timesfm import TimesFm
+from sktime.libs.timesfm.timesfm import TimesFm, TimesFmCheckpoint, TimesFmHparams

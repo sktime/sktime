@@ -8,11 +8,18 @@ Therefore, we call a check_estimator separately.
 
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
+import sys
+from types import ModuleType, SimpleNamespace
+
 import numpy as np
 import pytest
 
 from sktime.datasets import load_airline
-from sktime.forecasting.timesfm import TimesFMForecaster
+from sktime.forecasting.timesfm import (
+    TimesFMForecaster,
+    _CachedTimesFM,
+    _resolve_backend,
+)
 from sktime.tests.test_switch import run_test_for_class
 from sktime.utils import check_estimator
 
@@ -94,6 +101,160 @@ _TIMESFM_REFERENCE_CASES = {
         ],
     ),
 }
+
+
+def test_timesfm_dl_engine_validation():
+    """The Torch engine requires the source package; unknown engines are rejected."""
+    assert TimesFMForecaster().dl_engine == "jax"
+
+    with pytest.raises(ValueError, match="dl_engine"):
+        TimesFMForecaster(dl_engine="other")
+
+    with pytest.raises(ValueError, match="use_source_package=True"):
+        TimesFMForecaster(dl_engine="torch")
+
+    with pytest.raises(ValueError, match="backend='tpu'"):
+        TimesFMForecaster(use_source_package=True, dl_engine="torch", backend="tpu")
+
+
+def test_timesfm_dl_engine_dependency_tags():
+    """Engine and ignore_deps options resolve to the right dependency tags."""
+    fork_jax_forecaster = TimesFMForecaster()
+    assert (
+        fork_jax_forecaster.get_tag("python_dependencies")
+        == (TimesFMForecaster._tags["python_dependencies"])
+    )
+    assert (
+        fork_jax_forecaster.get_tag("python_version")
+        == TimesFMForecaster._tags["python_version"]
+    )
+
+    jax_forecaster = TimesFMForecaster(use_source_package=True)
+    assert jax_forecaster.get_tag("python_dependencies") == [
+        "timesfm[pax]>=1.2.1,<2.0.0"
+    ]
+    assert jax_forecaster.get_tag("python_version") == ">=3.10,<3.12"
+    assert jax_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
+
+    torch_forecaster = TimesFMForecaster(use_source_package=True, dl_engine="torch")
+    assert torch_forecaster.get_tag("python_dependencies") == [
+        "timesfm[torch]>=1.3.0,<2.0.0"
+    ]
+    assert torch_forecaster.get_tag("python_version") == ">=3.11,<3.12"
+    assert torch_forecaster.get_tag("env_marker") == "sys_platform=='linux'"
+
+
+@pytest.mark.parametrize(
+    "use_source_package,dl_engine",
+    [(False, "jax"), (True, "jax"), (True, "torch")],
+)
+def test_timesfm_dl_engine_tags_with_ignored_deps(use_source_package, dl_engine):
+    """ignore_deps clears dependency-related tags for every supported mode."""
+    forecaster = TimesFMForecaster(
+        use_source_package=use_source_package,
+        dl_engine=dl_engine,
+        ignore_deps=True,
+    )
+    for tag in ("python_dependencies", "python_version", "env_marker"):
+        assert forecaster.get_tag(tag) is None
+
+
+@pytest.mark.parametrize(
+    "torch_has_gpu,jax_backend,expected_backend",
+    [(False, "gpu", "cpu"), (True, "cpu", "gpu")],
+)
+def test_timesfm_torch_auto_backend_uses_torch(
+    monkeypatch, torch_has_gpu, jax_backend, expected_backend
+):
+    """Torch auto backend selection does not consult the JAX installation."""
+    torch_module = ModuleType("torch")
+    torch_module.cuda = SimpleNamespace(is_available=lambda: torch_has_gpu)
+    jax_module = ModuleType("jax")
+    jax_module.default_backend = lambda: jax_backend
+    monkeypatch.setitem(sys.modules, "torch", torch_module)
+    monkeypatch.setitem(sys.modules, "jax", jax_module)
+
+    assert _resolve_backend("auto", "torch") == expected_backend
+
+
+@pytest.mark.parametrize(
+    "repo_id,expected_repo_id",
+    [
+        ("google/timesfm-1.0-200m", "google/timesfm-1.0-200m-pytorch"),
+        (
+            "google/timesfm-1.0-200m-pytorch",
+            "google/timesfm-1.0-200m-pytorch",
+        ),
+    ],
+)
+def test_timesfm_torch_loads_explicit_class_and_checkpoint(
+    monkeypatch, repo_id, expected_repo_id
+):
+    """The source-package Torch loader selects its class and checkpoint settings."""
+    pytest.importorskip("timesfm")
+    pytest.importorskip("torch")
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.utils import LocalEntryNotFoundError
+    from timesfm.timesfm_torch import TimesFmTorch
+
+    try:
+        snapshot_download(expected_repo_id, local_files_only=True)
+    except LocalEntryNotFoundError:
+        pytest.skip(f"TimesFM checkpoint {expected_repo_id} is not cached")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+
+    loaded_checkpoints = []
+    load_from_checkpoint = TimesFmTorch.load_from_checkpoint
+
+    def capture_checkpoint(model, checkpoint):
+        loaded_checkpoints.append(checkpoint)
+        return load_from_checkpoint(model, checkpoint)
+
+    monkeypatch.setattr(TimesFmTorch, "load_from_checkpoint", capture_checkpoint)
+
+    model = _CachedTimesFM(
+        key=f"test-torch-{repo_id}",
+        timesfm_kwargs={
+            "context_len": 160,
+            "horizon_len": 128,
+            "input_patch_len": 32,
+            "output_patch_len": 128,
+            "num_layers": 20,
+            "model_dims": 1280,
+            "per_core_batch_size": 32,
+            "backend": "cpu",
+            "verbose": False,
+        },
+        use_source_package=True,
+        repo_id=repo_id,
+        dl_engine="torch",
+    ).load_from_checkpoint()
+
+    assert isinstance(model, TimesFmTorch)
+    assert len(loaded_checkpoints) == 1
+    assert loaded_checkpoints[0].huggingface_repo_id == expected_repo_id
+    assert loaded_checkpoints[0].version == "torch"
+    assert model.hparams.point_forecast_mode == "mean"
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimesFMForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_timesfm_fork_hparams_api_initializes_random_weights():
+    """A tiny real model with random weights defaults to mean point forecasts."""
+    forecaster = TimesFMForecaster(
+        context_len=64,
+        horizon_len=8,
+        repo_id=None,
+        output_patch_len=32,
+        num_layers=1,
+        model_dims=16,
+        per_core_batch_size=1,
+    )
+    forecaster.fit(load_airline(), fh=[3])
+
+    assert forecaster.tfm.hparams.point_forecast_mode == "mean"
 
 
 @pytest.mark.skipif(

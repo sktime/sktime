@@ -15,10 +15,13 @@
 """TimesFM forecast API for inference."""
 
 import collections
+import dataclasses
 import logging
 import multiprocessing
 import time
+from collections.abc import Sequence
 from os import path
+from typing import Any, Literal
 
 from sktime.utils.dependencies import _safe_import
 
@@ -57,6 +60,85 @@ import numpy as np
 from sktime.libs.timesfm import patched_decoder, xreg_lib
 
 _TOL = 1e-6
+
+
+@dataclasses.dataclass(kw_only=True)
+class TimesFmHparams:
+    """Hyperparameters used to configure TimesFM inference.
+
+    Parameters
+    ----------
+    context_len : int, default=512
+        Maximum context length processed by the model.
+    horizon_len : int, default=128
+        Forecast horizon.
+    input_patch_len : int, default=32
+        Input patch length.
+    output_patch_len : int, default=128
+        Number of forecast points decoded per patch.
+    num_layers : int, default=20
+        Number of transformer layers.
+    num_heads : int, default=16
+        Number of attention heads.
+    model_dims : int, default=1280
+        Model dimensionality.
+    per_core_batch_size : int, default=32
+        Inference batch size per device.
+    backend : {"cpu", "gpu", "tpu"}, default="cpu"
+        JAX backend.
+    quantiles : sequence of float or None, default=TimesFM quantile grid
+        Quantile levels emitted by the model.
+    use_positional_embedding : bool, default=True
+        Whether to add positional embeddings to the input patches.
+    point_forecast_mode : {"mean", "median"}, default="mean"
+        Statistic used for the point forecast returned by :meth:`TimesFm.forecast`.
+    verbose : bool, default=True
+        Whether model initialization and loading progress is printed.
+    """
+
+    context_len: int = 512
+    horizon_len: int = 128
+    input_patch_len: int = 32
+    output_patch_len: int = 128
+    num_layers: int = 20
+    num_heads: int = 16
+    model_dims: int = 1280
+    per_core_batch_size: int = 32
+    backend: Literal["cpu", "gpu", "tpu"] = "cpu"
+    quantiles: Sequence[float] | None = dataclasses.field(
+        default_factory=lambda: list(patched_decoder.DEFAULT_QUANTILES)
+    )
+    use_positional_embedding: bool = True
+    point_forecast_mode: Literal["mean", "median"] = "mean"
+    verbose: bool = True
+
+
+@dataclasses.dataclass(kw_only=True)
+class TimesFmCheckpoint:
+    """Checkpoint used to initialize TimesFM.
+
+    Parameters
+    ----------
+    version : str, default="jax"
+        Checkpoint implementation. The vendored fork supports JAX checkpoints.
+    path : str or None, default=None
+        Local path to the checkpoint directory.
+    huggingface_repo_id : str or None, default=None
+        Hugging Face repository containing the checkpoint.
+    type : object or None, default=None
+        Optional Pax checkpoint type; defaults to Flax.
+    step : int or None, default=None
+        Optional checkpoint step to restore.
+    local_dir : str or None, default=None
+        Optional local directory for the Hugging Face snapshot.
+    """
+
+    version: str = "jax"
+    path: str | None = None
+    huggingface_repo_id: str | None = None
+    type: Any = None
+    step: int | None = None
+    local_dir: str | None = None
 
 
 def process_group(key, group, value_name, forecast_context_len):
@@ -114,49 +196,56 @@ class TimesFm:
 
     def __init__(
         self,
-        context_len,
-        horizon_len,
-        input_patch_len,
-        output_patch_len,
-        num_layers,
-        model_dims,
-        per_core_batch_size=32,
-        backend="cpu",
-        quantiles=None,
-        verbose=True,
+        hparams: TimesFmHparams,
+        checkpoint: TimesFmCheckpoint,
     ):
-        self.per_core_batch_size = per_core_batch_size
-        self.backend = backend
+        if checkpoint.version != "jax":
+            raise ValueError("The vendored TimesFM fork supports JAX checkpoints only.")
+
+        self.hparams = hparams
+        self.per_core_batch_size = hparams.per_core_batch_size
+        self.backend = hparams.backend
         if self.backend == "cpu":
             jax.config.update("jax_platforms", self.backend)
         self.num_devices = jax.local_device_count(self.backend)
         self.global_batch_size = self.per_core_batch_size * self.num_devices
 
-        self.context_len = context_len
-        self.horizon_len = horizon_len
-        self.input_patch_len = input_patch_len
-        self.output_patch_len = output_patch_len
+        self.context_len = hparams.context_len
+        self.horizon_len = hparams.horizon_len
+        self.input_patch_len = hparams.input_patch_len
+        self.output_patch_len = hparams.output_patch_len
+        self.num_layers = hparams.num_layers
+        self.num_heads = hparams.num_heads
+        self.model_dims = hparams.model_dims
+        self.quantiles = (
+            patched_decoder.DEFAULT_QUANTILES
+            if hparams.quantiles is None
+            else hparams.quantiles
+        )
+        self.use_pos_emb = hparams.use_positional_embedding
+        self.point_forecast_mode = hparams.point_forecast_mode
+        self._median_index = -1
+        self._verbose = hparams.verbose
         self._horizon_start = self.context_len - self.input_patch_len
 
         self.mesh_shape = [1, self.num_devices, 1]
         self.mesh_name = ["replica", "data", "mdl"]
-        if quantiles is None:
-            quantiles = patched_decoder.DEFAULT_QUANTILES
 
         self.model_p = Config(
             patched_decoder.PatchedTimeSeriesDecoder,
             name="patched_decoder",
             horizon_len=self.output_patch_len,
-            patch_len=input_patch_len,
-            model_dims=model_dims,
-            hidden_dims=model_dims,
+            patch_len=self.input_patch_len,
+            model_dims=self.model_dims,
+            hidden_dims=self.model_dims,
             residual_block_tpl=Config(patched_decoder.ResidualBlock),
-            quantiles=quantiles,
+            quantiles=self.quantiles,
             use_freq=True,
+            use_pos_emb=self.use_pos_emb,
             stacked_transformer_params_tpl=Config(
                 transformers.StackedTransformer,
-                num_heads=16,
-                num_layers=num_layers,
+                num_heads=self.num_heads,
+                num_layers=self.num_layers,
                 transformer_layer_params_tpl=Config(
                     transformers.Transformer,
                     ln_tpl=Config(
@@ -170,12 +259,16 @@ class TimesFm:
         self._model = None
         self._train_state = None
         self._pmapped_decode = None
-        self._verbose = verbose
         self._eval_context = JaxContext.HParams(do_eval=True)
         try:
             multiprocessing.set_start_method("spawn")
         except RuntimeError:
             print("Multiprocessing context has already been set.")
+
+        if checkpoint.path is not None or checkpoint.huggingface_repo_id is not None:
+            self.load_from_checkpoint(checkpoint)
+        else:
+            self.init_from_random_weights()
 
     def _get_sample_inputs(self):
         return {
@@ -202,17 +295,21 @@ class TimesFm:
             ),
         }
 
-    def load_from_checkpoint(
-        self,
-        checkpoint_path=None,
-        repo_id="google/timesfm-1.0-200m",
-        checkpoint_type=FLAX,
-        step=None,
-    ):
-        """load_from_checkpoint."""
-        # Download the checkpoint from Hugging Face Hub if not given
+    def load_from_checkpoint(self, checkpoint: TimesFmCheckpoint):
+        """Load a checkpoint and compile the decoder."""
+        checkpoint_path = checkpoint.path
         if checkpoint_path is None:
-            checkpoint_path = path.join(snapshot_download(repo_id), "checkpoints")
+            if checkpoint.huggingface_repo_id is None:
+                raise ValueError(
+                    "A Hugging Face repository ID or checkpoint path is required."
+                )
+            download_kwargs = {"repo_id": checkpoint.huggingface_repo_id}
+            if checkpoint.local_dir is not None:
+                download_kwargs["local_dir"] = checkpoint.local_dir
+            checkpoint_path = path.join(
+                snapshot_download(**download_kwargs), "checkpoints"
+            )
+        checkpoint_type = FLAX if checkpoint.type is None else checkpoint.type
 
         #  Initialize the model weights.
         self._logging("Constructing model weights.")
@@ -245,7 +342,7 @@ class TimesFm:
             checkpoint_dir=checkpoint_path,
             checkpoint_type=checkpoint_type,
             state_specs=train_state_partition_specs,
-            step=step,
+            step=checkpoint.step,
         )
         self._logging(f"Restored checkpoint in {time.time() - start_time:.2f} seconds.")
         self.jit_decode()
@@ -476,7 +573,24 @@ class TimesFm:
         if inp_min >= 0:
             mean_outputs = np.maximum(mean_outputs, 0.0)
             full_outputs = np.maximum(full_outputs, 0.0)
-        return mean_outputs, full_outputs
+        if self.point_forecast_mode == "mean":
+            return mean_outputs, full_outputs
+        if self.point_forecast_mode == "median":
+            if self._median_index == -1:
+                for i, quantile in enumerate(self.quantiles):
+                    if quantile == 0.5:
+                        self._median_index = i
+                        break
+                if self._median_index == -1:
+                    raise ValueError(
+                        "Median (0.5) is not found in the model quantiles:"
+                        f" {self.quantiles}. Please check the hparams."
+                    )
+            return full_outputs[:, :, 1 + self._median_index], full_outputs
+        raise ValueError(
+            "Unsupported point forecast mode:"
+            f" {self.point_forecast_mode}. Use 'mean' or 'median'."
+        )
 
     def forecast_with_covariates(
         self,

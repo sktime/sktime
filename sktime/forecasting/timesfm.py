@@ -1,9 +1,11 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Implementation of TimesFM (Time Series Foundation Model)."""
 
-__author__ = ["rajatsen91", "geetu040"]
+__author__ = ["rajatsen91", "geetu040", "saptadeep12"]
 # rajatsen91 for google-research/timesfm
 
+
+from inspect import signature
 
 import numpy as np
 import pandas as pd
@@ -12,10 +14,15 @@ from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
 
-def _resolve_backend(backend):
-    """Resolve automatic JAX backend selection."""
+def _resolve_backend(backend, dl_engine="jax"):
+    """Resolve automatic backend selection for the selected deep learning engine."""
     if backend != "auto":
         return backend
+
+    if dl_engine == "torch":
+        import torch
+
+        return "gpu" if torch.cuda.is_available() else "cpu"
 
     import jax
 
@@ -33,11 +40,13 @@ class TimesFMForecaster(BaseForecaster):
     from the source package, allowing users to leverage either their own
     environment or the latest updates from the source package `timesfm`.
 
-    The class offers two flags for handling dependencies and source package behavior:
+    The class offers parameters for selecting the package and deep learning engine:
 
     - ``use_source_package``: Determines the source of the package code:
       False for the vendor fork in ``sktime`` with its default dependencies.
       True for the source package ``timesfm``.
+    - ``dl_engine``: Selects JAX or Torch. Torch requires
+      ``use_source_package=True``.
     - ``ignore_deps``: If set, bypasses dependency checks entirely.
       This is for users who want to manage their environment manually.
 
@@ -77,7 +86,9 @@ class TimesFMForecaster(BaseForecaster):
 
     repo_id : str or None, optional (default="google/timesfm-1.0-200m")
         The identifier for the model repository.
-        The default model is the 200M parameter version.
+        The default model is the 200M parameter version. With ``dl_engine="torch"``,
+        the default repository is changed to the PyTorch checkpoint; custom IDs are
+        used as provided and must contain a compatible PyTorch checkpoint.
         If None, the model is initialized from random weights and no checkpoint is
         downloaded or restored. Random initialization is supported for the vendored
         sktime TimesFM implementation, i.e. when ``use_source_package=False``.
@@ -98,7 +109,8 @@ class TimesFMForecaster(BaseForecaster):
     backend : str, optional (default="cpu")
         The computational backend to be used,
         which can be one of "auto", "cpu", "gpu", or "tpu". ``"auto"`` selects
-        GPU when JAX has a GPU backend and CPU otherwise.
+        GPU when the selected engine has a GPU backend and CPU otherwise.
+        ``"tpu"`` is supported only with ``dl_engine="jax"``.
         This setting is case-sensitive.
     verbose : bool, optional (default=False)
         Whether to print detailed logs during execution.
@@ -110,7 +122,8 @@ class TimesFMForecaster(BaseForecaster):
         only one multiindex output from ``predict``.
     use_source_package : bool, default=False
         If True, the model will be loaded directly from the source package ``timesfm``.
-        This also enforces a version bound for ``timesfm`` to be <1.2.0.
+        For the JAX engine, this enforces ``timesfm[pax]>=1.2.1,<2.0.0``.
+        For the Torch engine, it enforces ``timesfm[torch]>=1.3.0,<2.0.0``.
         This setting is useful if the latest updates from the source package are needed,
         bypassing the local version of the package.
     ignore_deps : bool, default=False
@@ -118,6 +131,11 @@ class TimesFMForecaster(BaseForecaster):
         the installation of required packages manually. If False, the class will enforce
         the default dependencies required for the vendor library or the pypi
         package, as described above, via ``use_source_package``.
+    dl_engine : str, default="jax"
+        Deep learning engine to use: ``"jax"`` or ``"torch"``. ``"torch"`` is
+        supported only when ``use_source_package=True`` and requires Python
+        ``>=3.11,<3.12`` with ``timesfm[torch]>=1.3.0,<2.0.0``.
+        JAX requires Python ``>=3.10,<3.12``.
 
     References
     ----------
@@ -161,10 +179,10 @@ class TimesFMForecaster(BaseForecaster):
     _tags = {
         # packaging info
         # --------------
-        "authors": ["rajatsen91", "geetu040"],
+        "authors": ["rajatsen91", "geetu040", "saptadeep12"],
         # rajatsen91 for google-research/timesfm
-        "maintainers": ["geetu040"],
-        "python_version": ">=3.10,<3.11",
+        "maintainers": ["geetu040", "saptadeep12"],
+        "python_version": ">=3.10,<3.12",
         "python_dependencies": [
             "einshape>=1.0.0",
             "numpy>=1.26.4",
@@ -174,9 +192,7 @@ class TimesFMForecaster(BaseForecaster):
             "jax[cuda12]>=0.4.26",
             "jaxlib>=0.4.26",
             "huggingface-hub[cli]>=0.23.0",
-            "scikit-learn>=1.2.2",
-            "typer>=0.12.3",
-            "wandb>=0.17.5",
+            "timesfm>=1.2.1,<2.0.0",
         ],
         "env_marker": "sys_platform=='linux'",
         # estimator type
@@ -216,7 +232,18 @@ class TimesFMForecaster(BaseForecaster):
         broadcasting=False,
         use_source_package=False,
         ignore_deps=False,
+        dl_engine="jax",
     ):
+        if dl_engine not in ("jax", "torch"):
+            raise ValueError("dl_engine must be either 'jax' or 'torch'.")
+        if dl_engine == "torch" and not use_source_package:
+            raise ValueError(
+                "dl_engine='torch' requires use_source_package=True; "
+                "the vendored TimesFM fork supports JAX only."
+            )
+        if dl_engine == "torch" and backend == "tpu":
+            raise ValueError("backend='tpu' is not supported with dl_engine='torch'.")
+
         self.context_len = context_len
         self._context_len = None
         self.horizon_len = horizon_len
@@ -234,12 +261,13 @@ class TimesFMForecaster(BaseForecaster):
         self.broadcasting = broadcasting
         self.use_source_package = use_source_package
         self.ignore_deps = ignore_deps
+        self.dl_engine = dl_engine
 
         super().__init__()
 
     def __post_init__(self):
         """Post-initialization setup."""
-        self._backend = _resolve_backend(self.backend)
+        self._backend = _resolve_backend(self.backend, self.dl_engine)
 
     def __dynamic_tags__(self):
         """Dynamic tag setter logic for setting tag values conditional on parameters.
@@ -247,11 +275,16 @@ class TimesFMForecaster(BaseForecaster):
         This method should be used for setting dynamic tags only.
         """
         if not self.ignore_deps:
-            if self.use_source_package:
-                # Use timesfm with a version bound if use_source_package is True
-                # todo 1.4.0: Regularly check whether timesfm version can be updated
-                # if changed, also needs to be changed in docstring
-                self.set_tags(python_dependencies=["timesfm<1.2.0"])
+            if self.dl_engine == "torch":
+                self.set_tags(
+                    python_dependencies=["timesfm[torch]>=1.3.0,<2.0.0"],
+                    python_version=">=3.11,<3.12",
+                )
+            elif self.use_source_package:
+                self.set_tags(
+                    python_dependencies=["timesfm[pax]>=1.2.1,<2.0.0"],
+                    python_version=TimesFMForecaster._tags["python_version"],
+                )
         else:
             # Ignore dependencies, leave the dependency set empty
             clear_deps = {
@@ -312,6 +345,7 @@ class TimesFMForecaster(BaseForecaster):
             timesfm_kwargs=self._get_timesfm_kwargs(),
             use_source_package=self.use_source_package,
             repo_id=self.repo_id,
+            dl_engine=self.dl_engine,
         ).load_from_checkpoint()
 
     def _get_timesfm_kwargs(self):
@@ -337,6 +371,7 @@ class TimesFMForecaster(BaseForecaster):
             **kwargs,
             "repo_id": repo_id,
             "use_source_package": use_source_package,
+            "dl_engine": self.dl_engine,
         }
         return str(sorted(kwargs_plus_repo_id.items()))
 
@@ -443,29 +478,64 @@ class _CachedTimesFM:
     any side effects of sharing the same instance across multiple uses.
     """
 
-    def __init__(self, key, timesfm_kwargs, use_source_package, repo_id):
+    def __init__(self, key, timesfm_kwargs, use_source_package, repo_id, dl_engine):
         self.key = key
         self.timesfm_kwargs = timesfm_kwargs
         self.repo_id = repo_id
         self.use_source_package = use_source_package
+        self.dl_engine = dl_engine
         self.tfm = None
 
     def load_from_checkpoint(self):
         if self.tfm is None:
             if self.use_source_package:
-                from timesfm import TimesFm
-            else:
-                from sktime.libs.timesfm import TimesFm
+                from timesfm import TimesFmCheckpoint, TimesFmHparams
 
-            self.tfm = TimesFm(**self.timesfm_kwargs)
-            if self.repo_id is not None:
-                self.tfm.load_from_checkpoint(repo_id=self.repo_id)
-            else:
-                if not hasattr(self.tfm, "init_from_random_weights"):
+                if self.repo_id is None:
                     raise NotImplementedError(
                         "repo_id=None requires the vendored TimesFM "
                         "implementation. Set use_source_package=False."
                     )
-                self.tfm.init_from_random_weights()
+
+                checkpoint_repo_id = self.repo_id
+                if self.dl_engine == "torch":
+                    from timesfm.timesfm_torch import TimesFmTorch
+
+                    timesfm_class = TimesFmTorch
+                    if checkpoint_repo_id == "google/timesfm-1.0-200m":
+                        checkpoint_repo_id += "-pytorch"
+                    checkpoint_version = "torch"
+                else:
+                    from timesfm import TimesFm
+
+                    timesfm_class = TimesFm
+                    checkpoint_version = "jax"
+            else:
+                from sktime.libs.timesfm import (
+                    TimesFm,
+                    TimesFmCheckpoint,
+                    TimesFmHparams,
+                )
+
+                timesfm_class = TimesFm
+                checkpoint_repo_id = self.repo_id
+                checkpoint_version = "jax"
+
+            hparams_parameters = signature(TimesFmHparams).parameters
+            hparams_kwargs = {
+                name: value
+                for name, value in self.timesfm_kwargs.items()
+                if name in hparams_parameters
+            }
+            if "point_forecast_mode" in hparams_parameters:
+                hparams_kwargs["point_forecast_mode"] = "mean"
+
+            self.tfm = timesfm_class(
+                hparams=TimesFmHparams(**hparams_kwargs),
+                checkpoint=TimesFmCheckpoint(
+                    huggingface_repo_id=checkpoint_repo_id,
+                    version=checkpoint_version,
+                ),
+            )
 
         return self.tfm
