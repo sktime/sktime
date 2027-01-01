@@ -93,7 +93,15 @@ class ClassifierTestScenario(TestScenario, BaseObject):
 
 
 class ClassifierFitPredict(ClassifierTestScenario):
-    """Fit/predict with univariate panel X, nested_univ mtype, and labels y."""
+    """Fit/predict with univariate panel X, nested_univ mtype, and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    n_instances : int, default=10
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -102,11 +110,25 @@ class ClassifierFitPredict(ClassifierTestScenario):
         "n_classes": 2,
     }
 
+    def __init__(self, n_timepoints=20, n_instances=10):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=10, random_state=RAND_SEED)
-        X = _make_panel_X(n_instances=10, n_timepoints=20, random_state=RAND_SEED, y=y)
-        X_test = _make_panel_X(n_instances=5, n_timepoints=20, random_state=RAND_SEED)
+        y = _make_classification_y(n_instances=self.n_instances, random_state=RAND_SEED)
+        X = _make_panel_X(
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+            y=y,
+        )
+        X_test = _make_panel_X(
+            n_instances=max(1, self.n_instances // 2),
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+        )
 
         return {
             "fit": {"y": y, "X": X},
@@ -118,7 +140,15 @@ class ClassifierFitPredict(ClassifierTestScenario):
 
 
 class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
-    """Fit/predict with univariate panel X, pd-multiindex mtype, and three classes."""
+    """Fit/predict with univariate panel X, pd-multiindex mtype, and three classes.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    n_instances : int, default=18
+        number of series in fit, must be larger than the number of classes (3)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -127,11 +157,27 @@ class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
         "n_classes": 3,
     }
 
+    def __init__(self, n_timepoints=20, n_instances=18):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=18, n_classes=3, random_state=RAND_SEED)
-        X = _make_panel(n_instances=18, n_timepoints=20, random_state=RAND_SEED, y=y)
-        X_test = _make_panel_X(n_instances=5, n_timepoints=20, random_state=RAND_SEED)
+        y = _make_classification_y(
+            n_instances=self.n_instances, n_classes=3, random_state=RAND_SEED
+        )
+        X = _make_panel(
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+            y=y,
+        )
+        X_test = _make_panel_X(
+            n_instances=max(1, self.n_instances * 5 // 18),
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+        )
 
         return {
             "fit": {"y": y, "X": X},
@@ -143,7 +189,15 @@ class ClassifierFitPredictThreeClasses(ClassifierTestScenario):
 
 
 class ClassifierFitPredictNumpy(ClassifierTestScenario):
-    """Fit/predict with univariate panel X, numpy3D mtype, and labels y."""
+    """Fit/predict with univariate panel X, numpy3D mtype, and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=17
+        number of time points per series
+    n_instances : int, default=11
+        number of series in fit, must be larger than the number of classes (3)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -152,19 +206,26 @@ class ClassifierFitPredictNumpy(ClassifierTestScenario):
         "n_classes": 3,
     }
 
+    def __init__(self, n_timepoints=17, n_instances=11):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
+
     @property
     def args(self):
-        y3 = _make_classification_y(n_instances=11, n_classes=3, random_state=RAND_SEED)
+        y3 = _make_classification_y(
+            n_instances=self.n_instances, n_classes=3, random_state=RAND_SEED
+        )
         X_np = _make_panel_X(
-            n_instances=11,
-            n_timepoints=17,
+            n_instances=self.n_instances,
+            n_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
             y=y3,
             return_numpy=True,
         )
         X_test_np = _make_panel_X(
-            n_instances=6,
-            n_timepoints=17,
+            n_instances=max(1, self.n_instances * 6 // 11),
+            n_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
             return_numpy=True,
         )
@@ -178,7 +239,15 @@ class ClassifierFitPredictNumpy(ClassifierTestScenario):
 
 
 class ClassifierFitPredictMultivariate(ClassifierTestScenario):
-    """Fit/predict with multivariate panel X and labels y."""
+    """Fit/predict with multivariate panel X and labels y.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=20
+        number of time points per series
+    n_instances : int, default=10
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_univariate": False,
@@ -187,14 +256,26 @@ class ClassifierFitPredictMultivariate(ClassifierTestScenario):
         "n_classes": 2,
     }
 
+    def __init__(self, n_timepoints=20, n_instances=10):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=10, random_state=RAND_SEED)
+        y = _make_classification_y(n_instances=self.n_instances, random_state=RAND_SEED)
         X_multivariate = _make_panel_X(
-            n_instances=10, n_columns=2, n_timepoints=20, random_state=RAND_SEED, y=y
+            n_instances=self.n_instances,
+            n_columns=2,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
+            y=y,
         )
         X_test_multivariate = _make_panel_X(
-            n_instances=5, n_columns=2, n_timepoints=20, random_state=RAND_SEED
+            n_instances=max(1, self.n_instances // 2),
+            n_columns=2,
+            n_timepoints=self.n_timepoints,
+            random_state=RAND_SEED,
         )
         return {
             "fit": {"y": y, "X": X_multivariate},
@@ -206,7 +287,15 @@ class ClassifierFitPredictMultivariate(ClassifierTestScenario):
 
 
 class ClassifierFitPredictUnequalLength(ClassifierTestScenario):
-    """Fit/predict with univariate panel X and labels y, unequal length series."""
+    """Fit/predict with univariate panel X and labels y, unequal length series.
+
+    Parameters
+    ----------
+    n_timepoints : int, default=15
+        maximum number of time points per series
+    n_instances : int, default=10
+        number of series in fit, must be larger than the number of classes (2)
+    """
 
     _tags = {
         "X_univariate": True,
@@ -215,19 +304,24 @@ class ClassifierFitPredictUnequalLength(ClassifierTestScenario):
         "n_classes": 2,
     }
 
+    def __init__(self, n_timepoints=15, n_instances=10):
+        self.n_timepoints = n_timepoints
+        self.n_instances = n_instances
+        super().__init__()
+
     @property
     def args(self):
-        y = _make_classification_y(n_instances=10, random_state=RAND_SEED)
+        y = _make_classification_y(n_instances=self.n_instances, random_state=RAND_SEED)
         X_unequal_length = _make_hierarchical(
-            hierarchy_levels=(10,),
-            min_timepoints=10,
-            max_timepoints=15,
+            hierarchy_levels=(self.n_instances,),
+            min_timepoints=self.n_timepoints * 2 // 3,
+            max_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
         )
         X_unequal_length_test = _make_hierarchical(
-            hierarchy_levels=(5,),
-            min_timepoints=10,
-            max_timepoints=15,
+            hierarchy_levels=(max(1, self.n_instances // 2),),
+            min_timepoints=self.n_timepoints * 2 // 3,
+            max_timepoints=self.n_timepoints,
             random_state=RAND_SEED,
         )
         return {
