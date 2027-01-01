@@ -155,3 +155,31 @@ def test_timebinner_empty_bin_quantile():
     assert np.isfinite(Xtb.iloc[0, 0])
     assert np.isnan(Xtb.iloc[0, 2])
     assert np.isfinite(Xtb.iloc[1, 3])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeBinner),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_timebinner_repeated_timestamps():
+    """Repeated timestamps contribute each observation once."""
+    idx = pd.IntervalIndex.from_tuples([(0, 3)], closed="left")
+    X = pd.DataFrame(
+        {
+            "a": [pd.Series([1.0, 2.0, 3.0], index=[0, 0, 1])],
+            "b": [pd.Series([10.0, 20.0, 30.0], index=[0, 1, 2])],
+        }
+    )
+    Xtb = TimeBinner(idx=idx, aggfunc=np.sum).fit_transform(X)
+    assert np.isclose(Xtb.iloc[0, 0], 6.0)
+    assert np.isclose(Xtb.iloc[0, 1], 60.0)
+
+    X_short = pd.DataFrame(
+        {
+            "a": [pd.Series([1.0, 2.0, 3.0], index=[0, 0, 1])],
+            "b": [pd.Series([10.0, 20.0], index=[0, 1])],
+        }
+    )
+    Xtb_short = TimeBinner(idx=idx, aggfunc=np.sum).fit_transform(X_short)
+    assert np.isclose(Xtb_short.iloc[0, 0], 6.0)
+    assert np.isclose(Xtb_short.iloc[0, 1], 30.0)
