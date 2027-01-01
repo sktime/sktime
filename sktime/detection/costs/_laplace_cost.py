@@ -11,6 +11,7 @@ from sktime.detection._utils import (
     VarType,
     check_mean,
     check_non_negative_parameter,
+    truncate_below,
 )
 from sktime.detection.costs._base import BaseCost
 
@@ -33,6 +34,9 @@ def _laplace_cost_mle_params(starts, ends, X):
         mle_locations = np.median(segment, axis=0)
         centered_X = segment - mle_locations[np.newaxis, :]
         mle_scales = np.mean(np.abs(centered_X), axis=0)
+        # constant columns have zero scale, avoid log(0) and 0 / 0
+        # float64, as numba in truncate_below does not support all float dtypes
+        mle_scales = truncate_below(mle_scales.astype(np.float64), 1e-16)
         costs[i, :] = -2.0 * _laplace_log_likelihood(centered_X, mle_scales)
 
     return costs
@@ -61,6 +65,12 @@ class LaplaceCost(BaseCost):
         Fixed location and scale parameters of the Laplace distribution.
         If None, the cost is evaluated with location and scale set to
         the MLE estimates of the parameters over each interval.
+
+    Notes
+    -----
+    If ``param`` is None, short segments of identical values have a very low cost.
+    For data with many repeated values, e.g., integers, a larger
+    ``min_segment_length`` in the detector reduces false change points.
 
     Examples
     --------
