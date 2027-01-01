@@ -271,18 +271,10 @@ class NaiveForecaster(_BaseWindowForecaster):
                 y_pred = self._tile_seasonal_prediction(y_pred, fh)
 
         elif strategy == "mean":
+            y_pred = self._mean_last_window(last_window)
             if sp == 1:
-                return np.repeat(np.nanmean(last_window), len(fh))
-
-            else:
-                # reshape last window, one column per season
-                last_window = self._reshape_last_window_for_sp(last_window)
-
-                # compute seasonal mean, averaging over non-NaN rows for every column
-                y_pred = np.nanmean(last_window, axis=0)
-
-                # tile prediction according to seasonal periodicity
-                y_pred = self._tile_seasonal_prediction(y_pred, fh)
+                return np.repeat(y_pred, len(fh))
+            y_pred = self._tile_seasonal_prediction(y_pred, fh)
 
         elif strategy == "drift":
             if self.window_length_ != 1:
@@ -307,6 +299,49 @@ class NaiveForecaster(_BaseWindowForecaster):
             raise ValueError(f"unknown strategy {strategy} provided to NaiveForecaster")
 
         return y_pred
+
+    def _mean_last_window(self, last_window):
+        """Average the preceding window separately for each season."""
+        if self.sp_ == 1:
+            return np.array([np.nanmean(last_window)])
+        return np.nanmean(self._reshape_last_window_for_sp(last_window), axis=0)
+
+    def _predict_in_sample(self, fh, X=None, **kwargs):
+        """Compute historical means without replaying estimator updates."""
+        y = self._cur_y
+        index = y.index
+        window_length = self.window_length_
+        # Positional lookback equals the cutoff's label-based lookback only on a
+        # complete index with one step between observations.
+        if isinstance(index, pd.DatetimeIndex):
+            regular = index.freq is not None and index.tz is None
+        elif isinstance(index, pd.PeriodIndex):
+            regular = index.freq.n == 1 and index.is_unique and index.is_full
+        else:
+            regular = isinstance(index, pd.RangeIndex) and index.step == 1
+        if (
+            self.strategy != "mean"
+            or not regular
+            or not isinstance(y.dtype, np.dtype)
+            or (y.dtype != np.dtype("float64") and y.dtype.kind not in "iu")
+            or self._y_metadata["mtype"] not in ("pd.Series", "pd.DataFrame")
+            or window_length == 0
+        ):
+            return super()._predict_in_sample(fh, X=X, **kwargs)
+
+        ends = fh.to_relative(self.cutoff).to_numpy() + len(y) - 1
+        expected_index = fh.to_absolute_index(self.cutoff).rename(None)
+        if ends[0] < 0 or not expected_index.equals(index.take(ends)):
+            return super()._predict_in_sample(fh, X=X, **kwargs)
+
+        # A one-step forecast at each position only uses values before it.
+        values = y.to_numpy()
+        means = np.full(len(ends), np.nan)
+        for i, end in enumerate(ends):
+            window = values[max(0, end - window_length) : end]
+            if not np.isnan(window).all():
+                means[i] = self._mean_last_window(window)[0]
+        return pd.Series(means, index=expected_index, name=y.name)
 
     def _reshape_last_window_for_sp(self, last_window):
         """Reshape the 1D last window into a 2D last window, prepended with NaN values.
