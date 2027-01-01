@@ -163,9 +163,21 @@ class TimeBinner(BaseTransformer):
             # to the same IntervalIndex.
             feats = []
             for col in Xi.columns:
-                series = Xi[col]
+                # Shared pd-multiindex rows pad timestamps a variable does not
+                # observe. Aggregate only that variable's present values.
+                series = Xi[col].dropna()
                 bins = pd.cut(series.index, bins=self.idx, include_lowest=True)
-                aggregated = series.groupby(bins, observed=False).apply(self._aggfunc)
+
+                def _aggregate_bin(values):
+                    if len(values) == 0:
+                        try:
+                            return float(self._aggfunc(values))
+                        except (ValueError, IndexError, ZeroDivisionError):
+                            return np.nan
+                    return float(self._aggfunc(values))
+
+                aggregated = series.groupby(bins, observed=False).apply(_aggregate_bin)
+                aggregated = aggregated.reindex(self.idx)
                 feats.extend(np.asarray(aggregated, dtype=float).tolist())
             rows.append(feats)
 
