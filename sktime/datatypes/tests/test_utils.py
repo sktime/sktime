@@ -304,9 +304,28 @@ def test_get_cutoff_inferred_freq_small_series():
     assert cutoff.freq is None
 
     # Check that it also works for multi-indexed DataFrames
-    y = _make_hierarchical(hierarchy_levels=(2,), min_timepoints=2, max_timepoints=3)
+    y = pd.concat([y, y], keys=["a", "b"])
     cutoff = get_cutoff(y, return_index=True)
     assert cutoff.freq is None
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.datatypes", "sktime.utils._testing"]),
+    reason="Test only if datatypes or the data generators have changed",
+)
+@pytest.mark.parametrize("same_cutoff", [True, False])
+def test_get_cutoff_hierarchical_datetime_freq(same_cutoff):
+    """Daily series of different lengths should keep their frequency (#7070)."""
+    y = _make_hierarchical(
+        hierarchy_levels=(2,),
+        min_timepoints=1,
+        max_timepoints=3,
+        same_cutoff=same_cutoff,
+        index_type="datetime",
+        random_state=0,
+    )
+    assert y.index.levels[-1].freq == "D"
+    assert get_cutoff(y, return_index=True).freq == "D"
 
 
 @pytest.mark.skipif(
