@@ -6,6 +6,7 @@ __author__ = ["mloning", "aiwalter", "fkiraly"]
 __all__ = ["BoxCoxTransformer", "LogTransformer"]
 
 import numbers
+import operator
 
 import numpy as np
 from skbase.utils.dependencies import _check_soft_dependencies
@@ -257,14 +258,6 @@ class BoxCoxTransformer(BaseTransformer):
 
         return self
 
-    def _get_validated_params(self):
-        """Validate offset and scale and convert rational values to float."""
-        self._check_params()
-        return tuple(
-            float(v) if isinstance(v, numbers.Rational) else v
-            for v in (self.offset, self.scale)
-        )
-
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
 
@@ -426,14 +419,6 @@ class LogTransformer(BaseTransformer):
         _check_finite_real(self.offset, "offset")
         _check_finite_real(self.scale, "scale", allow_zero=False)
 
-    def _get_validated_params(self):
-        """Validate offset and scale and convert rational values to float."""
-        self._check_params()
-        return tuple(
-            float(v) if isinstance(v, numbers.Rational) else v
-            for v in (self.offset, self.scale)
-        )
-
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
 
@@ -451,8 +436,10 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             transformed version of X
         """
-        offset, scale = self._get_validated_params()
-        Xt = np.log(scale * (X + offset))
+        self._check_params()
+        shifted = _apply_param_op(X, self.offset, operator.add)
+        scaled = _apply_param_op(shifted, self.scale, operator.mul, allow_zero=False)
+        Xt = np.log(scaled)
         return Xt
 
     def _inverse_transform(self, X, y=None):
@@ -472,8 +459,11 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             inverse transformed version of X
         """
-        offset, scale = self._get_validated_params()
-        Xt = (np.exp(X) / scale) - offset
+        self._check_params()
+        scaled = _apply_param_op(
+            np.exp(X), self.scale, operator.truediv, allow_zero=False
+        )
+        Xt = _apply_param_op(scaled, self.offset, operator.sub)
         return Xt
 
     @classmethod
@@ -512,10 +502,40 @@ def _check_finite_real(value, name, allow_zero=True):
             f"`{name}` must be a finite real number, but found {value!r} "
             f"of type {type(value).__name__}."
         )
-    if not isinstance(value, numbers.Rational) and not np.isfinite(value):
+    if isinstance(value, numbers.Rational):
+        if not allow_zero and (
+            value == 0 or (0 < abs(value) < 1 and np.longdouble(value) == 0)
+        ):
+            raise ValueError(f"`{name}` must be non-zero, but found {value!r}.")
+        return
+    if not np.isfinite(value):
         raise ValueError(f"`{name}` must be finite, but found {value!r}.")
     if not allow_zero and value == 0:
         raise ValueError(f"`{name}` must be non-zero, but found {value!r}.")
+
+
+def _coerce_rational_for_array(value, arr, allow_zero=True):
+    """Convert a Rational parameter to a floating scalar compatible with `arr`."""
+    target = arr.dtype.type if np.issubdtype(arr.dtype, np.floating) else float
+    converted = target(value)
+    if not allow_zero and value != 0 and converted == 0:
+        raise ValueError(
+            f"`scale` underflows to zero for dtype {arr.dtype}, but found {value!r}."
+        )
+    return converted
+
+
+def _apply_param_op(arr, param, op, allow_zero=True):
+    """Apply `op(arr, param)`, converting Rational `param` only when needed."""
+    if isinstance(param, numbers.Rational):
+        try:
+            res = op(arr, param)
+        except (TypeError, OverflowError):
+            res = None
+        if res is not None and res.dtype != object:
+            return res
+        param = _coerce_rational_for_array(param, arr, allow_zero=allow_zero)
+    return op(arr, param)
 
 
 def _make_boxcox_optimizer(bounds=None, brack=(-2.0, 2.0)):

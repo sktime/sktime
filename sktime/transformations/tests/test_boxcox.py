@@ -121,6 +121,31 @@ def test_log_transformer_rational_params(kwargs):
     not run_test_for_class(LogTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_log_transformer_exact_int64_offset():
+    """Test LogTransformer preserves exact integer addition before log."""
+    X = np.array([[-(2**53)], [-(2**53) + 1]], dtype=np.int64)
+    t = LogTransformer(offset=2**53 + 1)
+    transformed = t.fit_transform(X)
+    np.testing.assert_allclose(transformed, np.array([[0.0], [np.log(2.0)]]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LogTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_log_transformer_underflow_fraction_scale_raises():
+    """Test LogTransformer rejects rational scale that underflows to zero."""
+    X = np.array([[1.0], [2.0], [3.0]])
+    with pytest.raises(ValueError):
+        LogTransformer(scale=Fraction(1, 10**5000))
+    with pytest.raises(ValueError):
+        LogTransformer(scale=Fraction(1, 10**400)).fit_transform(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LogTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize(
     "kwargs",
     [
