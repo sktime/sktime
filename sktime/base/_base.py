@@ -289,6 +289,14 @@ class BaseObject(_HTMLDocumentationLinkMixin, _BaseObject):
         -------
         if ``path`` is None - in-memory serialized self
         if ``path`` is file location - ZipFile with reference to the file
+
+        Notes
+        -----
+        Serialized objects are not guaranteed to be compatible across ``sktime``
+        versions. Pickle restores the saved state without calling ``__init__``,
+        so attributes added or changed in a later version may be missing after
+        loading. ``load`` warns if the ``sktime`` version used for saving differs
+        from the current one.
         """
         import pickle
         import shutil

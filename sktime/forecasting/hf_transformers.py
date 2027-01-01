@@ -212,7 +212,7 @@ class HFTransformersForecaster(BaseForecaster):
     ...    },
     ... ) # doctest: +SKIP
     >>> forecaster.fit(y) # doctest: +SKIP
-    >>> fh = [1, 2, 3]
+    >>> fh = 3
     >>> y_pred = forecaster.predict(fh) # doctest: +SKIP
 
     **Using PEFT for Fine-Tuning**
@@ -244,7 +244,7 @@ class HFTransformersForecaster(BaseForecaster):
     ...    ) # doctest: +SKIP
     ... ) # doctest: +SKIP
     >>> forecaster.fit(y) # doctest: +SKIP
-    >>> fh = [1, 2, 3]
+    >>> fh = 3
     >>> y_pred = forecaster.predict(fh) # doctest: +SKIP
 
     **Using an Initialized Model**
@@ -280,7 +280,7 @@ class HFTransformersForecaster(BaseForecaster):
     ... )
 
     >>> forecaster.fit(y)  # doctest: +SKIP
-    >>> fh = [1, 2, 3] # doctest: +SKIP
+    >>> fh = 3 # doctest: +SKIP
     >>> y_pred = forecaster.predict(fh) # doctest: +SKIP
     """
 
@@ -474,6 +474,13 @@ class HFTransformersForecaster(BaseForecaster):
                 training_args["eval_strategy"] = training_args.pop(
                     "evaluation_strategy"
                 )
+        # use_cpu was added in transformers 4.32.0; older versions use no_cuda
+        if not _check_soft_dependencies("transformers>=4.32.0", severity="none"):
+            if "use_cpu" in training_args:
+                use_cpu = training_args.pop("use_cpu")
+                training_args["no_cuda"] = (
+                    training_args.get("no_cuda", False) or use_cpu
+                )
         training_args = TrainingArguments(**training_args)
 
         # Handle fine-tuning strategy
@@ -603,6 +610,7 @@ class HFTransformersForecaster(BaseForecaster):
             "num_train_epochs": 1,
             "output_dir": "test_output",
             "per_device_train_batch_size": 32,
+            "use_cpu": True,
         }
 
         base_config = {
