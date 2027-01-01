@@ -6,7 +6,7 @@ __author__ = ["johannvk"]
 
 import numpy as np
 
-from sktime.detection._utils import check_mean
+from sktime.detection._utils import abs_difference, check_mean
 from sktime.detection.costs._base import BaseCost
 
 
@@ -33,7 +33,7 @@ def _l1_cost_fixed_location(starts, ends, X, locations):
 
     for i in range(n_intervals):
         start, end = starts[i], ends[i]
-        centered_X = np.abs(X[start:end, :] - locations[None, :])
+        centered_X = abs_difference(X[start:end, :], locations[None, :])
         costs[i, :] = np.sum(centered_X, axis=0)
 
     return costs
