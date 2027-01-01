@@ -406,9 +406,10 @@ def gen_y_X_train_test_global(y, X, cv, cv_X, cv_global, cv_global_temporal):
     else:
         from sktime.split import SameLocSplitter
 
-        genx = SameLocSplitter(cv_global, y).split_series(X)
-
-        for (y_pretrain, y_test_global), (X_pretrain, X_test_global) in zip(geny, genx):
+        for y_pretrain, y_test_global in geny:
+            # A second call to a randomized instance splitter can draw different folds.
+            X_pretrain = X.loc[y_pretrain.index]
+            X_test_global = X.loc[y_test_global.index]
             if cv_global_temporal is not None:
                 y_pretrain, _ = next(cv_global_temporal.split_series(y_pretrain))
                 X_pretrain, _ = next(cv_global_temporal.split_series(X_pretrain))
