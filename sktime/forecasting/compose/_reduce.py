@@ -278,6 +278,13 @@ class _Reducer(_BaseWindowForecaster):
 
         self._est_type = _est_type
 
+    def _clone_transformers(self):
+        """Clone configured transformers for fitting."""
+        transformers = clone(self.transformers)
+        if is_scitype(transformers, "transformer"):
+            return [transformers]
+        return transformers
+
     def _is_predictable(self, last_window):
         """Check if we can make predictions from last window."""
         return (
@@ -595,7 +602,7 @@ class _DirectReducer(_Reducer):
             self.window_length, n_timepoints=len(y)
         )
         if self.transformers is not None:
-            self.transformers_ = clone(self.transformers)
+            self.transformers_ = self._clone_transformers()
 
         if self.transformers is None and self.pooling == "global":
             kwargs = {
@@ -640,8 +647,10 @@ class _DirectReducer(_Reducer):
 
             if self.transformers_ is not None:
                 fh_rel = fh.to_relative(self.cutoff)
-                Xt_cut = _cut_df(Xt, n_timepoints - fh_rel[i] + 1, type="head")
-                yt_cut = _cut_df(yt, n_timepoints - fh_rel[i] + 1)
+                # features at time t predict the target at time t + fh - 1;
+                # a negative number of rows cuts within each instance
+                Xt_cut = _cut_df(Xt, 1 - fh_rel[i], type="head")
+                yt_cut = _cut_df(yt, 1 - fh_rel[i])
             elif self.windows_identical is True or (fh_rel[i] - 1) == 0:
                 Xt_cut = Xt
                 yt_cut = yt[:, i]
@@ -970,7 +979,7 @@ class _RecursiveReducer(_Reducer):
                     obj=self,
                 )
         if self.transformers is not None:
-            self.transformers_ = clone(self.transformers)
+            self.transformers_ = self._clone_transformers()
 
         if self.transformers is None and self.pooling == "global":
             from sktime.transformations.summarize import WindowSummarizer
@@ -1367,8 +1376,8 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
     window_length : int, optional (default=10)
         The length of the sliding window used to transform the series into
         a tabular matrix.
-    transformers: list of transformers (default = None)
-        A suitable list of transformers that allows for using an en-bloc approach with
+    transformers: transformer or list of transformers (default = None)
+        A transformer or list of transformers allows using an en-bloc approach with
         make_reduction. This means that instead of using the raw past observations of
         y across the window length, suitable features will be generated directly from
         the past raw observations. Currently only supports WindowSummarizer (or a list
@@ -1723,13 +1732,14 @@ def make_reduction(
         Must be one of "infer", "tabular-regressor" or "time-series-regressor".
         If the scitype cannot be inferred, this is a bug and should be reported.
 
-    transformers: list of transformers (default = None)
-        A suitable list of transformers that allows for using an en-bloc approach with
+    transformers: transformer or list of transformers (default = None)
+        A transformer or list of transformers allows using an en-bloc approach with
         make_reduction. This means that instead of using the raw past observations of
         y across the window length, suitable features will be generated directly from
         the past raw observations. Currently only supports WindowSummarizer (or a list
         of WindowSummarizers) to generate features e.g. the mean of the past 7
-        observations. Currently only works for RecursiveTimeSeriesRegressionForecaster.
+        observations. Requires ``window_length=None``, ``pooling="global"``, a tabular
+        ``estimator`` and ``strategy`` "recursive" or "direct".
 
     pooling: str {"local", "global"}, optional
         Specifies whether separate models will be fit at the level of each instance
