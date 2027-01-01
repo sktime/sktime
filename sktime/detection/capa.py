@@ -458,10 +458,16 @@ class CAPA(BaseDetector):
 
         # Extract segment boundaries for formatting
         if not anomalies:
-            return format_segments(np.array([]), np.array([]))
+            result = format_segments(np.array([]), np.array([]))
+            if self.find_affected_components:
+                result["icolumns"] = np.empty(0, dtype=object)
+            return result
         anom_starts = np.array([a[0] for a in anomalies])
         anom_ends = np.array([a[1] for a in anomalies])
-        return format_segments(anom_starts, anom_ends)
+        result = format_segments(anom_starts, anom_ends)
+        if self.find_affected_components:
+            result["icolumns"] = [a[2] for a in anomalies]
+        return result
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
