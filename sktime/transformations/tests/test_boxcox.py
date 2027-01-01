@@ -99,6 +99,19 @@ def test_log_transformer_roundtrip():
     not run_test_for_class(LogTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+def test_log_transformer_large_int_scale():
+    """Test LogTransformer handles large finite Python integer scale."""
+    X = np.array([[1.0], [2.0], [3.0]])
+    t = LogTransformer(scale=10**20)
+    transformed = t.fit_transform(X)
+    restored = t.inverse_transform(transformed)
+    np.testing.assert_allclose(restored, X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LogTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize(
     "kwargs",
     [
