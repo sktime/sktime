@@ -13,6 +13,22 @@ from scipy.spatial.distance import cdist
 from sktime.dists_kernels.base import BasePairwiseTransformer
 
 
+def _select_weights(weights, mask):
+    """Select the entries of 1D weights where mask is True, if lengths agree."""
+    if np.ndim(weights) == 1 and len(weights) == len(mask):
+        return np.asarray(weights)[mask]
+    return weights
+
+
+def _shared_names(columns, columns2):
+    """Return masks of the names in columns and columns2 that occur in both."""
+    if columns.nlevels != columns2.nlevels:
+        return np.zeros(len(columns), bool), np.zeros(len(columns2), bool)
+    # object dtype, so that values of different types are not coerced to match
+    columns, columns2 = columns.astype(object), columns2.astype(object)
+    return columns.isin(columns2), columns2.isin(columns)
+
+
 class ScipyDist(BasePairwiseTransformer):
     """Interface to scipy distances.
 
@@ -37,7 +53,8 @@ class ScipyDist(BasePairwiseTransformer):
         columns between X and X2 are aligned via column names.
 
         if ``intersect``, distance is computed on columns occurring both in X and X2,
-            other columns are discarded; column ordering in X2 is copied from X
+            other columns are discarded; column ordering in X2 is copied from X;
+            if no column occurs in both, columns are matched by position
         if ``force-align``, raises an error if the set of columns in X, X2 differs;
             column ordering in X2 is copied from X
         if ``none``, X and X2 are passed through unmodified (no columns are aligned)
@@ -50,11 +67,23 @@ class ScipyDist(BasePairwiseTransformer):
         any kwargs passed to the metric in addition, i.e., to the function cdist
         common kwargs: ``w`` : array-like, same length as X.columns, weights for metric
         refer to scipy.spatial.distance.dist for a documentation of other extra kwargs
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.dists_kernels.scipy_dist import ScipyDist
+    >>> X = pd.DataFrame({"a": [0.0, 3.0], "b": [0.0, 4.0]})
+    >>> dist = ScipyDist()
+    >>> distmat = dist(X, X[["b", "a"]])  # columns are matched by name
+    >>> distmat.tolist()
+    [[0.0, 5.0], [5.0, 0.0]]
     """
 
     _tags = {
         "authors": "fkiraly",
         "symmetric": True,  # all the distances are symmetric
+        # data frames are passed on unconverted, colalign needs the column names
+        "X_inner_mtype": ["pd_DataFrame_Table", "numpy2D"],
     }
 
     def __init__(
@@ -73,6 +102,12 @@ class ScipyDist(BasePairwiseTransformer):
 
         super().__init__()
 
+        # weights refer to the columns of X, so with columns in another order in X2
+        # the distance depends on which of the two is X
+        by_position = {"w", "V", "VI"}.intersection(metric_kwargs or {})
+        if colalign != "none" and (var_weights is not None or by_position):
+            self.set_tags(**{"symmetric": False})
+
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
 
@@ -81,8 +116,7 @@ class ScipyDist(BasePairwiseTransformer):
         Behaviour: returns pairwise distance/kernel matrix
             between samples in X and X2
                 if X2 is not passed, is equal to X
-                if X/X2 is a pd.DataFrame and contains non-numeric columns,
-                    these are removed before computation
+                if X and X2 are pd.DataFrame, columns are aligned as per colalign
 
         Parameters
         ----------
@@ -101,29 +135,48 @@ class ScipyDist(BasePairwiseTransformer):
         metric_kwargs = self.metric_kwargs
         if metric_kwargs is None:
             metric_kwargs = {}
-        if isinstance(X, pd.DataFrame) and isinstance(X2, pd.DataFrame):
-            if self.colalign == "intersect":
-                common_cols = X.columns.intersection(X2.columns)
-                X = X[common_cols]
-                X2 = X2[common_cols]
-                # reordering X2 columns to match X
-                X2 = X2[X.columns]
-            elif self.colalign == "force-align":
-                if not X.columns.equals(X2.columns):
-                    raise ValueError("X and X2 have different columns")
-                X2 = X2[X.columns]
-            elif self.colalign == "none":
-                pass
-            else:
+        both_df = isinstance(X, pd.DataFrame) and isinstance(X2, pd.DataFrame)
+        if both_df and not X.columns.equals(X2.columns):
+            if self.colalign not in ["intersect", "force-align", "none"]:
                 raise ValueError("colalign must be one of intersect, force-align, none")
+        if both_df and self.colalign != "none" and not X.columns.equals(X2.columns):
+            in_X2, in_X = _shared_names(X.columns, X2.columns)
+            if self.colalign == "force-align" and not (in_X2.all() and in_X.all()):
+                raise ValueError("X and X2 have different columns")
+            if in_X2.any():
+                X = X.loc[:, in_X2]
+                X2 = X2.loc[:, in_X]
+                if not (X.columns.is_unique and X2.columns.is_unique):
+                    raise ValueError(
+                        "column names must be unique to align the columns of X and X2, "
+                        "use colalign='none' to match columns by position"
+                    )
+                names, names2 = X.columns.astype(object), X2.columns.astype(object)
+                X2 = X2.iloc[:, names2.get_indexer(names)]
+                # weights refer to the columns of X before the selection
+                var_weights = _select_weights(var_weights, in_X2)
+                if "w" in metric_kwargs:
+                    w = _select_weights(metric_kwargs["w"], in_X2)
+                    metric_kwargs = {**metric_kwargs, "w": w}
+                if isinstance(metric, str) and "V" in metric_kwargs:
+                    V = _select_weights(metric_kwargs["V"], in_X2)
+                    metric_kwargs = {**metric_kwargs, "V": V}
+                VI = metric_kwargs.get("VI")
+                if isinstance(metric, str) and VI is not None:
+                    if np.shape(VI) != (X.shape[1], X.shape[1]):
+                        raise ValueError(
+                            "VI must have one row and one column for each column that "
+                            f"occurs in both X and X2, here {X.shape[1]}"
+                        )
         if isinstance(X, pd.DataFrame):
-            X = X.select_dtypes("number").to_numpy(dtype="float")
+            X = X.to_numpy()
 
         if isinstance(X2, pd.DataFrame):
-            X2 = X2.select_dtypes("number").to_numpy(dtype="float")
+            X2 = X2.to_numpy()
 
         if np.ndim(var_weights) == 1:
-            if len(var_weights) == len(X.columns) == len(X2.columns):
+            var_weights = np.asarray(var_weights)
+            if len(var_weights) == X.shape[1] == X2.shape[1]:
                 X = var_weights * X
                 X2 = var_weights * X2
             else:
