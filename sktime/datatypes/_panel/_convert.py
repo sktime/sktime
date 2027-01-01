@@ -855,8 +855,19 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         idx_df = df_map(X[[c]])(lambda x: x.index).explode(c)
         # index by instance position so concat/order cannot lose exact labels
         inst_positions = [_inst_pos(inst) for inst in idx_df.index]
-        index = pd.MultiIndex.from_arrays([inst_positions, idx_df[c].values])
-        index = index.set_names([instance_index, time_index])
+        time_values = list(idx_df[c].values)
+        # occurrence keeps repeated timestamps distinct during the outer join
+        seen = {}
+        occurrences = []
+        for inst, time_value in zip(inst_positions, time_values):
+            key = (inst, time_value)
+            occurrence = seen.get(key, 0)
+            occurrences.append(occurrence)
+            seen[key] = occurrence + 1
+        index = pd.MultiIndex.from_arrays(
+            [inst_positions, time_values, occurrences]
+        )
+        index = index.set_names([instance_index, time_index, None])
         X_col.index = index
         frames.append(X_col)
 
@@ -865,11 +876,16 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         # keep instance order of X; stable sort preserves duplicate time labels
         inst_level = X_mi.index.get_level_values(0)
         time_level = X_mi.index.get_level_values(1)
-        order_index = pd.MultiIndex.from_arrays([inst_level, time_level])
+        occurrence_level = X_mi.index.get_level_values(2)
+        order_index = pd.MultiIndex.from_arrays(
+            [inst_level, time_level, occurrence_level]
+        )
         try:
             order = order_index.argsort(kind="stable")
         except TypeError:
-            order = np.lexsort((np.arange(len(X_mi)), time_level, inst_level))
+            order = np.lexsort(
+                (occurrence_level, np.arange(len(X_mi)), time_level, inst_level)
+            )
         X_mi = X_mi.iloc[order]
         # restore exact instance labels from the nested frame index
         positions = X_mi.index.get_level_values(0)
@@ -880,7 +896,7 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         )
         X_mi.index = pd.MultiIndex.from_arrays(
             [labels, X_mi.index.get_level_values(1)],
-            names=X_mi.index.names,
+            names=[instance_index, time_index],
         )
     else:
         X_mi = pd.DataFrame()
