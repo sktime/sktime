@@ -123,7 +123,8 @@ def test_kronos_airline_predictions_match_source_reference(
 
 
 @pytest.mark.parametrize(
-    "calendar", ["integer", "datetime", "period", "timedelta", "business"]
+    "calendar",
+    ["integer", "datetime", "period", "timedelta", "period_timedelta", "business"],
 )
 def test_kronos_sparse_horizon(monkeypatch, calendar):
     """The second and fifth bars must be drawn from five autoregressive steps."""
@@ -138,6 +139,8 @@ def test_kronos_sparse_horizon(monkeypatch, calendar):
         )
     elif calendar == "period":
         index = pd.period_range("2025-01-06", periods=12, freq="D")
+    elif calendar == "period_timedelta":
+        index = pd.period_range("2025-01-06", periods=12, freq="5min")
     y = pd.DataFrame({"close": np.arange(12, dtype=float)}, index=index)
     monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
     monkeypatch.setattr(KronosPredictor, "__init__", lambda self, *a, **kw: None)
@@ -159,12 +162,15 @@ def test_kronos_sparse_horizon(monkeypatch, calendar):
         fh = ForecastingHorizon(expected.index, is_relative=False)
     elif calendar == "business":
         fh = pd.DatetimeIndex(list(expected.index))
-    elif calendar == "timedelta":
+    elif calendar in ("timedelta", "period_timedelta"):
         fh = ForecastingHorizon(pd.to_timedelta(["10min", "25min"]), is_relative=True)
     sparse = model.predict(fh=fh)
     pd.testing.assert_frame_equal(sparse, expected, check_freq=False)
     assert calls[1][0] == 5
     pd.testing.assert_series_equal(calls[1][1], calls[0][1])
+    if calendar == "period_timedelta":
+        fh = ForecastingHorizon(pd.to_timedelta(["5min", "10min"]), is_relative=True)
+        pd.testing.assert_frame_equal(model.predict(fh=fh), dense.iloc[:2])
 
 
 def test_kronos_sparse_horizon_beyond_context(monkeypatch):
@@ -173,6 +179,17 @@ def test_kronos_sparse_horizon_beyond_context(monkeypatch):
     model = KronosForecaster().fit(pd.Series(np.arange(12, dtype=float)))
     with pytest.raises(ValueError, match="at most 12"):
         model.predict(fh=[2, 15])
+
+
+@pytest.mark.parametrize("steps", [[2, 15], [15], [14, 15]])
+def test_kronos_sparse_absolute_beyond_context(monkeypatch, steps):
+    """Absolute timestamps must respect the same decode limit as relative steps."""
+    index = pd.date_range("2025-01-06 09:00", periods=12, freq="5min")
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    model = KronosForecaster().fit(pd.Series(np.arange(12, dtype=float), index=index))
+    future = index[-1] + pd.to_timedelta(np.array(steps) * 5, unit="min")
+    with pytest.raises(ValueError, match="within the next 12 bars"):
+        model._prediction_grid(ForecastingHorizon(future, is_relative=False), future)
 
 
 def test_kronos_sparse_horizon_session_break(monkeypatch):
@@ -191,7 +208,7 @@ def test_kronos_sparse_horizon_session_break(monkeypatch):
         return pd.DataFrame({"open": [101.0, 102.0]})
 
     monkeypatch.setattr(KronosPredictor, "predict", predict)
-    model = KronosForecaster().fit(y)
+    model = KronosForecaster(use_absolute_calendar=True).fit(y)
     result = model.predict(fh=future)
     pd.testing.assert_index_equal(result.index, future)
     np.testing.assert_array_equal(result["close"], [101.0, 102.0])

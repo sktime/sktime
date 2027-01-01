@@ -77,6 +77,10 @@ class KronosForecaster(BaseForecaster):
     deterministic : bool, default=False
         Whether predictions should reset the PyTorch random seed before
         autoregressive sampling.
+    use_absolute_calendar : bool, default=False
+        If True, an absolute datetime horizon supplies the complete sequence
+        of future bars, one per timestamp. Use this for trading sessions with
+        gaps. Relative horizons always use the regular training grid.
 
     Notes
     -----
@@ -87,10 +91,10 @@ class KronosForecaster(BaseForecaster):
     For a sparse future horizon on a regular grid, Kronos generates every
     intermediate bar up to the last requested step, then selects the requested
     rows. The furthest future bar must fit in the fitted context because
-    Kronos decodes only the last context window. If an absolute datetime
-    horizon extends outside that grid (e.g. the next trading session), supply
-    every future bar in order. The timestamps then define the complete
-    calendar. Use relative steps to require regular-grid expansion.
+    Kronos decodes only the last context window. To skip an overnight gap,
+    set ``use_absolute_calendar=True`` and supply every future timestamp in
+    order. Without a known frequency, absolute datetime horizons already
+    define the complete calendar.
 
     References
     ----------
@@ -199,6 +203,7 @@ class KronosForecaster(BaseForecaster):
         clip=5.0,
         predict_kwargs=None,
         deterministic=False,
+        use_absolute_calendar=False,
     ):
         self.model_path = model_path
         self.tokenizer_path = tokenizer_path
@@ -209,6 +214,7 @@ class KronosForecaster(BaseForecaster):
         self.clip = clip
         self.predict_kwargs = predict_kwargs
         self.deterministic = deterministic
+        self.use_absolute_calendar = use_absolute_calendar
 
         super().__init__()
 
@@ -355,6 +361,8 @@ class KronosForecaster(BaseForecaster):
             fh.to_pandas().dtype
         )
         if isinstance(x_index, pd.DatetimeIndex) and not relative_steps:
+            if self.use_absolute_calendar and not fh.is_relative:
+                return y_index, slice(None)
             freq = x_index.freq or fh.freq
             if freq is None:
                 return y_index, slice(None)
@@ -365,16 +373,20 @@ class KronosForecaster(BaseForecaster):
             grid = grid[1:] if grid[0] == x_index[-1] else grid[:-1]
             positions = grid.get_indexer(y_index)
             if (positions < 0).any():
-                # Intraday spacing alone cannot tell us which hours a market
-                # is open. Do not invent bars over a session break.
-                if not fh.is_relative:
-                    return y_index, slice(None)
                 raise ValueError(
                     "Kronos requires future timestamps on the training grid "
-                    f"within the next {limit} bars."
+                    f"within the next {limit} bars. For a complete absolute "
+                    "trading calendar, set use_absolute_calendar=True."
                 )
             return grid[: positions[-1] + 1], positions
 
+        if (
+            isinstance(x_index, pd.PeriodIndex)
+            and fh.is_relative
+            and not relative_steps
+        ):
+            # Timedeltas have no integer indexer. Use the resolved periods.
+            fh = ForecastingHorizon(y_index, is_relative=False)
         positions = fh.to_indexer(self.cutoff)
         n_steps = positions[-1] + 1
         if n_steps > limit:
