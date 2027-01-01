@@ -131,3 +131,44 @@ def test_optimal_reconciliation_ols():
     S = _create_summing_matrix_from_index(y.index.droplevel(-1).unique())
     projection = S.T @ diff.droplevel(-1)
     assert np.allclose(projection, 0, atol=1e-10)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MiddleOutReconciler),
+    reason="run test only if class has changed and softdeps are present",
+)
+@pytest.mark.parametrize("middle_level", [0, -3])
+def test_middle_out_reconciler_top_level_default_reconciler(middle_level):
+    """Test MiddleOutReconciler at top level with default middle_bottom_reconciler."""
+    y = _generate_hier_data(flatten_single_levels=True, no_levels=2)
+
+    reconciler = MiddleOutReconciler(middle_level=middle_level)
+    with pytest.warns(UserWarning, match="Middle level is the first level"):
+        yt = reconciler.fit_transform(y)
+
+    rng = np.random.default_rng(42)
+    y_noisy = yt + rng.normal(0, 10, (yt.shape[0], 1))
+    y_reconc = reconciler.inverse_transform(y_noisy)
+
+    topdown = TopdownReconciler()
+    yt_td = topdown.fit_transform(y)
+    assert_frame_equal(yt, yt_td)
+    y_reconc_td = topdown.inverse_transform(y_noisy)
+    assert_frame_equal(y_reconc, y_reconc_td)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MiddleOutReconciler),
+    reason="run test only if class has changed and softdeps are present",
+)
+def test_middle_out_reconciler_top_level_custom_reconciler():
+    """Test MiddleOutReconciler at top level honors custom middle_bottom_reconciler."""
+    y = _generate_hier_data(flatten_single_levels=True, no_levels=2)
+
+    custom = TopdownReconciler(method="td_share")
+    reconciler = MiddleOutReconciler(middle_level=0, middle_bottom_reconciler=custom)
+    with pytest.warns(UserWarning, match="Middle level is the first level"):
+        yt = reconciler.fit_transform(y)
+
+    expected_yt = TopdownReconciler(method="td_share").fit_transform(y)
+    assert_frame_equal(yt, expected_yt)
