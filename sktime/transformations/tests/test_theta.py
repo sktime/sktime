@@ -55,3 +55,17 @@ def test_thetalines_shape(theta):
     t.fit(y)
     actual = t.transform(y)
     assert actual.shape == (y.shape[0], len(theta))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ThetaLinesTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", ["int8", "uint8", "int16"])
+def test_theta_integer_reconstruction(dtype):
+    """The mean of the default zero and two theta lines recovers the input."""
+    values = np.iinfo(dtype).max - np.array([30, 20, 10, 30])
+    X = values.astype(dtype).reshape(-1, 1)
+    lines = ThetaLinesTransformer().fit_transform(X)
+
+    np.testing.assert_allclose(lines.mean(axis=1), X[:, 0])
