@@ -80,3 +80,16 @@ def test_kinematic_stationary_trajectory(dtype):
     with np.errstate(invalid="ignore", divide="ignore"):
         actual = KinematicFeatures().fit_transform(X)
     assert_frame_equal(actual, expected, check_exact=True)
+
+
+@pytest.mark.parametrize("scale", [1e-12, 1e-8, 1e7, 1e12])
+def test_kinematic_float32_curvature_scale(scale):
+    """A right-angle turn with equal step lengths has curvature 1 / scale."""
+    X = pd.DataFrame({"x": [0, scale, scale], "y": [0, 0, scale]}, dtype="float32")
+
+    with np.errstate(over="raise", divide="raise", invalid="ignore"):
+        result = KinematicFeatures(features=["curv"]).fit_transform(X)
+
+    assert result["curv"].dtype == np.float32
+    assert result["curv"].iloc[:2].isna().all()
+    np.testing.assert_allclose(result["curv"].iloc[2], 1 / scale, rtol=1e-6)
