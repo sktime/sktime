@@ -1,6 +1,7 @@
 """Tests for GGS module."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.detection.ggs import GGS, GreedyGaussianSegmentation
@@ -40,3 +41,15 @@ def test_GreedyGaussianSegmentation(univariate_mean_shift):
         "max_shuffles": 250,
         "random_state": None,
     }
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(GreedyGaussianSegmentation),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_GreedyGaussianSegmentation_fit_transform(univariate_mean_shift):
+    """Test that fit_transform runs and agrees with fit then transform, see #12423."""
+    ggs = GreedyGaussianSegmentation(k_max=5, lamb=0.5, random_state=0)
+    Xt = ggs.fit_transform(univariate_mean_shift)
+    expected = ggs.clone().fit(univariate_mean_shift).transform(univariate_mean_shift)
+    pd.testing.assert_frame_equal(Xt, expected)
