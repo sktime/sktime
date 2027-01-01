@@ -240,7 +240,16 @@ class ClassifierPipeline(_HeterogenousMetaEstimator, BaseClassifier):
         creates fitted model (attributes ending in "_")
         """
         Xt = self.transformers_.fit_transform(X=X, y=y)
-        self.classifier_.fit(X=Xt, y=y)
+        try:
+            self.classifier_.fit(X=Xt, y=y)
+        except TypeError as exc:
+            if self.transformers_.get_tag("scitype:transform-output") == "Primitives":
+                raise TypeError(
+                    "The transformer pipeline produces tabular features. "
+                    f"{type(self.classifier_).__name__} requires panel time series. "
+                    "Use a scikit-learn classifier with the tabular features."
+                ) from exc
+            raise
 
         return self
 
