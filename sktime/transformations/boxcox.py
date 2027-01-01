@@ -7,6 +7,7 @@ __all__ = ["BoxCoxTransformer", "LogTransformer"]
 
 import numbers
 import operator
+import warnings
 
 import numpy as np
 from skbase.utils.dependencies import _check_soft_dependencies
@@ -495,18 +496,28 @@ class LogTransformer(BaseTransformer):
         ]
 
 
+def _safe_repr(value):
+    """Return `repr(value)` without failing on >4300-digit integers."""
+    try:
+        return repr(value)
+    except ValueError:
+        return f"<{type(value).__name__}>"
+
+
 def _check_finite_real(value, name, allow_zero=True):
     """Validate that a hyperparameter is a finite real number (not bool)."""
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
         raise ValueError(
-            f"`{name}` must be a finite real number, but found {value!r} "
+            f"`{name}` must be a finite real number, but found {_safe_repr(value)} "
             f"of type {type(value).__name__}."
         )
     if isinstance(value, numbers.Rational):
         if not allow_zero and (
             value == 0 or (0 < abs(value) < 1 and np.longdouble(value) == 0)
         ):
-            raise ValueError(f"`{name}` must be non-zero, but found {value!r}.")
+            raise ValueError(
+                f"`{name}` must be non-zero, but found {_safe_repr(value)}."
+            )
         return
     if not np.isfinite(value):
         raise ValueError(f"`{name}` must be finite, but found {value!r}.")
@@ -516,13 +527,29 @@ def _check_finite_real(value, name, allow_zero=True):
 
 def _coerce_rational_for_array(value, arr, allow_zero=True):
     """Convert a Rational parameter to a floating scalar compatible with `arr`."""
-    target = arr.dtype.type if np.issubdtype(arr.dtype, np.floating) else float
-    converted = target(value)
-    if not allow_zero and value != 0 and converted == 0:
-        raise ValueError(
-            f"`scale` underflows to zero for dtype {arr.dtype}, but found {value!r}."
-        )
-    return converted
+    candidates = [np.float64, np.longdouble]
+    if np.issubdtype(arr.dtype, np.floating):
+        float_order = [np.float16, np.float32, np.float64, np.longdouble]
+        if arr.dtype.type in float_order:
+            candidates = float_order[float_order.index(arr.dtype.type) :]
+        else:
+            candidates = [arr.dtype.type, np.float64, np.longdouble]
+
+    for target in candidates:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                converted = target(value)
+        except (OverflowError, ValueError):
+            continue
+        if np.isfinite(converted) and (value == 0 or converted != 0):
+            return converted
+
+    name = "scale" if not allow_zero else "offset"
+    raise ValueError(
+        f"`{name}` cannot be represented without overflow or underflow for dtype "
+        f"{arr.dtype}, but found {_safe_repr(value)}."
+    )
 
 
 def _apply_param_op(arr, param, op, allow_zero=True):

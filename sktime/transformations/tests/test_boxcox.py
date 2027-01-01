@@ -133,13 +133,34 @@ def test_log_transformer_exact_int64_offset():
     not run_test_for_class(LogTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_log_transformer_underflow_fraction_scale_raises():
-    """Test LogTransformer rejects rational scale that underflows to zero."""
+def test_log_transformer_float32_rational_promotion():
+    """Test LogTransformer promotes float32 when rationals exceed float32 range."""
+    X_inv = np.array([[0.0], [1.0]], dtype=np.float32)
+    restored = (
+        LogTransformer(scale=Fraction(10**40)).fit(X_inv).inverse_transform(X_inv)
+    )
+    np.testing.assert_allclose(restored, np.exp(X_inv.astype(np.float64)) / 1e40)
+
+    X_fwd = np.array([[1.0], [2.0]], dtype=np.float32)
+    transformed = LogTransformer(scale=Fraction(1, 10**50)).fit_transform(X_fwd)
+    np.testing.assert_allclose(transformed, np.log(X_fwd.astype(np.float64) * 1e-50))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LogTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_log_transformer_unrepresentable_rational_raises():
+    """Test LogTransformer rejects rational parameters outside floating range."""
     X = np.array([[1.0], [2.0], [3.0]])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-zero"):
         LogTransformer(scale=Fraction(1, 10**5000))
-    with pytest.raises(ValueError):
-        LogTransformer(scale=Fraction(1, 10**400)).fit_transform(X)
+
+    t = LogTransformer(scale=10**5000)
+    with pytest.raises(ValueError, match="cannot be represented"):
+        t._transform(X)
+    with pytest.raises(ValueError, match="cannot be represented"):
+        t._inverse_transform(X)
 
 
 @pytest.mark.skipif(
