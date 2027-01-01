@@ -206,3 +206,249 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+@pytest.mark.parametrize(
+    "y_inner_mtype, expected_inner_mtype",
+    [
+        (["pd-multiindex", "pd_multiindex_hier"], "pd-multiindex"),
+        ("pd-multiindex", "pd-multiindex"),
+        ("pd_multiindex_hier", "pd_multiindex_hier"),
+        ("numpy3D", "numpy3D"),
+    ],
+)
+@pytest.mark.parametrize("input_kind", ["pd.Series", "pd.DataFrame", "np.ndarray"])
+def test_forecaster_higher_scitype_coercion_series(
+    y_inner_mtype, expected_inner_mtype, input_kind
+):
+    """Regression test for #7093: coerce Series input to higher inner scitype."""
+    import numpy as np
+    import pandas as pd
+
+    from sktime.datatypes import check_is_mtype, update_data
+    from sktime.forecasting.base import BaseForecaster
+
+    class _HigherScitypeForecaster(BaseForecaster):
+        _tags = {
+            "capability:multivariate": True,
+            "capability:exogenous": False,
+            "capability:update": True,
+            "requires-fh-in-fit": False,
+            "y_inner_mtype": y_inner_mtype,
+        }
+
+        def _fit(self, y, X=None, fh=None):
+            self._inner_fit_y = y.copy()
+            return self
+
+        def _update(self, y, X=None, update_params=True):
+            if update_params:
+                if isinstance(self._inner_fit_y, np.ndarray):
+                    self._inner_fit_y = np.concatenate([self._inner_fit_y, y], axis=2)
+                else:
+                    self._inner_fit_y = update_data(self._inner_fit_y, y)
+            return self
+
+        def _predict(self, fh, X=None):
+            if isinstance(self._inner_fit_y, np.ndarray):
+                last_vals = self._inner_fit_y[:, :, -1:]
+                return np.repeat(last_vals, len(fh), axis=2)
+            abs_idx = fh.to_absolute_index(self.cutoff)
+            groups = []
+            level_names = list(self._inner_fit_y.index.names[:-1])
+            for key, grp in self._inner_fit_y.groupby(
+                level=list(range(len(level_names)))
+            ):
+                key_tuple = key if isinstance(key, tuple) else (key,)
+                last_val = grp.iloc[-1].values
+                mi = pd.MultiIndex.from_tuples(
+                    [(*key_tuple, t) for t in abs_idx],
+                    names=self._inner_fit_y.index.names,
+                )
+                groups.append(
+                    pd.DataFrame(
+                        np.tile(last_val, (len(abs_idx), 1)),
+                        index=mi,
+                        columns=self._inner_fit_y.columns,
+                    )
+                )
+            return pd.concat(groups)
+
+    idx = pd.period_range("2020-01", periods=10, freq="M")
+    vals = np.arange(1.0, 11.0)
+    if input_kind == "pd.Series":
+        y = pd.Series(vals, index=idx, name="target")
+    elif input_kind == "pd.DataFrame":
+        y = pd.DataFrame({"target": vals}, index=idx)
+    else:
+        y = vals
+
+    fh = [1, 2, 3]
+    f = _HigherScitypeForecaster()
+    f.fit(y, fh=fh)
+
+    assert check_is_mtype(f._inner_fit_y, expected_inner_mtype)
+
+    y_pred = f.predict()
+    assert check_is_mtype(y_pred, input_kind)
+    if input_kind == "pd.Series":
+        assert isinstance(y_pred, pd.Series)
+        assert y_pred.name == "target"
+        np.testing.assert_allclose(y_pred.values, [10.0, 10.0, 10.0])
+    elif input_kind == "pd.DataFrame":
+        assert isinstance(y_pred, pd.DataFrame)
+        assert list(y_pred.columns) == ["target"]
+        np.testing.assert_allclose(y_pred["target"].values, [10.0, 10.0, 10.0])
+    else:
+        assert isinstance(y_pred, np.ndarray)
+        np.testing.assert_allclose(y_pred.ravel(), [10.0, 10.0, 10.0])
+
+    # fit_predict and update_predict_single also round-trip to the input mtype
+    y_fp = _HigherScitypeForecaster().fit_predict(y, fh=fh)
+    assert check_is_mtype(y_fp, input_kind)
+
+    if input_kind != "np.ndarray":
+        y_new_idx = pd.period_range("2020-11", periods=3, freq="M")
+        y_new = (
+            pd.Series([11.0, 12.0, 13.0], index=y_new_idx, name="target")
+            if input_kind == "pd.Series"
+            else pd.DataFrame({"target": [11.0, 12.0, 13.0]}, index=y_new_idx)
+        )
+        f_upd = _HigherScitypeForecaster().fit(y, fh=fh)
+        y_upd_pred = f_upd.update_predict_single(y_new, fh=[1, 2], update_params=True)
+        assert check_is_mtype(y_upd_pred, input_kind)
+        if input_kind == "pd.Series":
+            assert y_upd_pred.name == "target"
+        np.testing.assert_allclose(np.asarray(y_upd_pred).ravel(), [13.0, 13.0])
+
+        if expected_inner_mtype != "numpy3D":
+            from sktime.split import ExpandingWindowSplitter
+
+            f_up = _HigherScitypeForecaster().fit(y, fh=1)
+            y_up = f_up.update_predict(
+                y_new, cv=ExpandingWindowSplitter(fh=1, initial_window=1)
+            )
+            assert check_is_mtype(y_up, input_kind)
+            np.testing.assert_allclose(np.asarray(y_up).ravel(), [11.0, 12.0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base"),
+    reason="run only if base module has changed",
+)
+def test_forecaster_higher_scitype_coercion_panel_exog_multivariate_proba():
+    """Regression test for #7093: Panel->Hier, exogenous X, col vectorization, proba."""
+    import numpy as np
+    import pandas as pd
+
+    from sktime.datatypes import check_is_mtype
+    from sktime.forecasting.base import BaseForecaster
+    from sktime.utils._testing.panel import _make_panel
+
+    class _PanelProbaExogForecaster(BaseForecaster):
+        _tags = {
+            "capability:multivariate": False,
+            "capability:exogenous": True,
+            "capability:pred_int": True,
+            "requires-fh-in-fit": False,
+            "y_inner_mtype": ["pd-multiindex", "pd_multiindex_hier"],
+            "X_inner_mtype": ["pd-multiindex", "pd_multiindex_hier"],
+        }
+
+        def _fit(self, y, X=None, fh=None):
+            self._inner_fit_y = y.copy()
+            self._inner_fit_X = None if X is None else X.copy()
+            return self
+
+        def _predict(self, fh, X=None):
+            self._inner_pred_X = None if X is None else X.copy()
+            abs_idx = fh.to_absolute_index(self.cutoff)
+            n_levels = self._inner_fit_y.index.nlevels - 1
+            groups = []
+            for key, grp in self._inner_fit_y.groupby(level=list(range(n_levels))):
+                key_tuple = key if isinstance(key, tuple) else (key,)
+                val = grp.iloc[-1].values
+                mi = pd.MultiIndex.from_tuples(
+                    [(*key_tuple, t) for t in abs_idx],
+                    names=self._inner_fit_y.index.names,
+                )
+                groups.append(
+                    pd.DataFrame(
+                        np.tile(val, (len(abs_idx), 1)),
+                        index=mi,
+                        columns=self._inner_fit_y.columns,
+                    )
+                )
+            return pd.concat(groups)
+
+        def _predict_var(self, fh, X=None, cov=False):
+            y_pred = self._predict(fh, X=X)
+            return pd.DataFrame(
+                np.ones_like(y_pred.values, dtype=float),
+                index=y_pred.index,
+                columns=y_pred.columns,
+            )
+
+    # 1. Series + exogenous X + probabilistic outputs
+    idx_train = pd.period_range("2021-01", periods=8, freq="M")
+    idx_test = pd.period_range("2021-09", periods=2, freq="M")
+    y_ser = pd.Series(np.arange(1.0, 9.0), index=idx_train, name="sales")
+    X_train = pd.DataFrame({"exog": np.arange(8.0)}, index=idx_train)
+    X_test = pd.DataFrame({"exog": [8.0, 9.0]}, index=idx_test)
+
+    f = _PanelProbaExogForecaster().fit(y_ser, X=X_train, fh=[1, 2])
+    assert check_is_mtype(f._inner_fit_y, "pd-multiindex")
+    assert check_is_mtype(f._inner_fit_X, "pd-multiindex")
+
+    y_pred = f.predict(X=X_test)
+    assert check_is_mtype(f._inner_pred_X, "pd-multiindex")
+    assert isinstance(y_pred, pd.Series)
+    assert y_pred.name == "sales"
+    np.testing.assert_allclose(y_pred.values, [8.0, 8.0])
+
+    # Probabilistic forecasts drop the dummy instance level for Series inputs
+    pred_var = f.predict_var(X=X_test)
+    assert not isinstance(pred_var.index, pd.MultiIndex)
+    assert list(pred_var.index) == list(idx_test)
+
+    pred_int = f.predict_interval(X=X_test, coverage=0.9)
+    assert not isinstance(pred_int.index, pd.MultiIndex)
+    assert list(pred_int.index) == list(idx_test)
+
+    pred_q = f.predict_quantiles(X=X_test, alpha=[0.1, 0.9])
+    assert not isinstance(pred_q.index, pd.MultiIndex)
+    assert list(pred_q.index) == list(idx_test)
+
+    # 2. Multivariate Series with capability:multivariate=False (col vec + Case 2)
+    y_mv = pd.DataFrame(
+        {"a": np.arange(1.0, 9.0), "b": np.arange(11.0, 19.0)}, index=idx_train
+    )
+    f_mv = _PanelProbaExogForecaster().fit(y_mv, X=X_train, fh=[1, 2])
+    y_mv_pred = f_mv.predict(X=X_test)
+    assert isinstance(y_mv_pred, pd.DataFrame)
+    assert list(y_mv_pred.columns) == ["a", "b"]
+    np.testing.assert_allclose(y_mv_pred["a"].values, [8.0, 8.0])
+    np.testing.assert_allclose(y_mv_pred["b"].values, [18.0, 18.0])
+
+    # 3. Panel input coerced to Hierarchical-only forecaster
+    class _HierOnlyForecaster(_PanelProbaExogForecaster):
+        _tags = {
+            "capability:multivariate": True,
+            "capability:exogenous": False,
+            "y_inner_mtype": "pd_multiindex_hier",
+        }
+
+    y_panel = _make_panel(n_instances=2, n_timepoints=8, random_state=42)
+    f_hier = _HierOnlyForecaster().fit(y_panel, fh=[1, 2])
+    assert check_is_mtype(f_hier._inner_fit_y, "pd_multiindex_hier")
+
+    y_panel_pred = f_hier.predict()
+    assert check_is_mtype(y_panel_pred, "pd-multiindex")
+    assert y_panel_pred.index.nlevels == 2
+    assert len(y_panel_pred) == 4
+    pred_var_panel = f_hier.predict_var()
+    assert pred_var_panel.index.nlevels == 2
