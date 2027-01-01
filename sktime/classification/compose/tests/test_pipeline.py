@@ -109,3 +109,17 @@ def test_classifier_pipeline_reports_tabular_features():
 
     with pytest.raises(TypeError, match="tabular features.*scikit-learn classifier"):
         pipeline.fit(X, y)
+
+
+def test_classifier_pipeline_fits_passthrough_of_feature_transformer():
+    """The output tag alone does not stop a pipeline that returns panel data."""
+    from sktime.classification.dummy import DummyClassifier
+    from sktime.transformations.compose import OptionalPassthrough
+    from sktime.transformations.summarize import SummaryTransformer
+
+    y = _make_classification_y(n_instances=10, random_state=42)
+    X = _make_panel_X(n_instances=10, n_timepoints=20, random_state=42, y=y)
+    transformer = OptionalPassthrough(SummaryTransformer(), passthrough=True)
+
+    assert transformer.get_tag("scitype:transform-output") == "Primitives"
+    (transformer * DummyClassifier()).fit(X, y)
