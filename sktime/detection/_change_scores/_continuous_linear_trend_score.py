@@ -170,6 +170,21 @@ class ContinuousLinearTrendScore(BaseIntervalScorer):
     .. [1] Baranowski, R., Chen, Y., & Fryzlewicz, P. (2019).
        Narrowest-over-threshold detection of multiple change points and
        change-point-like features.
+
+    Examples
+    --------
+    The series rises until index 4 and then falls. The split at index 4
+    gives the highest score.
+
+    >>> import numpy as np
+    >>> from sktime.detection._change_scores import ContinuousLinearTrendScore
+    >>> X = np.array([0, 1, 2, 3, 4, 3, 2, 1, 0])
+    >>> cuts = [[0, 2, 9], [0, 4, 9], [0, 6, 9]]
+    >>> scorer = ContinuousLinearTrendScore()
+    >>> scorer.evaluate(X, cuts).round(2)
+    array([[ 9.47],
+           [15.56],
+           [ 9.47]])
     """
 
     _tags = {
