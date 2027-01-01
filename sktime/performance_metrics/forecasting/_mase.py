@@ -54,16 +54,20 @@ class MeanAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetric):
     Works with multioutput (multivariate) timeseries data
     with homogeneous seasonal periodicity.
 
-    ``evaluate_by_index`` returns the absolute scaled error at each time index
-    :math:`t_i` for each variable, before applying ``multioutput`` and
-    ``multilevel`` aggregation. For a single variable, this is
+    For each variable, the absolute scaled error at time index :math:`t_i`
+    used by ``evaluate_by_index`` is
 
     .. math::
         \frac{|y_i - \widehat{y}_i|}{\max(\text{scale}, \varepsilon)}
 
     where ``scale`` is the in-sample seasonal naive mean absolute error
-    defined above. If ``sample_weight`` is provided, the value at each
-    time index is multiplied by the corresponding weight.
+    defined above and :math:`\varepsilon` is ``eps``. If ``sample_weight``
+    is provided, each time point's value is multiplied by its weight.
+
+    By default, ``evaluate_by_index`` averages these values across variables
+    at each time point. For panel or hierarchical data, ``multilevel="uniform_average"``
+    also averages across series at each time point. Set ``multioutput="raw_values"``
+    or ``multilevel="raw_values"`` to retain the corresponding dimensions.
 
     Parameters
     ----------
