@@ -23,6 +23,21 @@ class Tabularizer(BaseTransformer):
     dataframe with only primitives in cells. This is useful for transforming time-
     series/panel data into a format that is accepted by standard validation learning
     algorithms (as in sklearn).
+
+    Each time series in the panel becomes one row of the output, and each
+    (variable, time point) pair becomes one column.
+
+    Examples
+    --------
+    >>> from sktime.transformations.reduce import Tabularizer
+    >>> from sktime.datasets import load_arrow_head
+    >>> X, y = load_arrow_head(return_X_y=True)
+    >>> X.shape  # 211 univariate series, each of length 251
+    (211, 1)
+    >>> transformer = Tabularizer()
+    >>> Xt = transformer.fit_transform(X)
+    >>> Xt.shape  # one row per series, one column per time point
+    (211, 251)
     """
 
     _tags = {
@@ -95,6 +110,18 @@ class TimeBinner(BaseTransformer):
         Function used to aggregate the values in intervals.
         Should have signature 1D -> float and defaults
         to mean if None
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from sktime.transformations.reduce import TimeBinner
+    >>> X = pd.DataFrame({
+    ...     "a": [pd.Series([1, 2, 3, 4]), pd.Series([5, 6, 7, 8])]
+    ... })
+    >>> idx = pd.interval_range(start=0, end=4, freq=2, closed="left")
+    >>> Xt = TimeBinner(idx=idx, aggfunc=sum).fit_transform(X)
+    >>> Xt.to_numpy().tolist()
+    [[3, 7], [11, 15]]
     """
 
     _tags = {
