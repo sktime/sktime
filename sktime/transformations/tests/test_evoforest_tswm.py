@@ -65,3 +65,23 @@ def test_evoforest_tswm_multivariate():
     rng = np.random.RandomState(0)
     out = EvoForestTSWM().fit_transform(rng.normal(size=(4, 3, 70)))
     assert out.shape == (4, 423)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(EvoForestTSWM),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_evoforest_tswm_unequal_channel_lengths():
+    """Unequal channel lengths keep each channel's original samples."""
+    from sktime.transformations.evoforest_tswm import _encode
+
+    channel_a = pd.Series(np.linspace(0.0, 1.0, 40))
+    channel_b = pd.Series(np.linspace(1.0, 0.0, 25))
+    X = pd.DataFrame({"a": [channel_a], "b": [channel_b]})
+
+    out = EvoForestTSWM().fit_transform(X)
+    expected = _encode(
+        [[channel_a.to_numpy(dtype=float), channel_b.to_numpy(dtype=float)]],
+        "full",
+    )
+    np.testing.assert_allclose(out.to_numpy(), expected, rtol=1e-5, atol=1e-5)

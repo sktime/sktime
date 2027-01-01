@@ -854,7 +854,10 @@ class EvoForestTSWM(BaseTransformer):
         instance_idx = X.index.get_level_values(0).unique()
         cols = list(X.columns)
         instances = [
-            [np.asarray(X.xs(i, level=0)[c], dtype=float) for c in cols]
+            [
+                np.asarray(X.xs(i, level=0)[c].dropna(), dtype=float)
+                for c in cols
+            ]
             for i in instance_idx
         ]
         return pd.DataFrame(_encode(instances, self.pooling), index=instance_idx)
