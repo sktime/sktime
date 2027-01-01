@@ -192,13 +192,14 @@ def test_kronos_sparse_absolute_beyond_context(monkeypatch, steps):
         model._prediction_grid(ForecastingHorizon(future, is_relative=False), future)
 
 
-def test_kronos_sparse_horizon_session_break(monkeypatch):
+@pytest.mark.parametrize("history", [12, 400])
+def test_kronos_sparse_horizon_session_break(monkeypatch, history):
     """A supplied next-session calendar should not generate overnight bars."""
     from sktime.libs.kronos import KronosPredictor
 
-    index = pd.date_range("2025-01-06 15:00", periods=12, freq="5min")
+    index = pd.date_range(end="2025-01-06 15:55", periods=history, freq="5min")
     future = pd.date_range("2025-01-07 09:00", periods=2, freq="5min")
-    y = pd.DataFrame({"close": np.arange(12, dtype=float)}, index=index)
+    y = pd.DataFrame({"close": np.arange(history, dtype=float)}, index=index)
     monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
     monkeypatch.setattr(KronosPredictor, "__init__", lambda self, *a, **kw: None)
 
@@ -212,8 +213,8 @@ def test_kronos_sparse_horizon_session_break(monkeypatch):
     result = model.predict(fh=future)
     pd.testing.assert_index_equal(result.index, future)
     np.testing.assert_array_equal(result["close"], [101.0, 102.0])
-    with pytest.raises(ValueError, match="at most 12"):
-        model.predict(fh=[1, 13])
+    with pytest.raises(ValueError, match=f"at most {history}"):
+        model.predict(fh=[1, history + 1])
 
 
 @pytest.mark.parametrize(
