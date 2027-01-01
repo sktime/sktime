@@ -185,3 +185,41 @@ def test_against_statsmodels_5():
     ardl_loglik = ardl_sktime.get_fitted_params()["loglike"]
     sm_loglik = sel_res.model.loglike(res.params)
     return assert_allclose(ardl_loglik, sm_loglik)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ARDL),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_dynamic_in_sample_predict():
+    """Check that ARDL passes ``dynamic`` on to statsmodels in-sample predict."""
+    import numpy as np
+    import pandas as pd
+    from statsmodels.tsa.ardl import ARDL as _ARDL
+
+    # seeded AR(1) series
+    rng = np.random.default_rng(0)
+    n = 120
+    values = np.zeros(n)
+    for t in range(1, n):
+        values[t] = 0.8 * values[t - 1] + rng.standard_normal()
+    y = pd.Series(values)
+
+    # in-sample horizon, starting after the first observation
+    fh = ForecastingHorizon(list(range(-19, 1)))
+    start, end = n - 20, n - 1
+
+    y_pred = ARDL(lags=1, dynamic=True).fit(y).predict(fh=fh)
+    y_pred_static = ARDL(lags=1, dynamic=False).fit(y).predict(fh=fh)
+
+    res = _ARDL(y, lags=1).fit()
+    y_pred_stats = res.predict(start=start, end=end, dynamic=True)
+
+    assert_allclose(y_pred, y_pred_stats)
+    assert not np.allclose(y_pred, y_pred_static)
+
+    # past the training data dynamic has no effect
+    for dynamic, fh_out in [(True, [2, 5]), (1, [1, 2, 3]), (10, [-1, 0, 1, 2])]:
+        y_pred_out = ARDL(lags=1, dynamic=dynamic).fit(y).predict(fh=fh_out)
+        y_pred_out_static = ARDL(lags=1).fit(y).predict(fh=fh_out)
+        assert_allclose(y_pred_out, y_pred_out_static)

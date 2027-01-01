@@ -136,8 +136,9 @@ class ARDL(_StatsModelsAdapter):
         Must have the same number of columns as the fixed array
         and at least as many rows as the number of out-of-sample forecasts.
     dynamic : {bool, int, str, datetime, Timestamp}, optional
-        Integer offset relative to ``start`` at which to begin dynamic
-        prediction. Prior to this observation, true endogenous values
+        Integer offset relative to the first point of the forecasting
+        horizon at which to begin dynamic prediction. Applies to in-sample
+        points only. Prior to this observation, true endogenous values
         will be used for prediction; starting with this observation and
         continuing through the end of prediction, forecasted endogenous
         values will be used instead. Datetime-like objects are not
@@ -448,8 +449,20 @@ class ARDL(_StatsModelsAdapter):
         # horizon, but only return given time points in forecasting horizon
         valid_indices = fh.to_absolute_index(self.cutoff)
 
+        # statsmodels counts dynamic from start and cannot begin it past the
+        # training data, where forecasts use forecasted values in any case
+        dynamic = self.dynamic
+        n_in_sample = len(self._fitted_forecaster.model.endog) - start
+        if n_in_sample <= 0 or (isinstance(dynamic, int) and dynamic >= n_in_sample):
+            dynamic = False
+
         y_pred = self._fitted_forecaster.predict(
-            start=start, end=end, exog=self._cur_X, exog_oos=X, fixed_oos=self.fixed_oos
+            start=start,
+            end=end,
+            dynamic=dynamic,
+            exog=self._cur_X,
+            exog_oos=X,
+            fixed_oos=self.fixed_oos,
         )
         y_pred.name = self._y_name
         return y_pred.loc[valid_indices]
