@@ -647,8 +647,10 @@ class _DirectReducer(_Reducer):
 
             if self.transformers_ is not None:
                 fh_rel = fh.to_relative(self.cutoff)
-                Xt_cut = _cut_df(Xt, n_timepoints - fh_rel[i] + 1, type="head")
-                yt_cut = _cut_df(yt, n_timepoints - fh_rel[i] + 1)
+                # features at time t predict the target at time t + fh - 1;
+                # a negative number of rows cuts within each instance
+                Xt_cut = _cut_df(Xt, 1 - fh_rel[i], type="head")
+                yt_cut = _cut_df(yt, 1 - fh_rel[i])
             elif self.windows_identical is True or (fh_rel[i] - 1) == 0:
                 Xt_cut = Xt
                 yt_cut = yt[:, i]

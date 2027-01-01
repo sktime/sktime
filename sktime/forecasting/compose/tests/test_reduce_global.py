@@ -484,3 +484,17 @@ def test_global_reduction_accepts_single_transformer(strategy):
     actual = forecaster.fit(y, fh=fh).predict()
 
     pd.testing.assert_frame_equal(actual, expected)
+
+
+def test_global_direct_reduction_aligns_targets_with_horizons():
+    """Each horizon has its own training targets, cut within each instance."""
+    index = pd.period_range("2026-01-01", periods=12, freq="D", name="time")
+    trend = pd.DataFrame({"y": np.arange(12, dtype=float)}, index=index)
+    y = pd.concat({"a": trend, "b": trend.iloc[2:] + 100}, names=["id"])
+    forecaster = make_reduction(
+        LinearRegression(), window_length=2, strategy="direct", pooling="global"
+    )
+
+    y_pred = forecaster.fit(y, fh=[1, 2, 4]).predict()
+
+    np.testing.assert_allclose(y_pred["y"], [12, 13, 15, 112, 113, 115])
