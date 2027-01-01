@@ -10,7 +10,6 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 from pandas import Timedelta
-from pandas.tseries.frequencies import to_offset
 
 from sktime.utils.datetime import _coerce_duration_to_int, _to_offset_compat
 from sktime.utils.validation import (
@@ -574,7 +573,7 @@ class ForecastingHorizon:
         integers = pd.Index([date - start for date in absolute])
 
         if isinstance(absolute, (pd.PeriodIndex, pd.DatetimeIndex)):
-            integers = _coerce_duration_to_int(integers, freq=freq)
+            integers = _coerce_duration_to_int(integers, freq=absolute.freqstr)
 
         return self._new(integers, is_relative=False)
 
@@ -901,9 +900,9 @@ def _to_relative(fh: ForecastingHorizon, cutoff=None) -> ForecastingHorizon:
 
         # Coerce durations (time deltas) into integer values for given frequency
         if isinstance(absolute, (pd.PeriodIndex, pd.DatetimeIndex)):
-            relative = _coerce_duration_to_int(relative, freq=fh.freq)
+            relative = _coerce_duration_to_int(relative, freq=absolute.freqstr)
 
-        return fh._new(relative, is_relative=True, freq=fh.freq)
+        return fh._new(relative, is_relative=True, freq=fh._freq)
 
 
 # This function needs to be outside ForecastingHorizon
@@ -944,7 +943,8 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             if isinstance(r, Timedelta):
                 return r
             else:
-                return r * to_offset(fh.freq)
+                # use the offset, not fh.freq: not all offsets can be parsed from string
+                return r * fh._freq
 
         is_timestamp = isinstance(cutoff, pd.DatetimeIndex)
         # is_timelike = isinstance(cutoff, (pd.PeriodIndex, pd.DatetimeIndex))
@@ -953,12 +953,24 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             # coerce back to DatetimeIndex after operation
             # preserve the format of DatetimeIndex, see #5186
             absolute = [cutoff[0] + _to_offset(r) for r in relative]
+            if (
+                _is_calendar_offset(fh._freq)
+                and len(relative) > 0
+                and pd.api.types.is_integer_dtype(relative)
+            ):
+                # the index moves one offset at a time, so a day clipped in a short
+                # month stays clipped, and cutoff + r * offset can be off the grid
+                periods = max(max(relative), 0) + 1
+                grid = pd.date_range(cutoff[0], periods=periods, freq=fh._freq)
+                absolute = [
+                    grid[r] if r > 0 else date for r, date in zip(relative, absolute)
+                ]
             # this try-except block is a workaround for what seems like a bug in pandas
             # when trying to convert a PeriodIndex to a DatetimeIndex with a frequency
             # of type month-begin, which should be supported, a ValueError is raised
             # see issue #6752 for details
             try:
-                absolute = pd.DatetimeIndex(absolute, freq=fh.freq)
+                absolute = pd.DatetimeIndex(absolute, freq=fh._freq)
             except ValueError as e:  # freq can not be set if missing values exist
                 if "not conform" in str(e):
                     absolute = pd.DatetimeIndex(absolute)
@@ -972,7 +984,7 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
         if old_tz is not None:
             absolute = absolute.tz_convert(old_tz)
 
-        return fh._new(absolute, is_relative=False, freq=fh.freq)
+        return fh._new(absolute, is_relative=False, freq=fh._freq)
 
 
 def _check_cutoff(cutoff, index):
@@ -998,6 +1010,15 @@ def _check_cutoff(cutoff, index):
 
     if isinstance(index, pd.DatetimeIndex):
         assert isinstance(cutoff, (pd.Timestamp, pd.DatetimeIndex))
+
+
+def _is_calendar_offset(freq):
+    """Check if freq is a pd.DateOffset made of months and years only."""
+    return (
+        type(freq) is pd.DateOffset
+        and bool(freq.kwds)
+        and set(freq.kwds) <= {"months", "years"}
+    )
 
 
 def _coerce_to_period(x, freq=None):
@@ -1031,6 +1052,10 @@ def _coerce_to_period(x, freq=None):
         freq = f"{freq.n}Q"
     elif isinstance(freq, pd.offsets.YearBegin):
         freq = f"{freq.n}Y"
+    elif _is_calendar_offset(freq):
+        # e.g., monthly data starting mid-month, there is no string alias for this
+        months = freq.kwds.get("months", 0) + 12 * freq.kwds.get("years", 0)
+        freq = f"{int(freq.n * months)}M"
     return x.to_period(freq)
 
 
