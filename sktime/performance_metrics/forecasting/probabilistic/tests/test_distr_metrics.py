@@ -5,7 +5,6 @@ import warnings
 import pandas as pd
 import pytest
 
-from sktime.base._proba._normal import Normal
 from sktime.performance_metrics.forecasting.probabilistic._classes import (
     CRPS,
     AUCalibration,
@@ -16,6 +15,8 @@ from sktime.tests.test_switch import run_test_module_changed
 warnings.filterwarnings("ignore", category=FutureWarning)
 
 DISTR_METRICS = [CRPS, AUCalibration, LogLoss]
+
+from skpro.distributions.normal import Normal
 
 normal_dists = [Normal]
 

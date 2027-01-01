@@ -516,6 +516,7 @@ jobs:
           uv pip install .[dev]
           --exclude-newer-package "setuptools=false"
           --exclude-newer-package "scikit-base=false"
+          --exclude-newer-package "skpro=false"
         env:
           UV_SYSTEM_PYTHON: 1
           UV_EXCLUDE_NEWER: ${{ matrix['exclude-newer'] }}
