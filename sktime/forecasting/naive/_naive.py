@@ -458,8 +458,8 @@ class NaiveForecaster(_BaseWindowForecaster):
             Forecasting horizon
         X : pd.DataFrame, optional (default=None)
             Exogenous variables are ignored.
-        alpha : float or list of float, optional (default=0.5)
-            A probability or list of, at which quantile forecasts are computed.
+        alpha : list of float (guaranteed not None and floats in [0,1] interval)
+            A list of probabilities at which quantile forecasts are computed.
 
         Returns
         -------
@@ -769,8 +769,8 @@ class NaiveVariance(BaseForecaster):
             Forecasting horizon
         X : pd.DataFrame, optional (default=None)
             Exogenous time series
-        alpha : float or list of float, optional (default=0.5)
-            A probability or list of, at which quantile forecasts are computed.
+        alpha : list of float (guaranteed not None and floats in [0,1] interval)
+            A list of probabilities at which quantile forecasts are computed.
 
         Returns
         -------
