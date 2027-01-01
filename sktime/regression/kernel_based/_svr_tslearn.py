@@ -93,6 +93,18 @@ class TimeSeriesSVRTslearn(_TslearnAdapter, BaseRegressor):
 
     svm_estimator_ : sklearn.svm.SVR
         The underlying sklearn estimator
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_unit_test
+    >>> from sktime.regression.kernel_based import TimeSeriesSVRTslearn
+    >>> X_train, y_train = load_unit_test(split="train", return_X_y=True)
+    >>> X_test, y_test = load_unit_test(split="test", return_X_y=True)
+    >>> y_train = y_train.astype("float")
+    >>> reg = TimeSeriesSVRTslearn()  # doctest: +SKIP
+    >>> reg.fit(X_train, y_train)  # doctest: +SKIP
+    TimeSeriesSVRTslearn(...)
+    >>> y_pred = reg.predict(X_test)  # doctest: +SKIP
     """
 
     _tags = {
