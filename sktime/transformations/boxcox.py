@@ -257,6 +257,14 @@ class BoxCoxTransformer(BaseTransformer):
 
         return self
 
+    def _get_validated_params(self):
+        """Validate offset and scale and convert rational values to float."""
+        self._check_params()
+        return tuple(
+            float(v) if isinstance(v, numbers.Rational) else v
+            for v in (self.offset, self.scale)
+        )
+
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
 
@@ -418,6 +426,14 @@ class LogTransformer(BaseTransformer):
         _check_finite_real(self.offset, "offset")
         _check_finite_real(self.scale, "scale", allow_zero=False)
 
+    def _get_validated_params(self):
+        """Validate offset and scale and convert rational values to float."""
+        self._check_params()
+        return tuple(
+            float(v) if isinstance(v, numbers.Rational) else v
+            for v in (self.offset, self.scale)
+        )
+
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
 
@@ -435,9 +451,7 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             transformed version of X
         """
-        self._check_params()
-        offset = self.offset
-        scale = self.scale
+        offset, scale = self._get_validated_params()
         Xt = np.log(scale * (X + offset))
         return Xt
 
@@ -458,9 +472,7 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             inverse transformed version of X
         """
-        self._check_params()
-        offset = self.offset
-        scale = self.scale
+        offset, scale = self._get_validated_params()
         Xt = (np.exp(X) / scale) - offset
         return Xt
 
@@ -500,7 +512,7 @@ def _check_finite_real(value, name, allow_zero=True):
             f"`{name}` must be a finite real number, but found {value!r} "
             f"of type {type(value).__name__}."
         )
-    if not isinstance(value, numbers.Integral) and not np.isfinite(value):
+    if not isinstance(value, numbers.Rational) and not np.isfinite(value):
         raise ValueError(f"`{name}` must be finite, but found {value!r}.")
     if not allow_zero and value == 0:
         raise ValueError(f"`{name}` must be non-zero, but found {value!r}.")

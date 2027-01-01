@@ -5,6 +5,8 @@
 __author__ = ["mloning"]
 __all__ = []
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -99,10 +101,17 @@ def test_log_transformer_roundtrip():
     not run_test_for_class(LogTransformer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
-def test_log_transformer_large_int_scale():
-    """Test LogTransformer handles large finite Python integer scale."""
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"scale": 10**20},
+        {"offset": Fraction(1, 2), "scale": Fraction(1, 2)},
+    ],
+)
+def test_log_transformer_rational_params(kwargs):
+    """Test LogTransformer handles large int and Fraction parameters."""
     X = np.array([[1.0], [2.0], [3.0]])
-    t = LogTransformer(scale=10**20)
+    t = LogTransformer(**kwargs)
     transformed = t.fit_transform(X)
     restored = t.inverse_transform(transformed)
     np.testing.assert_allclose(restored, X)
