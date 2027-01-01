@@ -275,6 +275,26 @@ def test_multiple_estimators(estimators):
     not run_test_module_changed("sktime.benchmarking"),
     reason="run test only if benchmarking module has changed",
 )
+def test_same_class_estimators_in_list_are_all_registered():
+    """Same-class estimators passed as a list must all be registered.
+
+    Previously a dict keyed by class name dropped all but the last estimator.
+    """
+    models = [NaiveForecaster(strategy=s) for s in ("last", "mean")]
+    benchmark = ForecastingBenchmark()
+    benchmark.add_estimator(models)
+    registered = benchmark.estimators.entities
+    assert len(registered) == 2
+    strategies = {est.strategy for est in registered.values()}
+    assert strategies == {"last", "mean"}
+    # The second receives the usual unique suffix
+    assert any(k.endswith("_2") for k in registered)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.benchmarking"),
+    reason="run test only if benchmarking module has changed",
+)
 def test_dataset_different_format(tmp_path):
     """Test to check different dataset formats to output identical results."""
     y_1, X_1 = load_longley()
