@@ -132,16 +132,27 @@ def test_constant_series_prediction_with_ces() -> None:
     assert np.all(dummy_future_predictions == 2)
 
 
-@pytest.mark.skipif(
-    not run_test_for_class(StatsForecastAutoCES),
-    reason="run test only if softdeps are present and incrementally (if requested)",
-)
+# check dependencies per estimator: the three classes do not share the same
+# statsforecast version bound (e.g. AutoETS requires statsforecast>=1.3.2
+# while AutoCES accepts older versions), so a single guard on one class
+# would let another case fail in fit instead of being skipped
 @pytest.mark.parametrize(
     "forecaster",
     [
-        StatsForecastAutoCES(season_length=12),
-        StatsForecastAutoETS(season_length=12),
-        StatsForecastAutoTheta(season_length=12),
+        pytest.param(
+            forecaster_cls(season_length=12),
+            marks=pytest.mark.skipif(
+                not run_test_for_class(forecaster_cls),
+                reason="run test only if softdeps are present and incrementally "
+                "(if requested)",
+            ),
+            id=forecaster_cls.__name__,
+        )
+        for forecaster_cls in (
+            StatsForecastAutoCES,
+            StatsForecastAutoETS,
+            StatsForecastAutoTheta,
+        )
     ],
 )
 def test_statsforecast_get_fitted_params_not_empty(forecaster):
