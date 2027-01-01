@@ -189,3 +189,42 @@ def test_nonexistent_feature_error():
         ValueError, match="not found in tsfel.feature_extraction.features"
     ):
         TSFELTransformer(features=["nonexistent_feature_xyz"], verbose=0)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TSFELTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "params", [{"fs": 50}, {"fs": 50, "window_size": 100, "overlap": 0.5}]
+)
+def test_domain_features_use_constructor_params(params):
+    """Test that fs, window_size, overlap are used in domain-based extraction."""
+    import tsfel
+
+    # 5 Hz sine wave, sampled at 50 Hz
+    X = pd.DataFrame({"a": np.sin(2 * np.pi * 5 * np.arange(500) / 50)})
+
+    # n_jobs=None avoids multiprocessing, and checks that kwargs are still forwarded
+    transformer = TSFELTransformer(
+        features="spectral", verbose=0, kwargs={"n_jobs": None}, **params
+    )
+    result = transformer.fit_transform(X)["spectral"].iloc[0]
+
+    cfg = tsfel.get_features_by_domain("spectral")
+    expected = tsfel.time_series_features_extractor(
+        cfg, X, verbose=0, n_jobs=None, **params
+    )
+    pd.testing.assert_frame_equal(result, expected)
+    np.testing.assert_allclose(result["a_Fundamental frequency"], 5)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TSFELTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_kwargs_not_mutated():
+    """Test that the constructor does not write to the kwargs passed by the user."""
+    kwargs = {"percentile": [0.6, 0.9, 1.0]}
+    TSFELTransformer(features=["ecdf_percentile_count"], fs=100, kwargs=kwargs)
+    assert kwargs == {"percentile": [0.6, 0.9, 1.0]}

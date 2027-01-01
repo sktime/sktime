@@ -179,7 +179,7 @@ class TSFELTransformer(BaseTransformer):
             feature_func = getattr(tsfel_features, feature)
             sig = inspect.signature(feature_func)
             sig_params = sig.parameters
-            kwargs = {} if self.kwargs is None else self.kwargs
+            kwargs = {} if self.kwargs is None else self.kwargs.copy()
             kwargs.update(
                 {
                     "fs": self.fs,
@@ -303,7 +303,14 @@ class TSFELTransformer(BaseTransformer):
                     cfg_file = tsfel.get_features_by_domain(feature)
                 else:
                     cfg_file = tsfel.get_features_by_domain()
-                domain_kwargs = {} if self.kwargs is None else self.kwargs
+                domain_kwargs = {
+                    "fs": self.fs,
+                    "window_size": self.window_size,
+                    "overlap": self.overlap,
+                    "verbose": self.verbose,
+                }
+                if self.kwargs is not None:
+                    domain_kwargs.update(self.kwargs)
                 domain_df = time_series_features_extractor(
                     cfg_file,
                     X,
