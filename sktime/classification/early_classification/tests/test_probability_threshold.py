@@ -97,3 +97,27 @@ pt_unit_test_probas = np.array(
         ],
     ]
 )
+
+
+
+def test_classification_points_beyond_series_length_are_ignored():
+    """Points beyond the fitted series length should not create invalid states."""
+    from sktime.classification.dummy import DummyClassifier
+
+    X = np.arange(48, dtype=float).reshape(6, 1, 8)
+    y = np.array([0, 1, 0, 0, 1, 0])
+    clf = ProbabilityThresholdEarlyClassifier(
+        classification_points=[3, 8, 10],
+        estimator=DummyClassifier(),
+        random_state=42,
+    ).fit(X, y)
+
+    assert clf._classification_points == [3, 8]
+    _, state = clf.decide_prediction_safety(
+        X[:, :, :3], clf.predict_proba(X[:, :, :3]), None
+    )
+    decisions, final_state = clf.decide_prediction_safety(
+        X, clf.predict_proba(X), state
+    )
+    assert decisions == [True] * len(y)
+    assert final_state is None
