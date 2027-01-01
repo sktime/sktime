@@ -103,8 +103,10 @@ class object_type(_BaseTag):
 
 
 # dynamically add a pretty printd list of scitypes to the docstring
-for name, desc in get_obj_scitype_list(return_descriptions=True):
-    object_type.__doc__ += f'\n    - ``"{name}"``: {desc}'
+# guard against docstrings being stripped, e.g., when running python -OO
+if object_type.__doc__ is not None:
+    for name, desc in get_obj_scitype_list(return_descriptions=True):
+        object_type.__doc__ += f'\n    - ``"{name}"``: {desc}'
 
 
 class maintainers(_BaseTag):
@@ -1125,7 +1127,7 @@ class remember_data(_BaseTag):
 
     _tags = {
         "tag_name": "remember_data",
-        "parent_type": ["forecaster", "transformer"],
+        "parent_type": ["forecaster", "transformer", "detector"],
         "tag_type": "bool",
         "short_descr": (
             "whether estimator remembers all data seen as self._X, self._y, etc"
