@@ -1,5 +1,6 @@
 """Tests for the test utilities."""
 
+import pytest
 from skbase.utils.dependencies import _check_estimator_deps
 
 from sktime.registry import all_estimators
@@ -175,3 +176,33 @@ def test_run_test_for_class():
         assert reason == "False_no_change"
         assert reason_wdep in ["False_no_change", "False_requires_vm"]
         assert reason_nodep == "False_no_change"
+
+
+@pytest.mark.parametrize("change", ["clone", "reset", "mutate"])
+def test_constructor_preserves_estimator(change):
+    """Detect replacement, fitted state changes and in-place parameter changes."""
+    import pandas as pd
+
+    from sktime.base import BaseObject
+    from sktime.forecasting.naive import NaiveForecaster
+    from sktime.tests.test_all_estimators import TestAllObjects
+
+    original = NaiveForecaster(strategy="last")
+    if change != "mutate":
+        original.fit(pd.Series([1.0, 2.0]))
+
+    class Wrapper(BaseObject):
+        def __init__(self, forecaster):
+            self.forecaster = forecaster.clone() if change == "clone" else forecaster
+            if change == "reset":
+                self.forecaster.reset()
+            elif change == "mutate":
+                self.forecaster.set_params(strategy="mean")
+            super().__init__()
+
+        @classmethod
+        def get_test_params(cls, parameter_set="default"):
+            return {"forecaster": original}
+
+    with pytest.raises(AssertionError, match="forecaster"):
+        TestAllObjects().test_constructor(Wrapper)

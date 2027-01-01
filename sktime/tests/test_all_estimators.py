@@ -733,8 +733,7 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
         """Check that the constructor has sklearn compatible signature and behaviour.
 
         Based on sklearn check_estimator testing of __init__ logic.
-        Uses create_test_instance to create an instance.
-        Assumes test_create_test_instance has passed and certified create_test_instance.
+        Construct instances directly from the supplied test parameters.
 
         Tests that:
         * constructor has no varargs
@@ -749,7 +748,22 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
         msg = "constructor __init__ should have no varargs"
         assert getfullargspec(object_class.__init__).varkw is None, msg
 
-        estimator = object_class.create_test_instance()
+        test_params = object_class.get_test_params()
+        if isinstance(test_params, dict):
+            test_params = [test_params]
+
+        # A fixture may reuse the same estimator across calls to get_test_params.
+        # Snapshot direct arguments before any constructor can mutate them.
+        reserved_params = object_class.get_class_tag("reserved_params", [])
+        estimator_states = [
+            {
+                name: (value.is_fitted, value.get_params(deep=False))
+                for name, value in kwargs.items()
+                if isinstance(value, BaseEstimator) and name not in reserved_params
+            }
+            for kwargs in test_params
+        ]
+        estimator = object_class(**test_params[0])
         assert isinstance(estimator, object_class)
 
         # Ensure that each parameter is set in init
@@ -775,12 +789,23 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
 
         params = estimator.get_params()
 
-        test_params = object_class.get_test_params()
-        if isinstance(test_params, list):
-            test_params = test_params[0]
-        test_params = test_params.keys()
+        # An unfitted clone can compare equal to the original estimator.
+        for i, states in enumerate(estimator_states):
+            if not states:
+                continue
+            kwargs = test_params[i]
+            instance = estimator if i == 0 else object_class(**kwargs)
+            stored = instance.get_params(deep=False)
+            for name, (was_fitted, before) in states.items():
+                msg = f"{object_class.__name__}.__init__ parameter {name!r}"
+                assert stored[name] is kwargs[name], f"{msg} was replaced"
+                assert stored[name].is_fitted == was_fitted, (
+                    f"{msg} changed fitted state"
+                )
+                after = stored[name].get_params(deep=False)
+                assert deep_equals(before, after), f"{msg} changed parameters"
 
-        init_params = [param for param in init_params if param.name not in test_params]
+        init_params = [p for p in init_params if p.name not in test_params[0]]
 
         allowed_param_types = [
             str,
@@ -807,7 +832,6 @@ class TestAllObjects(BaseFixtureGenerator, QuickTester, _TestAllObjects):
             else:
                 assert type(param.default) in allowed_param_types
 
-            reserved_params = object_class.get_class_tag("reserved_params", [])
             if param.name not in reserved_params:
                 param_value = params[param.name]
                 if isinstance(param_value, np.ndarray):
