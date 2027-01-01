@@ -388,6 +388,22 @@ def test_nofreq_pass():
     )
 
 
+@pytest.mark.parametrize("strategy", ["direct", "recursive"])
+def test_fit_rejects_empty_training_panel(strategy):
+    """Explain why fitting fails when the holdout exhausts the training panel."""
+    index = pd.MultiIndex.from_product(
+        [[0, 1], pd.date_range("2024-01-01", periods=4, freq="D")]
+    )
+    y = pd.DataFrame({"y": np.arange(8, dtype=float)}, index=index)
+    y_train, _ = temporal_train_test_split(y, test_size=4)
+    reducer = make_reduction(
+        LinearRegression(), strategy=strategy, pooling="global", window_length=2
+    )
+
+    with pytest.raises(ValueError, match="nonempty training series"):
+        reducer.fit(y_train, fh=[1, 2, 3, 4])
+
+
 @pytest.mark.skipif(
     not run_test_for_class(_RecursiveReducer),
     reason="run test only if softdeps are present and incrementally (if requested)",
