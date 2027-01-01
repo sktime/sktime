@@ -26,28 +26,35 @@ def _half_integer_digamma(twice_n):
 
 
 def _likelihood_ratio_expected_value(n, k, p):
-    """Compute expected value of twice the negative log-likelihood ratio."""
-    g = p * (
-        np.log(2)
-        + (n - 1) * np.log(n - 1)
-        - (n - k - 1) * np.log(n - k - 1)
-        - (k - 1) * np.log(k - 1)
-    )
+    """Compute expected value of the score under no change.
+
+    The score is ``n * log|S_n| - k * log|S_k| - (n - k) * log|S_{n-k}|``, where
+    ``S_m`` is the maximum likelihood covariance estimate from ``m`` samples, and
+    ``E[log|S_m|] = sum_{j=1}^p digamma((m - j) / 2) + p * log(2) - p * log(m)``.
+    The ``log(2)`` terms cancel, as the weights satisfy ``n - k - (n - k) = 0``.
+    """
+    g = p * (k * np.log(k) + (n - k) * np.log(n - k) - n * np.log(n))
     for j in range(1, p + 1):
         g += (
-            (n - 1) * _half_integer_digamma(n - j)
-            - (k - 1) * _half_integer_digamma(k - j)
-            - (n - k - 1) * _half_integer_digamma(n - k - j)
+            n * _half_integer_digamma(n - j)
+            - k * _half_integer_digamma(k - j)
+            - (n - k) * _half_integer_digamma(n - k - j)
         )
     return g
 
 
 def _bartlett_corrections(seq_lengths, cut_points, dimension):
-    """Compute Bartlett correction factors."""
+    """Compute Bartlett correction factors.
+
+    The factors scale the score so that its expected value under no change equals
+    the degrees of freedom of its asymptotic chi-squared distribution.
+    """
+    # p mean parameters and p * (p + 1) / 2 covariance parameters
+    degrees_of_freedom = dimension * (dimension + 3.0) / 2.0
     corrections = np.zeros((len(seq_lengths), 1))
     for i in range(len(seq_lengths)):
         g = _likelihood_ratio_expected_value(seq_lengths[i], cut_points[i], dimension)
-        corrections[i, 0] = dimension * (dimension + 3.0) / g
+        corrections[i, 0] = degrees_of_freedom / g
     return corrections
 
 
