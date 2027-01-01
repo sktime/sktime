@@ -155,3 +155,6 @@ class PAA(BaseTransformer):
 
         if self.frames < 1 and not self.frame_size:
             raise ValueError("frames must be at least 1.")
+
+        if self.frame_size < 0:
+            raise ValueError("frame_size must be at least 0.")
