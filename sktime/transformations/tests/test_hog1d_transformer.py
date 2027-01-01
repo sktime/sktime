@@ -145,6 +145,81 @@ def test_hog1d_performs_correctly_along_each_dim():
     assert check_if_dataframes_are_equal(res, orig)
 
 
+@pytest.mark.skipif(
+    not run_test_for_class(HOG1DTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "series_length,num_intervals,num_bins",
+    [
+        (1, 1, 4),
+        (2, 1, 4),
+        (2, 2, 4),
+        (8, 6, 8),
+        (8, 7, 8),
+        (8, 8, 4),
+        (11, 10, 16),
+        (13, 6, 4),
+        (16, 6, 8),
+        (30, 7, 8),
+        (30, 22, 4),
+        (30, 26, 4),
+    ],
+)
+def test_output_dimensions_no_float_drift(series_length, num_intervals, num_bins):
+    """Test output length equals num_intervals * num_bins without float drift."""
+    X = _make_nested_from_array(
+        np.arange(series_length, dtype=float), n_instances=3, n_columns=2
+    )
+    res = HOG1DTransformer(
+        num_intervals=num_intervals, num_bins=num_bins
+    ).fit_transform(X)
+
+    assert res.shape == (3, 2)
+    for row in range(3):
+        for col in range(2):
+            vals = res.iloc[row, col]
+            assert vals.shape == (num_intervals * num_bins,)
+            assert vals.sum() == pytest.approx(float(series_length))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(HOG1DTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_split_time_series_exact_partition():
+    """Test _split_time_series produces num_intervals balanced contiguous slices."""
+    for series_length in range(1, 41):
+        x = np.arange(series_length, dtype=float)
+        for num_intervals in range(1, series_length + 1):
+            segments = HOG1DTransformer(num_intervals=num_intervals)._split_time_series(
+                x
+            )
+            lengths = [len(seg) for seg in segments]
+            assert len(segments) == num_intervals
+            assert min(lengths) >= 1
+            assert max(lengths) - min(lengths) <= 1
+            assert np.array_equal(np.concatenate(segments), x)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(HOG1DTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_hog1d_drift_exact_values():
+    """Test exact histogram values when length=8, num_intervals=7, num_bins=4."""
+    X = _make_nested_from_array(np.arange(8.0), n_instances=1, n_columns=1)
+    res = HOG1DTransformer(
+        num_intervals=7, num_bins=4, scaling_factor=1.0
+    ).fit_transform(X)
+
+    expected = np.array(
+        [0.0, 1.0, 0.0, 0.0] * 6 + [0.0, 0.0, 2.0, 0.0],
+        dtype=float,
+    )
+    np.testing.assert_allclose(res.iloc[0, 0].to_numpy(), expected)
+
+
 def convert_list_to_dataframe(list_to_convert):
     """Convert a Python list to a Pandas dataframe."""
     df = pd.DataFrame()

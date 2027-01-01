@@ -196,22 +196,23 @@ class HOG1DTransformer(BaseTransformer):
     def _split_time_series(self, X):
         """Split a time series into approximately equal intervals.
 
-        Adopted from = https://stackoverflow.com/questions/2130016/splitting
-                       -a-list-into-n-parts-of-approximately-equal-length
-
         Parameters
         ----------
-        X : a numpy array corresponding to the time series being split
-            into approx equal length intervals of shape
-            [num_intervals,interval_length].
-        """
-        avg = len(X) / float(self.num_intervals)
-        output = []
-        beginning = 0.0
+        X : a numpy array of shape = [time_series_length]
 
-        while beginning < len(X):
-            output.append(X[int(beginning) : int(beginning + avg)])
-            beginning += avg
+        Returns
+        -------
+        output : list of array-like
+            Contiguous slices partitioning ``X`` into ``num_intervals`` segments.
+        """
+        # Integer boundaries avoid floating-point drift from cumulative division.
+        n_timepoints = len(X)
+        n_intervals = self.num_intervals
+        output = []
+        for i in range(n_intervals):
+            start = (i * n_timepoints) // n_intervals
+            end = ((i + 1) * n_timepoints) // n_intervals
+            output.append(X[start:end])
 
         return output
 
