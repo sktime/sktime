@@ -14,6 +14,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from scipy.optimize import curve_fit
+from scipy.special import boxcox1p
 
 from sktime.forecasting.base import BaseForecaster
 
@@ -637,8 +638,10 @@ class ArpsHyperbolic(_ArpsDcaBase):
 
     @staticmethod
     def _cum_func(t, qi, Di, b):
-        u = 1.0 + b * Di * t
-        return (qi / (Di * (b - 1.0))) * (np.power(u, (b - 1.0) / b) - 1.0)
+        # boxcox1p(x, p) evaluates ((1 + x)**p - 1) / p stably near p = 0
+        # and gives log1p(x) at the harmonic limit (b = 1).
+        power = (b - 1.0) / b
+        return (qi / (b * Di)) * boxcox1p(b * Di * t, power)
 
     def _get_p0(self, q, t):
         return [self._get_qi_init(q), self._get_di_init(q, t), self.b_init]
