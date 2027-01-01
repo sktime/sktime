@@ -10,7 +10,7 @@ import pytest
 
 from sktime.datasets import load_airline
 from sktime.tests.test_switch import run_test_for_class
-from sktime.transformations.boxcox import BoxCoxTransformer
+from sktime.transformations.boxcox import BoxCoxTransformer, LogTransformer
 
 
 @pytest.mark.skipif(
@@ -77,3 +77,61 @@ def test_guerrero_against_r_implementation(bounds, r_lambda):
     t = BoxCoxTransformer(bounds=bounds, method="guerrero", sp=20)
     t.fit(y)
     np.testing.assert_almost_equal(t.lambda_, r_lambda, decimal=4)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LogTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_log_transformer_roundtrip():
+    """Test LogTransformer forward and inverse transforms match np.log and np.exp."""
+    y = load_airline()
+    t = LogTransformer(offset=2.0, scale=0.5)
+    transformed = t.fit_transform(y)
+    np.testing.assert_allclose(
+        transformed.to_numpy(), np.log(0.5 * (y.to_numpy() + 2.0))
+    )
+    restored = t.inverse_transform(transformed)
+    np.testing.assert_allclose(restored.to_numpy(), y.to_numpy())
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(LogTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"scale": 0},
+        {"scale": 0.0},
+        {"scale": float("nan")},
+        {"scale": float("inf")},
+        {"scale": float("-inf")},
+        {"scale": True},
+        {"scale": np.bool_(False)},
+        {"scale": "1"},
+        {"offset": float("nan")},
+        {"offset": float("inf")},
+        {"offset": float("-inf")},
+        {"offset": True},
+        {"offset": np.bool_(True)},
+        {"offset": "0"},
+    ],
+)
+def test_log_transformer_invalid_params_raise(kwargs):
+    """Test LogTransformer rejects zero scale and non-finite or bool parameters."""
+    y = load_airline()
+    with pytest.raises(ValueError):
+        LogTransformer(**kwargs)
+
+    t = LogTransformer()
+    with pytest.raises(ValueError):
+        t.set_params(**kwargs)
+
+    t = LogTransformer().fit(y)
+    for key, val in kwargs.items():
+        setattr(t, key, val)
+    with pytest.raises(ValueError):
+        t.transform(y)
+    with pytest.raises(ValueError):
+        t.inverse_transform(y)

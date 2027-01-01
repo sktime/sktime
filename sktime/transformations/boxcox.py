@@ -5,6 +5,8 @@
 __author__ = ["mloning", "aiwalter", "fkiraly"]
 __all__ = ["BoxCoxTransformer", "LogTransformer"]
 
+import numbers
+
 import numpy as np
 from skbase.utils.dependencies import _check_soft_dependencies
 
@@ -355,10 +357,16 @@ class LogTransformer(BaseTransformer):
 
     Parameters
     ----------
-    offset : float , default = 0
-             Additive constant applied to all the data.
-    scale  : float , default = 1
-             Multiplicative scaling constant applied to all the data.
+    offset : float, default=0
+        Finite additive constant applied to all the data.
+    scale : float, default=1
+        Non-zero, finite multiplicative scaling constant applied to all the data.
+
+    Raises
+    ------
+    ValueError
+        If ``offset`` is not a finite real number, or ``scale`` is zero,
+        non-finite, or not a real number (including booleans).
 
     See Also
     --------
@@ -403,6 +411,12 @@ class LogTransformer(BaseTransformer):
         self.offset = offset
         self.scale = scale
         super().__init__()
+        self._check_params()
+
+    def _check_params(self):
+        """Validate offset and scale parameters."""
+        _check_finite_real(self.offset, "offset")
+        _check_finite_real(self.scale, "scale", allow_zero=False)
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
@@ -421,6 +435,7 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             transformed version of X
         """
+        self._check_params()
         offset = self.offset
         scale = self.scale
         Xt = np.log(scale * (X + offset))
@@ -443,6 +458,7 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             inverse transformed version of X
         """
+        self._check_params()
         offset = self.offset
         scale = self.scale
         Xt = (np.exp(X) / scale) - offset
@@ -475,6 +491,19 @@ class LogTransformer(BaseTransformer):
             {"offset": 1, "scale": 2},
             {"offset": 10, "scale": 10},
         ]
+
+
+def _check_finite_real(value, name, allow_zero=True):
+    """Validate that a hyperparameter is a finite real number (not bool)."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
+        raise ValueError(
+            f"`{name}` must be a finite real number, but found {value!r} "
+            f"of type {type(value).__name__}."
+        )
+    if not np.isfinite(value):
+        raise ValueError(f"`{name}` must be finite, but found {value!r}.")
+    if not allow_zero and value == 0:
+        raise ValueError(f"`{name}` must be non-zero, but found {value!r}.")
 
 
 def _make_boxcox_optimizer(bounds=None, brack=(-2.0, 2.0)):
