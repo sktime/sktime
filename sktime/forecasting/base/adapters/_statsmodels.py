@@ -104,6 +104,8 @@ class _StatsModelsAdapter(BaseForecaster):
 
         self._cur_y = update_data(self._cur_y, y)
         if X is not None:
+            # X may cover more time points than y, statsmodels needs equal indices
+            X = X.loc[y.index]
             self._cur_X = update_data(self._cur_X, X) if self._cur_X is not None else X
 
     def _update(self, y, X=None, update_params=True):
@@ -111,7 +113,10 @@ class _StatsModelsAdapter(BaseForecaster):
         # Keep pooled history in sync (formerly BaseForecaster._update_y_X).
         self._append_fit_data(y, X)
 
-        if update_params or self.is_composite():
+        if update_params:
+            # base class ``update`` does not refit, so refit on all data seen here
+            self._fit(y=self._cur_y, X=self._cur_X, fh=self._fh)
+        elif self.is_composite():
             super()._update(y, X, update_params=update_params)
         else:
             if not hasattr(self._fitted_forecaster, "append"):

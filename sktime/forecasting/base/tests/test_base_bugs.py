@@ -5,12 +5,18 @@
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
 
+from sktime.forecasting.arima import StatsModelsARIMA
+from sktime.forecasting.auto_reg import AutoREG
 from sktime.forecasting.compose import ForecastByLevel, TransformedTargetForecaster
+from sktime.forecasting.ets import AutoETS
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_selection import ForecastingGridSearchCV
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.reconcile import ReconcilerForecaster
+from sktime.forecasting.sarimax import SARIMAX
+from sktime.forecasting.structural import UnobservedComponents
 from sktime.forecasting.trend import PolynomialTrendForecaster
+from sktime.forecasting.varmax import VARMAX
 from sktime.split import ExpandingWindowSplitter
 from sktime.tests.test_switch import run_test_module_changed
 from sktime.utils._testing.hierarchical import _make_hierarchical
@@ -206,3 +212,105 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base module has changed and statsmodels is present",
+)
+@pytest.mark.parametrize(
+    "forecaster",
+    [
+        AutoETS(trend="add"),
+        AutoREG(lags=1),
+        ExponentialSmoothing(trend="add"),
+        SARIMAX(order=(1, 0, 0)),
+        StatsModelsARIMA(order=(1, 0, 0)),
+        UnobservedComponents(level="local level"),
+    ],
+)
+def test_statsmodels_adapter_update_refits(forecaster):
+    """Regression test for statsmodels forecasters ignoring new data in update.
+
+    With ``update_params=True``, ``update`` advanced the cutoff but kept the model
+    fitted on the old data. It should give the same result as ``fit`` on all data.
+    """
+    from pandas.testing import assert_series_equal
+
+    from sktime.datasets import load_longley
+
+    y, X = load_longley()
+    X = X[["GNP"]]
+
+    updated = forecaster.clone().fit(y[:10], X=X[:10], fh=[1, 2])
+    updated.update(y[10:14], X=X[10:14], update_params=True)
+    refitted = forecaster.clone().fit(y[:14], X=X[:14], fh=[1, 2])
+
+    assert_series_equal(updated.predict(X=X[14:]), refitted.predict(X=X[14:]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base module has changed and statsmodels is present",
+)
+@pytest.mark.parametrize("update_params", [True, False])
+def test_statsmodels_adapter_update_with_longer_X(update_params):
+    """Rows of X beyond y must not break the refit in update."""
+    from pandas.testing import assert_series_equal
+
+    from sktime.datasets import load_longley
+
+    y, X = load_longley()
+    X = X[["GNP"]]
+
+    updated = SARIMAX(order=(1, 0, 0)).fit(y[:10], X=X[:10], fh=[1, 2])
+    updated.update(y[10:12], X=X[10:14], update_params=update_params)
+    updated.update(y[12:13], X=X[12:13], update_params=True)
+    refitted = SARIMAX(order=(1, 0, 0)).fit(y[:13], X=X[:13], fh=[1, 2])
+
+    assert_series_equal(updated.predict(X=X[13:15]), refitted.predict(X=X[13:15]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(
+        ["sktime.forecasting.base", "sktime.forecasting.varmax"]
+    )
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base or varmax has changed and statsmodels is present",
+)
+def test_varmax_refit_keeps_data_from_update_without_refit():
+    """Data passed with update_params=False must be used by a later refit."""
+    from pandas.testing import assert_frame_equal
+
+    from sktime.datasets import load_longley
+
+    _, X = load_longley()
+    y, X = X[["UNEMP", "ARMED"]], X[["GNP"]]
+
+    updated = VARMAX(order=(1, 0), maxiter=5).fit(y[:10], X=X[:10], fh=[1, 2])
+    updated.update(y[10:12], X=X[10:12], update_params=False)
+    updated.update(y[12:14], X=X[12:14], update_params=True)
+    refitted = VARMAX(order=(1, 0), maxiter=5).fit(y[:14], X=X[:14], fh=[1, 2])
+
+    assert_frame_equal(updated.predict(X=X[14:]), refitted.predict(X=X[14:]))
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(
+        ["sktime.forecasting.base", "sktime.forecasting.auto_reg"]
+    )
+    or not _check_soft_dependencies("statsmodels", severity="none"),
+    reason="run only if base or auto_reg has changed and statsmodels is present",
+)
+def test_autoreg_update_does_not_duplicate_fitted_param_names():
+    """Refitting in update must not add the parameter names a second time."""
+    from sktime.datasets import load_airline
+
+    y = load_airline()
+    forecaster = AutoREG(lags=2).fit(y[:-12], fh=[1])
+    names = forecaster._get_fitted_param_names()
+    forecaster.update(y[-12:])
+
+    assert forecaster._get_fitted_param_names() == names

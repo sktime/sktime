@@ -184,6 +184,8 @@ class AutoREG(_StatsModelsAdapter):
         self._fitted_forecaster = self._forecaster.fit(
             cov_type=self.cov_type, cov_kwds=self.cov_kwds, use_t=self.use_t
         )
+        # start from the fixed names, as this is called again when update refits
+        self._fitted_param_names = ("aic", "aicc", "bic", "hqic")
         for param, value in self._fitted_forecaster.params.items():
             setattr(self, str(param) + "_", value)
             self._fitted_param_names = self._fitted_param_names + (str(param),)

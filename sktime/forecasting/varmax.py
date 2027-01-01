@@ -414,6 +414,9 @@ class VARMAX(_StatsModelsAdapter):
             super()._update(y, X, update_params=update_params)
             return self
 
+        # keep the raw data, a later update with update_params=True refits on it
+        self._append_fit_data(y, X)
+
         index_diff = y.index.difference(self._fitted_forecaster.fittedvalues.index)
         if index_diff.isin(y.index).all():
             y = y.loc[index_diff]
