@@ -67,7 +67,8 @@ class PolynomialTrendForecaster(BaseForecaster):
         The prediction intervals are calculated according to Section 7.9 in [1].
         The formulas are standard and are based on an OLS regression model fitted to
         the data. The formulas in [1] assume a regression with
-        intercept and are modified appropriately if with_intercept is False.
+        intercept and are modified appropriately if neither the polynomial
+        features nor the regressor include an intercept.
 
     Attributes
     ----------
@@ -177,9 +178,12 @@ class PolynomialTrendForecaster(BaseForecaster):
 
         if self.prediction_intervals:
             # calculate and save values needed for the prediction interval method
+            self._prediction_intercept_ = self.with_intercept or getattr(
+                regressor, "fit_intercept", False
+            )
             fitted_values = self.regressor_.predict(X_sklearn)
             residuals = y.iloc[:, 0] - fitted_values
-            p = self.degree + int(self.with_intercept)
+            p = self.degree + int(self._prediction_intercept_)
             self.s_squared_ = np.sum(residuals**2) / (len(y) - p)
             self.train_index_ = y.index
 
@@ -308,7 +312,7 @@ class PolynomialTrendForecaster(BaseForecaster):
         t_train = t_train - self._trend_origin()
         t_train = self._rescale_time(t_train)
         X = np.polynomial.polynomial.polyvander(t_train, self.degree)
-        if not self.with_intercept:
+        if not self._prediction_intercept_:
             X = X[:, 1:]  # remove the column of 1's that handles the intercept
 
         M = np.linalg.inv(X.T @ X)
@@ -322,7 +326,7 @@ class PolynomialTrendForecaster(BaseForecaster):
         t = self._rescale_time(np.array(fh_periods))
 
         # 3. calculate (half-) range of PI (1 + sqrt(x_0^t M x_0)) (up to scaling)
-        start = 0 if self.with_intercept else 1
+        start = 0 if self._prediction_intercept_ else 1
         v = []
 
         for _, z in enumerate(t):

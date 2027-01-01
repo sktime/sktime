@@ -8,6 +8,7 @@ __all__ = ["get_expected_polynomial_coefs"]
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression
 
 from sktime.datasets import load_airline
 from sktime.forecasting.base import ForecastingHorizon
@@ -214,6 +215,38 @@ def test_predict_var():
     fh = ForecastingHorizon([1, 2, 3, 4, 5, 6], is_relative=True)
     a = forecaster.predict_var(fh=fh)
     np.testing.assert_allclose(a.iloc[0, 0], 1.0, rtol=0.05)
+
+
+@pytest.mark.parametrize(
+    "with_intercept, fit_intercept", [(False, True), (False, False), (True, True)]
+)
+def test_predict_var_regressor_intercept(with_intercept, fit_intercept):
+    """Forecast variance accounts for an intercept fitted by the regressor."""
+    y = pd.Series([2.0, 4.0, 3.0, 7.0, 6.0])
+    t = np.arange(len(y), dtype=float)
+    t_future = np.array([5.0, 7.0])
+    has_intercept = with_intercept or fit_intercept
+    design = t[:, None]
+    design_future = t_future[:, None]
+    if has_intercept:
+        design = np.column_stack([np.ones(len(t)), t])
+        design_future = np.column_stack([np.ones(len(t_future)), t_future])
+    coefficients = np.linalg.lstsq(design, y, rcond=None)[0]
+    residuals = y - design @ coefficients
+    residual_variance = np.sum(residuals**2) / (len(y) - design.shape[1])
+    leverage = np.einsum(
+        "ij,jk,ik->i", design_future, np.linalg.inv(design.T @ design), design_future
+    )
+    expected = residual_variance * (1 + leverage)
+
+    forecaster = PolynomialTrendForecaster(
+        regressor=LinearRegression(fit_intercept=fit_intercept),
+        with_intercept=with_intercept,
+        prediction_intervals=True,
+    ).fit(y)
+    actual = forecaster.predict_var([1, 3])
+    np.testing.assert_allclose(actual.iloc[:, 0], expected)
+    np.testing.assert_array_equal(actual.index, t_future.astype(int))
 
 
 def _stable_polynomial_coefs(y, degree, origin):
