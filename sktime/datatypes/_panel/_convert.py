@@ -1216,3 +1216,88 @@ if _check_soft_dependencies("gluonts", severity="none"):
         convert_dict,
         mtype_universe=MTYPE_LIST_PANEL,
     )
+
+
+if _check_soft_dependencies("xarray", severity="none"):
+    import xarray as xr
+
+    def _make_xarray_panel(values, dims, coords=None):
+        """Validate the output axes and dtype without scanning the data."""
+        from sktime.datatypes._panel._check import PanelXarray
+
+        result = xr.DataArray(values, dims=dims, coords=coords)
+        valid, msg, _ = PanelXarray().check(
+            result, return_metadata=[], return_metadata_type="dict"
+        )
+        if not valid:
+            raise ValueError(msg)
+        return result
+
+    def from_xarray_panel_to_multiindex(obj, store=None):
+        """Lay out each instance in time order, keeping its coordinate labels."""
+        cases, features, time = [obj.get_index(dim) for dim in obj.dims]
+        if cases.empty or time.empty:
+            # With no rows, the levels alone must preserve the label order.
+            index = pd.MultiIndex(
+                levels=[cases, time], codes=[[], []], names=[cases.name, time.name]
+            )
+        else:
+            index = pd.MultiIndex.from_product([cases, time])
+        values = obj.to_numpy().transpose(0, 2, 1)
+        return pd.DataFrame(
+            values.reshape(len(index), len(features)), index=index, columns=features
+        )
+
+    def from_multiindex_to_xarray_panel(obj, store=None):
+        """Require a shared time axis and retain first-seen instance order."""
+        if 0 in obj.index.levshape:
+            cases, time = obj.index.levels
+        else:
+            cases = obj.index.unique(0)
+            time = obj.index.unique(1)
+        if len(obj) != len(cases) * len(time) or not obj.index.is_unique:
+            raise ValueError("All instances must share the same unique time index")
+        index = pd.MultiIndex.from_product([cases, time])
+        frame = obj.reindex(index)
+        values = frame.to_numpy()
+        if values.dtype.kind == "f":
+            # Compare large values as Python scalars. NumPy can round both
+            # operands on comparison and casting back can saturate at int64 max.
+            limit = 1 << (np.finfo(values.dtype).nmant + 1)
+            for i, dtype in enumerate(frame.dtypes):
+                if pd.api.types.is_integer_dtype(dtype):
+                    original = frame.iloc[:, i].to_numpy()
+                    large = (original > limit) | (original < -limit)
+                    if not np.array_equal(
+                        original[large].astype(object), values[large, i].astype(object)
+                    ):
+                        raise ValueError(
+                            "Converting to xarray would lose integer precision"
+                        )
+        values = values.reshape(len(cases), len(time), len(obj.columns))
+        dims = (cases.name, obj.columns.name, time.name)
+        if None in dims or len(set(dims)) != 3:
+            dims = ("instances", "variables", "timepoints")
+        coords = [cases, obj.columns, time]
+        return _make_xarray_panel(
+            values.transpose(0, 2, 1),
+            dims=dims,
+            coords=[idx.rename(dim) for idx, dim in zip(coords, dims)],
+        )
+
+    def from_xarray_panel_to_numpy3d(obj, store=None):
+        return obj.to_numpy()
+
+    def from_numpy3d_to_xarray_panel(obj, store=None):
+        return _make_xarray_panel(obj, dims=("instances", "variables", "timepoints"))
+
+    convert_dict[("xarray_panel", "xarray_panel", "Panel")] = convert_identity
+    convert_dict[("xarray_panel", "numpy3D", "Panel")] = from_xarray_panel_to_numpy3d
+    convert_dict[("numpy3D", "xarray_panel", "Panel")] = from_numpy3d_to_xarray_panel
+    convert_dict[("pd-multiindex", "xarray_panel", "Panel")] = (
+        from_multiindex_to_xarray_panel
+    )
+    convert_dict[("xarray_panel", "pd-multiindex", "Panel")] = (
+        from_xarray_panel_to_multiindex
+    )
+    _extend_conversions("xarray_panel", "pd-multiindex", convert_dict)

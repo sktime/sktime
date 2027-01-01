@@ -1694,3 +1694,75 @@ class PanelPdLong(ScitypePanel):
         """
         # no checker defined, only used in conversions
         pass
+
+
+class PanelXarray(ScitypePanel):
+    """A panel represented by a three-dimensional xarray DataArray.
+
+    Axes are ordered as in numpy3D (instances, variables, time points).
+    Dimension names are arbitrary. Each axis has unique labels or an implicit
+    range index. Case labels must not be missing. All instances share a
+    monotonically increasing time index of integers, datetimes or periods.
+    Auxiliary coordinates and attributes are not part of the panel representation.
+    """
+
+    _tags = {
+        "scitype": "Panel",
+        "name": "xarray_panel",
+        "name_python": "panel_xarray",
+        "description": "xarray.DataArray panel of time series",
+        "python_dependencies": "xarray",
+        "python_type": "xarray.DataArray",
+        "capability:multivariate": True,
+        "capability:unequally_spaced": True,
+        "capability:missing_values": True,
+    }
+
+    def _check(self, obj, return_metadata=False, var_name="obj"):
+        """Validate the shared axes without materialising the data."""
+        if obj.ndim != 3 or len(set(obj.dims)) != 3:
+            msg = f"{var_name} must have three distinct dimensions"
+            return _ret(False, msg, None, return_metadata)
+
+        try:
+            kind = _pandas_dtype_to_kind(obj.dtype)
+        except TypeError:
+            msg = f"{var_name} has unsupported dtype {obj.dtype}"
+            return _ret(False, msg, None, return_metadata)
+
+        axes = [obj.get_index(dim) for dim in obj.dims]
+        if any(i.nlevels != 1 or not i.is_unique for i in axes):
+            msg = f"{var_name} must have unique, single-level dimension indexes"
+            return _ret(False, msg, None, return_metadata)
+        cases, features, time = axes
+        if cases.hasnans:
+            msg = f"{var_name} must not have missing case labels"
+            return _ret(False, msg, None, return_metadata)
+        if not is_in_valid_index_types(time) or not time.is_monotonic_increasing:
+            msg = f"{var_name} must have a valid increasing time index"
+            return _ret(False, msg, None, return_metadata)
+
+        metadata = {
+            "is_empty": obj.size == 0,
+            "is_univariate": len(features) < 2,
+            "is_equal_length": True,
+            "n_instances": len(cases),
+            "is_one_series": len(cases) == 1,
+            "n_panels": 1,
+            "is_one_panel": True,
+            "n_features": len(features),
+        }
+        metadata = {k: v for k, v in metadata.items() if _req(k, return_metadata)}
+        if _req("feature_names", return_metadata):
+            metadata["feature_names"] = features.tolist()
+        if _req("is_equally_spaced", return_metadata):
+            metadata["is_equally_spaced"] = _index_equally_spaced(time)
+        if _req("has_nans", return_metadata):
+            metadata["has_nans"] = bool(obj.isnull().any())
+        if _req(["dtypekind_dfip", "feature_kind"], return_metadata):
+            kinds = [kind] * len(features)
+            if _req("dtypekind_dfip", return_metadata):
+                metadata["dtypekind_dfip"] = kinds
+            if _req("feature_kind", return_metadata):
+                metadata["feature_kind"] = _get_feature_kind(kinds)
+        return _ret(True, None, metadata, return_metadata)
