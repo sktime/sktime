@@ -871,6 +871,53 @@ def test_series_to_primitives_hierarchical():
 
 
 @pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_panel_inner_to_primitives_hierarchical():
+    """Test index of Primitives output for Panel inner mtype and Hierarchical input.
+
+    Setting: transformer has tags
+        "scitype:transform-input" = "Series"
+        "scitype:transform-output" = "Primitives"
+        "X_inner_mtype" = "pd-multiindex", i.e., Panel but not Hierarchical
+
+    X input to fit/transform has Hierarchical mtype, so it is vectorized over Panels.
+    _transform returns one row per instance, indexed by instance.
+    X output from fit/transform should be Table with hierarchical index, one level
+    less than X, i.e., the instance level must not be dropped.
+    """
+    from sktime.transformations.base import BaseTransformer
+    from sktime.transformations.compose import FeatureUnion
+
+    class _PanelMean(BaseTransformer):
+        _tags = {
+            "scitype:transform-input": "Series",
+            "scitype:transform-output": "Primitives",
+            "scitype:instancewise": True,
+            "X_inner_mtype": "pd-multiindex",
+            "fit_is_empty": True,
+        }
+
+        def _transform(self, X, y=None):
+            return X.groupby(level=0).mean()
+
+    X = _make_hierarchical(hierarchy_levels=(2, 3), min_timepoints=5, max_timepoints=5)
+    Xt = _PanelMean().fit_transform(X)
+
+    # check that Xt.index is the same as X.index with time level dropped and made unique
+    expected_ix = X.index.droplevel(-1).unique()
+    assert len(Xt) == len(expected_ix)
+    assert (Xt.index == expected_ix).all()
+
+    # rows must align with a Series-level Primitives transformer
+    union = FeatureUnion([("mean", _PanelMean()), ("summary", SummaryTransformer())])
+    Xt_union = union.fit_transform(X)
+    assert len(Xt_union) == len(expected_ix)
+    assert (Xt_union.index == expected_ix).all()
+
+
+@pytest.mark.skipif(
     not run_test_module_changed("sktime.transformations")
     or _check_soft_dependencies("scikit-learn<1.6", severity="none"),
     reason="run test only if anything in sktime.transformations module has changed",
