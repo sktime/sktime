@@ -33,7 +33,7 @@ class KNeighborsTimeSeriesRegressor(_BaseKnnTimeSeriesEstimator, BaseRegressor):
     * a ``sktime`` pairwise transformer.
       These are available in ``sktime.dists_kernels``, and can be discovered
       via ``registry.all_estimators`` by searching for
-      ``pairwise-transformer`` type.and are composable
+      ``pairwise-transformer`` type and are composable
       first class citizens in the ``sktime`` framework.
       Distances dealing with unequal length or multivariate series are available,
       these can be discovered via ``capability:unequal_length`` and
@@ -42,7 +42,7 @@ class KNeighborsTimeSeriesRegressor(_BaseKnnTimeSeriesEstimator, BaseRegressor):
 
     Parameters
     ----------
-    n_neighbors : int (default: 5)
+    n_neighbors : int (default: 1)
         Number of nearest neighbors to be considered for the decision.
 
     weights : str or callable, optional (default: 'uniform')
@@ -89,7 +89,7 @@ class KNeighborsTimeSeriesRegressor(_BaseKnnTimeSeriesEstimator, BaseRegressor):
           and discoverable via ``registry.all_estimators`` by searching for
           ``pairwise-transformer`` type.
         * if non-class callable, parameters can be passed via distance_params
-          Example: knn_dtw = KNeighborsTimeSeriesClassifier(
+          Example: knn_dtw = KNeighborsTimeSeriesRegressor(
           distance='dtw', distance_params={'epsilon':0.1})
         * if any callable, must be of signature ``(X: Panel, X2: Panel) -> np.ndarray``.
           The output must be mxn array if X is Panel of m Series, X2 of n Series;
