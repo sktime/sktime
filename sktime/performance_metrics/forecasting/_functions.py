@@ -7,6 +7,8 @@ Function named as ``*_error`` or ``*_loss`` return a value to minimize:
 the lower the better.
 """
 
+from numbers import Real
+
 import numpy as np
 import sklearn
 from scipy.stats import gmean
@@ -2649,6 +2651,18 @@ def relative_loss(
     return _handle_output(loss, multioutput)
 
 
+def _is_real_number(val) -> bool:
+    """Return True if val is a non-boolean real scalar (including NumPy scalars)."""
+    return isinstance(val, Real) and not isinstance(val, (bool, np.bool_))
+
+
+def _to_numeric_scalar(val):
+    """Preserve Python/NumPy numeric scalars; coerce custom Reals like Fraction."""
+    if isinstance(val, (int, float, np.number)):
+        return val
+    return float(val)
+
+
 def _asymmetric_error(
     y_true,
     y_pred,
@@ -2699,17 +2713,34 @@ def _asymmetric_error(
     Thomson, South-Western: Ohio, US.
     """
     functions = {"squared": np.square, "absolute": np.abs}
+    for param_name, func_name in (
+        ("left_error_function", left_error_function),
+        ("right_error_function", right_error_function),
+    ):
+        if not isinstance(func_name, str) or func_name not in functions:
+            raise ValueError(
+                f"`{param_name}` must be 'squared' or 'absolute', got {func_name!r}."
+            )
     left_func, right_func = (
         functions[left_error_function],
         functions[right_error_function],
     )
 
+    if not _is_real_number(asymmetric_threshold):
+        raise ValueError(
+            "`asymmetric_threshold` must be a real number (excluding bool)."
+        )
+
     if not (
-        isinstance(left_error_penalty, (int, float))
-        and isinstance(right_error_penalty, (int, float))
+        _is_real_number(left_error_penalty) and _is_real_number(right_error_penalty)
     ):
-        msg = "`left_error_penalty` and `right_error_penalty` must be int or float."
+        msg = (
+            "`left_error_penalty` and `right_error_penalty` must be "
+            "real numbers (excluding bool)."
+        )
         raise ValueError(msg)
+    left_error_penalty = _to_numeric_scalar(left_error_penalty)
+    right_error_penalty = _to_numeric_scalar(right_error_penalty)
 
     errors = np.where(
         y_true - y_pred < asymmetric_threshold,
@@ -2751,10 +2782,16 @@ def _linex_error(y_true, y_pred, a=1.0, b=1.0):
     Diebold, Francis X. (2007). "Elements of Forecasting (4th ed.)",
     Thomson, South-Western: Ohio, US.
     """
-    if not (isinstance(a, (int, float)) and a != 0):
-        raise ValueError("`a` must be int or float not equal to zero.")
-    if not (isinstance(b, (int, float)) and b > 0):
-        raise ValueError("`b` must be an int or float greater than zero.")
+    if not (_is_real_number(a) and a != 0):
+        raise ValueError(
+            "`a` must be a real number not equal to zero (excluding bool)."
+        )
+    a = _to_numeric_scalar(a)
+    if not (_is_real_number(b) and b > 0):
+        raise ValueError(
+            "`b` must be a real number greater than zero (excluding bool)."
+        )
+    b = _to_numeric_scalar(b)
     error = y_true - y_pred
     a_error = a * error
     linex_error = b * (np.exp(a_error) - a_error - 1)
