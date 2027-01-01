@@ -13,9 +13,9 @@ from sktime.benchmarking.analysis._base import BaseBenchmarkAnalyzer
 class SignTest(BaseBenchmarkAnalyzer):
     """Sign test for consistent differences between estimator pairs.
 
-    Non-parametric test based on the binomial distribution, counting the number
-    of datasets on which one estimator beats another, reproducing the legacy
-    ``Evaluator.sign_test``. Computed for all ordered estimator pairs.
+    The two-sided binomial test counts wins among datasets where the two
+    scores differ. Tied scores are excluded. If all scores tie, the p-value
+    is 1.0. Computed for all ordered estimator pairs, including self-pairs.
 
     Returns
     -------
@@ -28,16 +28,19 @@ class SignTest(BaseBenchmarkAnalyzer):
     def _evaluate(self, scores):
         from scipy import stats
 
-        # scipy >= 1.7 uses binomtest; older releases use binom_test
-        binom = stats.binomtest if hasattr(stats, "binomtest") else stats.binom_test
-
         estimator_scores = self._as_estimator_dict(scores)
         rows = []
         for estim_1, estim_2 in itertools.product(estimator_scores.keys(), repeat=2):
             x = np.asarray(estimator_scores[estim_1])
             y = np.asarray(estimator_scores[estim_2])
-            n_wins = int(np.sum(x > y))
-            p_val = binom(n_wins, len(x)).pvalue
+            n_wins = np.count_nonzero(x > y)
+            n = np.count_nonzero(x != y)
+            if n == 0:
+                p_val = 1.0
+            elif hasattr(stats, "binomtest"):
+                p_val = stats.binomtest(n_wins, n).pvalue
+            else:  # scipy < 1.7 returns the p-value directly
+                p_val = stats.binom_test(n_wins, n)
             rows.append(
                 {"estimator_1": estim_1, "estimator_2": estim_2, "p_val": p_val}
             )

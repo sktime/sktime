@@ -200,9 +200,28 @@ def test_sign_test_parity():
     assert len(out) == 9  # ordered pairs incl. self
     a = np.asarray(SCORES_BY_MODEL["model_A"])
     b = np.asarray(SCORES_BY_MODEL["model_B"])
-    expected = binom(int(np.sum(a > b)), len(a)).pvalue
+    result = binom(int(np.sum(a > b)), len(a))
+    expected = getattr(result, "pvalue", result)
     row = out[(out.estimator_1 == "model_A") & (out.estimator_2 == "model_B")].iloc[0]
     assert row["p_val"] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [
+        ([1, 0, 0] + [1] * 7, [0, 1, 1] + [1] * 7, 1.0),
+        ([1, 1, 1, 1, 0], [0, 0, 0, 0, 0], 0.125),
+        ([1, 2, 3], [1, 2, 3], 1.0),
+    ],
+)
+def test_sign_test_ties(a, b, expected):
+    """Ties count for neither estimator, even when all scores match."""
+    scores = _make_results_df({"A": a, "B": b})
+    out = SignTest().evaluate(scores).set_index(["estimator_1", "estimator_2"])
+    assert out.loc[("A", "B"), "p_val"] == pytest.approx(expected)
+    assert out.loc[("B", "A"), "p_val"] == pytest.approx(expected)
+    assert out.loc[("A", "A"), "p_val"] == 1.0
+    assert out.loc[("B", "B"), "p_val"] == 1.0
 
 
 def test_rank_evaluator():
