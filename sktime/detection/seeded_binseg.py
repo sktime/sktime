@@ -106,12 +106,58 @@ def _narrowest_selection(max_scores, argmax_scores, starts, ends):
     return cpts
 
 
+def _score_intervals(penalised_score, X, starts, ends):
+    """Find the best split of each interval, using a single ``evaluate`` call.
+
+    Parameters
+    ----------
+    penalised_score : PenalisedScore
+        Penalised change score.
+    X : np.ndarray
+        2D data array.
+    starts, ends : np.ndarray
+        Integer index arrays, start and end of each interval.
+
+    Returns
+    -------
+    max_scores : np.ndarray
+        Highest penalised score of each interval.
+    argmax_scores : np.ndarray
+        Split with the highest penalised score of each interval.
+    """
+    min_size = penalised_score.min_size
+    max_scores = np.zeros(starts.size)
+    argmax_scores = np.zeros(starts.size, dtype=np.int64)
+
+    # Put the (start, split, end) candidates of all intervals below each other in one
+    # table, so that a single evaluate call scores them all. Interval i owns the rows
+    # first_rows[i]:stop_rows[i] of the table, one row per split.
+    n_splits = ends - starts - 2 * min_size + 1
+    stop_rows = np.cumsum(n_splits)
+    first_rows = stop_rows - n_splits
+    position = np.arange(stop_rows[-1]) - np.repeat(first_rows, n_splits)
+    splits = np.repeat(starts, n_splits) + min_size + position
+    intervals = np.column_stack(
+        (np.repeat(starts, n_splits), splits, np.repeat(ends, n_splits))
+    )
+    scores = penalised_score.evaluate(X, intervals)
+
+    for i, (first, stop) in enumerate(zip(first_rows, stop_rows)):
+        interval_scores = scores[first:stop]
+        argmax = np.argmax(interval_scores)
+        max_scores[i] = interval_scores[argmax, 0]
+        argmax_scores[i] = splits[first + argmax]
+
+    return max_scores, argmax_scores
+
+
 def _run_seeded_binseg(
     penalised_score,
     X,
     max_interval_length,
     growth_factor,
     selection_method="greedy",
+    max_chunk_size=100_000,
 ):
     """Run the seeded binary segmentation algorithm.
 
@@ -127,6 +173,10 @@ def _run_seeded_binseg(
         Geometric growth factor.
     selection_method : str
         ``"greedy"`` or ``"narrowest"``.
+    max_chunk_size : int, default=100_000
+        Maximum size of one ``evaluate`` call, to bound the memory use. The size is the
+        number of candidate splits times the number of columns of ``X``. A value below
+        ``X.size`` is raised to ``X.size``.
 
     Returns
     -------
@@ -148,15 +198,23 @@ def _run_seeded_binseg(
 
     max_scores = np.zeros(starts.size)
     argmax_scores = np.zeros(starts.size, dtype=np.int64)
-    for i, (start, end) in enumerate(zip(starts, ends)):
-        splits = np.arange(start + min_size, end - min_size + 1)
-        intervals = np.column_stack(
-            (np.repeat(start, splits.size), splits, np.repeat(end, splits.size))
+
+    # The memory use of evaluate grows with the number of candidate splits times the
+    # number of columns, so score the intervals in chunks. A chunk takes as many whole
+    # intervals as fit into max_chunk_size. This is at least the size of X: every
+    # interval then fits, and scorers such as CUSUM go over all of X in each evaluate
+    # call, so smaller chunks would mostly repeat that work.
+    max_chunk_size = max(max_chunk_size, X.size)
+    total_size = np.cumsum(ends - starts - 2 * min_size + 1) * X.shape[1]
+    size_done = 0
+    first = 0
+    while first < starts.size:
+        stop = np.searchsorted(total_size, size_done + max_chunk_size, side="right")
+        max_scores[first:stop], argmax_scores[first:stop] = _score_intervals(
+            penalised_score, X, starts[first:stop], ends[first:stop]
         )
-        scores = penalised_score.evaluate(X, intervals)
-        argmax = np.argmax(scores)
-        max_scores[i] = scores[argmax, 0]
-        argmax_scores[i] = splits[0] + argmax
+        size_done = total_size[stop - 1]
+        first = stop
 
     if selection_method == "greedy":
         cpts = _greedy_selection(max_scores, argmax_scores, starts, ends)
