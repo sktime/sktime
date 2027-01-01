@@ -68,7 +68,7 @@ class MultiplexClassifier(_HeterogenousMetaEstimator, _DelegatedClassifier):
     ...     ],
     ...     selected_classifier="most_frequent",
     ... )
-    >>> clf.fit(X_train, y_train)
+    >>> clf.fit(X_train, y_train)  # doctest: +ELLIPSIS
     MultiplexClassifier(...)
     >>> y_pred = clf.predict(X_test)
     """
