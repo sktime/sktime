@@ -247,13 +247,13 @@ class NaiveForecaster(_BaseWindowForecaster):
         sp = self.sp or 1
 
         # if last window only contains missing values, return nan
-        if np.all(np.isnan(last_window)) or len(last_window) == 0:
+        if np.all(pd.isna(last_window)) or len(last_window) == 0:
             return self._predict_nan(fh)
 
         elif strategy == "last" or (strategy == "drift" and self.window_length_ == 1):
             if sp == 1:
                 last_valid_value = last_window[
-                    (~np.isnan(last_window))[0::sp].cumsum().argmax()
+                    (~pd.isna(last_window))[0::sp].cumsum().argmax()
                 ]
                 return np.repeat(last_valid_value, len(fh))
 
@@ -286,23 +286,25 @@ class NaiveForecaster(_BaseWindowForecaster):
 
         elif strategy == "drift":
             if self.window_length_ != 1:
-                if np.any(np.isnan(last_window[[0, -1]])):
+                if np.any(pd.isna(last_window[[0, -1]])):
                     raise ValueError(
                         f"For {strategy},"
                         f"first and last elements in the last "
                         f"window must not be a missing value."
                     )
-                else:
-                    # formula for slope
-                    slope = (last_window[-1] - last_window[0]) / (
-                        self.window_length_ - 1
-                    )
-
-                    # get zero-based index by subtracting the minimum
-                    fh_idx = fh.to_indexer(self.cutoff)
-
-                    # linear extrapolation
-                    y_pred = last_window[-1] + (fh_idx + 1) * slope
+                steps = self.window_length_ - 1
+                if pd.api.types.is_integer_dtype(self._cur_y.dtype):
+                    # A nullable window with gaps can round to float in to_numpy.
+                    # Read the same endpoints as Python integers before subtracting.
+                    history = self._cur_y.loc[: self.cutoff[0]]
+                    first = int(history.iloc[-len(last_window)])
+                    last = int(history.iloc[-1])
+                    steps = int(steps)
+                    h = fh.to_numpy(dtype=object)
+                    return ((last * steps + h * (last - first)) / steps).astype(float)
+                first, last = last_window[0], last_window[-1]
+                slope = (last - first) / steps
+                y_pred = last + (fh.to_indexer(self.cutoff) + 1) * slope
         else:
             raise ValueError(f"unknown strategy {strategy} provided to NaiveForecaster")
 
@@ -571,12 +573,31 @@ class NaiveForecaster(_BaseWindowForecaster):
                     y_pred = y.rolling(self.window_length).mean()
             y_res = y - y_pred
         else:
+            if T == 1:
+                # No differences are available to estimate drift or its variance.
+                idx = fh.to_absolute_index(self.cutoff)
+                return pd.DataFrame(np.nan, index=idx, columns=idx if cov else [0])
+
             # Slope equation from:
             # https://otexts.com/fpp3/simple-methods.html#drift-method
-            slope = (y.iloc[-1] - y.iloc[-(self.window_length or 0)]) / (T - 1)
             # Fitted value = previous value + slope
             # https://github.com/robjhyndman/forecast/blob/master/R/naive.R#L34
-            y_res = y - (y.shift(sp) + slope)
+            start = -(self.window_length or 0)
+            steps = T - 1
+            if pd.api.types.is_integer_dtype(y.dtype):
+                # The residual numerator is bounded by 2*T*max(abs(y)).
+                # Use Python integers if it may exceed float64's exact range.
+                limit = 2**53 // (2 * T)
+                if (y > limit).any() or (y < -limit).any():
+                    # Replace pd.NA so missing residuals can be cast back to float.
+                    y = y.astype(object).where(y.notna(), np.nan)
+                else:
+                    y = y.astype(float)
+                change = y.iloc[-1] - y.iloc[start]
+                y_res = ((y.diff(sp) * steps - change) / steps).astype(float)
+            else:
+                slope = (y.iloc[-1] - y.iloc[start]) / steps
+                y_res = y - (y.shift(sp) + slope)
 
         # Residuals MSE and SE
         # + 1 degrees of freedom to estimate drift coefficient standard error
