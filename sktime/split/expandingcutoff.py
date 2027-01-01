@@ -158,16 +158,25 @@ class ExpandingCutoffSplitter(BaseSplitter):
                     f"Cutoff of value {self.cutoff} is out of bounds "
                     f"for y of length {len(y_index)}"
                 )
-        elif _is_datetimelike(y0) and _is_int(self.cutoff) and (self.cutoff > 0):
+        elif _is_datetimelike(y0) and _is_int(self.cutoff):
             index = self.cutoff - 1
         else:
-            index = np.argmax(y_index == self.cutoff) - 1
-            if index == -1:
-                raise TypeError(
-                    "Could not find matching index, make sure that "
-                    f"type(y) {type(y0)} is compatible with type(cutoff) "
-                    f"{type(self.cutoff)}"
-                )
+            matches = np.flatnonzero(y_index == self.cutoff)
+            if len(matches) == 0:
+                # periods and timestamps are both datelike, but never compare equal
+                if isinstance(y0, pd.Period) != isinstance(self.cutoff, pd.Period):
+                    raise TypeError(
+                        "Could not find matching index, make sure that "
+                        f"type(y) {type(y0)} is compatible with type(cutoff) "
+                        f"{type(self.cutoff)}"
+                    )
+                raise ValueError(f"`cutoff` {self.cutoff} not found in index of `y`.")
+            index = matches[0] - 1
+        if index < 0:
+            raise ValueError(
+                f"`cutoff` {self.cutoff} is the first index of `y`, "
+                "so the first training window would be empty."
+            )
         return index
 
     def get_cutoffs(self, y=None) -> np.ndarray:
@@ -192,7 +201,14 @@ class ExpandingCutoffSplitter(BaseSplitter):
         step_length = check_step_length(self.step_length)
         cutoff_index = self._get_first_cutoff_index(y)
         cutoffs = np.array([cutoff_index])
-        offset = fh.max()
+        # for in-sample fh, the training window is what must fit in y
+        offset = max(fh.max(), 0)
+        if cutoff_index + offset >= len(y):
+            raise ValueError(
+                "`fh` is incompatible with given `cutoff` and `y`, the first split "
+                f"exceeds the end of `y`. Found cutoff={self.cutoff}, "
+                f"max(fh)={fh.max()}, len(y)={len(y)}."
+            )
         while cutoff_index + offset + step_length < len(y):
             cutoff_index += step_length
             cutoffs = np.append(cutoffs, cutoff_index)
