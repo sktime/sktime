@@ -1306,7 +1306,6 @@ def load_solar(
         df["generation_pu"] = df["generation_mw"] / df["capacity_mwp"]
 
         if return_full_df:
-            df["generation_pu"] = df["generation_mw"] / df["capacity_mwp"]
             return df
         else:
             if normalise:
@@ -1328,13 +1327,17 @@ def load_solar(
             if i < tries - 1:
                 continue
             else:
-                warn(
-                    """
-                    Error detected using API. Check connection, input arguments, and
-                    API status here https://www.solar.sheffield.ac.uk/pvlive/api/.
-                    Loading stored sample data instead.
-                    """
+                msg = (
+                    "Error detected using API. Check connection, input arguments, "
+                    "and API status here https://www.solar.sheffield.ac.uk/pvlive/api/. "
+                    "Loading stored sample data instead."
                 )
+                if return_full_df:
+                    msg += (
+                        " Note: stored sample data only contains the normalised "
+                        "univariate 'solar_gen' Series, not the full DataFrame."
+                    )
+                warn(msg)
                 return y
 
 
