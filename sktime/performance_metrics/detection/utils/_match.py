@@ -87,7 +87,11 @@ def _event_times(events, X, var_name):
             "'ilocs' must be positions into the X passed with them."
         )
 
-    return X.index[positions]
+    times = X.index[positions]
+    # Signed windows may extend outside the range of an unsigned index.
+    if pd.api.types.is_unsigned_integer_dtype(times.dtype):
+        return times.astype(object)
+    return times
 
 
 def _is_time_index(index):
