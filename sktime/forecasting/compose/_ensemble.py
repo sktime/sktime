@@ -24,6 +24,7 @@ from sktime.utils.stats import (
     _weighted_min,
 )
 from sktime.utils.validation.forecasting import check_regressor
+from sktime.utils.warnings import warn
 
 VALID_AGG_FUNCS = {
     "mean": {"unweighted": np.mean, "weighted": np.average},
@@ -193,7 +194,11 @@ class AutoEnsembleForecaster(_HeterogenousEnsembleForecaster):
         elif self.method == "inverse-variance":
             # get in-sample forecasts
             if self.regressor is not None:
-                Warning(f"regressor will not be used because ${self.method} is set.")
+                warn(
+                    "regressor will not be used because "
+                    f"method={self.method!r} is set.",
+                    obj=self,
+                )
             inv_var = np.array(
                 [
                     1 / np.var(y_test - y_pred_test)
