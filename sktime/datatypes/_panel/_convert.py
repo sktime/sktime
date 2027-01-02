@@ -847,6 +847,7 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         return label_pos[inst]
 
     frames = []
+    empty_nested_cols = []
     for c in nested_cols:
         X_col = X[[c]].explode(c)
         X_col = X_col.infer_objects()
@@ -869,6 +870,12 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         )
         index = index.set_names([instance_index, time_index, None])
         X_col.index = index
+        # explode turns an empty nested cell into a placeholder row with no timestamp
+        time_ok = pd.notna(X_col.index.get_level_values(1))
+        X_col = X_col.loc[time_ok]
+        if len(X_col) == 0:
+            empty_nested_cols.append(c)
+            continue
         frames.append(X_col)
 
     if frames:
@@ -900,6 +907,10 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
         )
     else:
         X_mi = pd.DataFrame()
+
+    for c in empty_nested_cols:
+        if c not in X_mi.columns:
+            X_mi[c] = pd.Series(dtype=float)
 
     for c in non_nested_cols:
         for ix in X.index:
