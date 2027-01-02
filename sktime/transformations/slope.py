@@ -6,11 +6,10 @@ import statistics
 import numpy as np
 import pandas as pd
 
-from sktime.datatypes import convert
 from sktime.transformations.base import BaseTransformer
 
 __all__ = ["SlopeTransformer"]
-__author__ = ["mloning"]
+__author__ = ["mloning", "shubham5080"]
 
 
 class SlopeTransformer(BaseTransformer):
@@ -28,15 +27,17 @@ class SlopeTransformer(BaseTransformer):
     """
 
     _tags = {
-        "authors": ["mloning"],
+        "authors": ["mloning", "shubham5080"],
         "scitype:transform-input": "Series",
         # what is the scitype of X: Series, or Panel
         "scitype:transform-output": "Series",
         # what scitype is returned: Primitives, Series, Panel
-        "scitype:instancewise": False,  # is this an instance-wise transform?
-        "X_inner_mtype": "nested_univ",  # which mtypes do _fit/_predict support for X?
+        "scitype:instancewise": True,  # is this an instance-wise transform?
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         "y_inner_mtype": "None",  # which mtypes do _fit/_predict support for X?
         "fit_is_empty": True,
+        "capability:multivariate": True,
+        "capability:unequal_length": False,
         "capability:unequal_length:removes": True,
         # is transform result always guaranteed to be equal length (and series)?
         "capability:categorical_in_X": False,
@@ -53,9 +54,8 @@ class SlopeTransformer(BaseTransformer):
 
         Parameters
         ----------
-        X : nested pandas DataFrame of shape [n_instances, n_features]
-            each cell of X must contain pandas.Series
-            Data to fit transform to
+        X : pd.DataFrame with MultiIndex (instance, time)
+            Panel of equal-length series; columns are variables
         y : ignored argument for interface compatibility
             Additional data, e.g., labels for transformation
 
@@ -65,28 +65,23 @@ class SlopeTransformer(BaseTransformer):
             each cell of Xt contains pandas.Series
             transformed version of X
         """
-        # Get information about the dataframe
-        n_timepoints = len(X.iloc[0, 0])
-        num_instances = X.shape[0]
-        col_names = X.columns
+        instances = X.index.get_level_values(0).unique()
+        n_timepoints = len(X.xs(instances[0], level=0))
 
         self._check_parameters(n_timepoints)
 
         Xt = pd.DataFrame()
 
-        for x in col_names:
-            # Convert one of the columns in the dataframe to numpy array
-            arr = convert(
-                pd.DataFrame(X[x]),
-                from_type="nested_univ",
-                to_type="numpyflat",
-                as_scitype="Panel",
+        for col in X.columns:
+            # shape (n_instances, n_timepoints)
+            arr = np.stack(
+                [X.xs(i, level=0)[col].to_numpy(dtype=float) for i in instances]
             )
 
             # Calculate gradients
             transformedData = []
-            for y in range(num_instances):
-                res = self._get_gradients_of_lines(arr[y])
+            for y_i in range(len(instances)):
+                res = self._get_gradients_of_lines(arr[y_i])
                 transformedData.append(res)
 
             # Convert to Numpy array
@@ -98,7 +93,7 @@ class SlopeTransformer(BaseTransformer):
                 inst = transformedData[i]
                 colToAdd.append(pd.Series(inst))
 
-            Xt[x] = colToAdd
+            Xt[col] = colToAdd
 
         return Xt
 
