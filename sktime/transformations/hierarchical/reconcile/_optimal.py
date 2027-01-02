@@ -128,10 +128,8 @@ class OptimalReconciler(_ReconcilerTransformer):
         inv = np.linalg.inv(C @ E @ C.T)
         M = np.eye(self._n_series) - E @ C.T @ inv @ C
 
-        # Expand level 0 with X_arr.shape[0] (timepoints)
-        M = np.repeat(M[np.newaxis, :, :], X_arr.shape[0], axis=0)
-
-        # Reconciled forecasts
+        # Compose the two fixed matrices once. Matmul broadcasts the result
+        # over all time points in X_arr.
         Y = Pt @ M @ X_arr
         Y = np.moveaxis(Y, 0, 1).reshape((-1, 1))
         df = pd.DataFrame(
@@ -194,28 +192,17 @@ class OptimalReconciler(_ReconcilerTransformer):
         # Shape is (n_series, n_series)
         P = self._permutation_matrix
         Pt = P.T
-        # Now, the shape will be (1, N_SERIES, N_SERIES)
-        P = np.repeat(P[np.newaxis, :, :], X_arr.shape[0], axis=0)
-        Pt = np.repeat(Pt[np.newaxis, :, :], X_arr.shape[0], axis=0)
-        # We reorder the series
+        # P is the same for every time point, so keep it two-dimensional.
         X_arr = P @ X_arr
-
-        # Summing matrix, with the correct order after permutation.
-        # We use P[0] instead of P since we have just added a new axis
-        S = self.S_.values
-        S = P[0] @ S
+        S = P @ self.S_.values
         # A is the matrix that maps the bottom nodes to the non-bottom nodes.
         # Because of the ordering after permutation, we can just take the first
         # n_not_bottom columns
         A = S[: self._n_not_bottom, :]
         # I_na is the vector that maps the non-bottom nodes to themselves
         I_na = np.eye(self._n_not_bottom)
-        # E is the error covariance matrix
-        # We have to reorder it as well
-        # We use Pt[0] to map to the order of the covariance matrix
-        # Then P[0] to map to the order of the series. This is like
-        # reordering both columns and rows of the covariance matrix
-        E = P[0] @ self._sigma.values @ Pt[0]
+        # Apply the permutation to both axes of the covariance matrix.
+        E = P @ self._sigma.values @ Pt
 
         # The constrain matrix
         # Concat C =  [A, I_na]
