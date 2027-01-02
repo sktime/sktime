@@ -23,6 +23,7 @@ class HurstExponentTransformer(BaseTransformer):
     method : str, default='rs'
         The method to use for Hurst exponent calculation. Either 'rs' (rescaled range)
         or 'dfa' (detrended fluctuation analysis).
+        Rescaled range requires valid measurements at two or more distinct lags.
     min_lag : int, default=2
         The minimum lag to use if lags is None.
     max_lag : int, default=100
@@ -37,7 +38,8 @@ class HurstExponentTransformer(BaseTransformer):
     hurst_estimate_ : float
         The estimated Hurst exponent.
     confidence_interval_ : tuple
-        The confidence interval for the Hurst exponent estimate.
+        The confidence interval for the Hurst exponent estimate. Both bounds are
+        NaN when there are no residual degrees of freedom.
 
     Examples
     --------
@@ -164,11 +166,17 @@ class HurstExponentTransformer(BaseTransformer):
 
     def _rs_method(self, ts: pd.Series) -> float:
         """Rescaled range (R/S) method for Hurst exponent calculation."""
-        tau = [self._calculate_rs(ts, lag) for lag in self._effective_lags]
-        tau = [t for t in tau if np.isfinite(t)]  # Remove any NaN or infinite values
-        if not tau:
-            raise ValueError("Unable to calculate valid R/S values")
-        return self._fit_hurst(self._effective_lags[: len(tau)], tau)
+        valid_lags, tau = [], []
+        for lag in self._effective_lags:
+            value = self._calculate_rs(ts, lag)
+            if np.isfinite(value):
+                valid_lags.append(lag)
+                tau.append(value)
+        if len(set(valid_lags)) < 2:
+            raise ValueError(
+                "Need at least two distinct valid R/S lags to fit the Hurst exponent"
+            )
+        return self._fit_hurst(valid_lags, tau)
 
     def _dfa_method(self, ts: pd.Series) -> float:
         """Detrended Fluctuation Analysis method for Hurst exponent calculation."""
@@ -179,16 +187,35 @@ class HurstExponentTransformer(BaseTransformer):
         return self._fit_hurst(self._effective_lags[: len(tau)], tau)
 
     def _calculate_rs(self, ts: pd.Series, lag: int) -> float:
-        """Calculate rescaled range for a given lag."""
-        rolling_mean = ts.rolling(window=lag).mean()
-        dev_from_mean = ts - rolling_mean
-        range_ts = (
-            dev_from_mean.rolling(window=lag).max()
-            - dev_from_mean.rolling(window=lag).min()
-        )
-        std_ts = ts.rolling(window=lag).std()
-        rs = range_ts / std_ts
-        return np.nanmean(rs)
+        """Calculate rescaled range for a given lag (classical R/S).
+
+        For each non-overlapping window of length ``lag``:
+        - centre observations by the window mean,
+        - form the cumulative sum of deviations,
+        - take the range of the cumulative path (including the origin),
+        - divide by the sample standard deviation of the window.
+
+        Returns the mean R/S over all complete windows, or NaN if none
+        are valid.
+        """
+        values = ts.to_numpy(dtype=float)
+        n_windows = len(values) // lag
+        if n_windows == 0:
+            return np.nan
+
+        windows = values[: n_windows * lag].reshape(n_windows, lag)
+        # Remove the offset before averaging to preserve small deviations.
+        deviations = windows - windows[:, :1]
+        std = deviations.std(axis=1, ddof=1)
+        valid = std > 0
+        if not valid.any():
+            return np.nan
+
+        deviations -= deviations.mean(axis=1, keepdims=True)
+        path = np.cumsum(deviations, axis=1)
+        # Include the starting point of each cumulative path.
+        ranges = path.max(axis=1, initial=0.0) - path.min(axis=1, initial=0.0)
+        return float(np.mean(ranges[valid] / std[valid]))
 
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
@@ -221,6 +248,10 @@ class HurstExponentTransformer(BaseTransformer):
     def _calculate_confidence_interval(self, slope, std_err, n):
         """Calculate confidence interval for the Hurst exponent."""
         df = n - 2
+        if df <= 0:
+            self.confidence_interval_ = (np.nan, np.nan)
+            return
+
         t_value = stats.t.ppf((1 + self.confidence_level) / 2, df)
         margin_of_error = t_value * std_err
 
@@ -237,7 +268,7 @@ class HurstExponentTransformer(BaseTransformer):
             # If matplotlib is not installed, we'll just return without plotting
             return
 
-        lags = self.lags or range(self.min_lag, min(self.max_lag, len(ts) // 2))
+        lags = self._get_effective_lags(len(ts))
         if self.method == "rs":
             tau = [self._calculate_rs(ts, lag) for lag in lags]
             y_label = "log(R/S)"
@@ -245,8 +276,13 @@ class HurstExponentTransformer(BaseTransformer):
             tau = [self._calculate_dfa(ts, lag) for lag in lags]
             y_label = "log(F)"
 
-        log_lags = np.log(lags)
-        log_tau = np.log(tau)
+        tau = np.asarray(tau)
+        valid = np.isfinite(tau) & (tau > 0)
+        if not valid.any():
+            raise ValueError("Need positive finite values to plot the Hurst exponent")
+
+        log_lags = np.log(np.asarray(lags)[valid])
+        log_tau = np.log(tau[valid])
 
         plt.figure(figsize=(10, 6))
         plt.scatter(log_lags, log_tau, alpha=0.5)
