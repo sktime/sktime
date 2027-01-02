@@ -66,6 +66,13 @@ def _box_norm(X, bounds, method):
     return box_norm(X, method=method, **args)
 
 
+def _flatten_boxcox_input(X):
+    """Promote signed integers before abs, which overflows at the dtype minimum."""
+    if np.issubdtype(X.dtype, np.signedinteger):
+        return X.astype(np.float64).reshape(-1)
+    return X.flatten()
+
+
 class BoxCoxTransformer(BaseTransformer):
     r"""Box-Cox power transform with fittable lambda parameter.
 
@@ -236,7 +243,7 @@ class BoxCoxTransformer(BaseTransformer):
         sp = self.sp
         enforce_positive = self.enforce_positive
 
-        X = X.flatten()
+        X = _flatten_boxcox_input(X)
 
         if enforce_positive:
             X = np.abs(X)
@@ -278,7 +285,7 @@ class BoxCoxTransformer(BaseTransformer):
         lambda_ = self.lambda_
 
         X_shape = X.shape
-        X = X.flatten()
+        X = _flatten_boxcox_input(X)
 
         if enforce_positive:
             X_sign = np.sign(X)
