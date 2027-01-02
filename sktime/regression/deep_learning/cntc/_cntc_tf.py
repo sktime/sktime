@@ -73,6 +73,22 @@ class CNTCRegressor(BaseDeepRegressor):
             networks, Contextual long short-term memory, Attention, Multilayer
             perceptron},
        }
+
+    Examples
+    --------
+    Fit on eight univariate time series with the mean of each series as
+    its target. Predict one value for each of the four held-out series.
+    Fitting and prediction require TensorFlow.
+
+    >>> import numpy as np
+    >>> from sktime.regression.deep_learning.cntc import CNTCRegressor
+    >>> rng = np.random.default_rng(42)
+    >>> X = rng.normal(size=(12, 1, 8))
+    >>> y = X.mean(axis=(1, 2))
+    >>> reg = CNTCRegressor(n_epochs=1, batch_size=4)  # doctest: +SKIP
+    >>> _ = reg.fit(X[:8], y[:8])  # doctest: +SKIP
+    >>> reg.predict(X[8:]).shape  # doctest: +SKIP
+    (4,)
     """
 
     _tags = {
@@ -91,7 +107,6 @@ class CNTCRegressor(BaseDeepRegressor):
         "tests:vm": True,
         "tests:libs": ["sktime.networks.cntc._cntc_tf"],
         "tests:skip_by_name": [
-            "test_class_has_doctest_example",
             "test_fit_idempotent",  # fails with `AssertionError`, see #3616
             "test_persistence_via_pickle",  # fails with `AssertionError`, see #8059
             "test_save_estimators_to_file",
