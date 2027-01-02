@@ -58,7 +58,9 @@ class DegreeDayFeatures(BaseTransformer):
     strict : bool, default=False
         If True, raises when tmin > tmax; if False, auto-swaps those rows.
     keep_original_columns : bool, default=False
-        If True, appends features to X. If False, returns only features.
+        If True, appends features to X, replacing any overlapping generated
+        columns (``hdd``, ``cdd``, and ``tmean`` if ``return_tmean=True``).
+        If False, returns only features.
 
     Examples
     --------
@@ -169,7 +171,11 @@ class DegreeDayFeatures(BaseTransformer):
         feats["hdd"] = hdd
         feats["cdd"] = cdd
 
-        return X.join(feats) if self.keep_original_columns else feats
+        if self.keep_original_columns:
+            cols_to_keep = [col for col in X.columns if col not in feats.columns]
+            if cols_to_keep:
+                return pd.concat([X[cols_to_keep], feats], axis=1)
+        return feats
 
     # ---- helpers ----
 
