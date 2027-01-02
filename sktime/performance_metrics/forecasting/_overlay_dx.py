@@ -143,7 +143,7 @@ class OverlayDX(BaseForecastingErrorMetric):
             self.step,
             dtype=float,
         )
-        if len(thresholds) == 0 or not np.isclose(thresholds[-1], self.max_percentage):
+        if len(thresholds) == 0 or thresholds[-1] < float(self.max_percentage):
             thresholds = np.append(thresholds, float(self.max_percentage))
         return thresholds
 
@@ -223,6 +223,13 @@ class OverlayDX(BaseForecastingErrorMetric):
             quality_score = pd.DataFrame(per_point)
 
         quality_score = self._get_weighted_df(quality_score, **resolved_kwargs)
+
+        if not isinstance(multioutput, str):
+            weights = np.asarray(multioutput, dtype=float)
+            total = weights.sum()
+            if total == 0:
+                raise ValueError("Weights sum to zero, cannot normalize.")
+            multioutput = weights / total
 
         return self._handle_multioutput(quality_score, multioutput)
 

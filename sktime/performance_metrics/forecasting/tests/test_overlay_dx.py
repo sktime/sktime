@@ -239,3 +239,19 @@ def test_overlay_dx_sample_weight_and_multioutput_variants():
 
     assert np.isclose(overlay_dx_score([0.0, 1.0], [0.0, 1.0]), 100.0)
     assert np.isclose(overlay_dx_score((0.0, 1.0), (0.0, 1.0)), 100.0)
+
+    by_idx_weighted = OverlayDX(multioutput=[1.0, 3.0]).evaluate_by_index(
+        y_true_mv, y_pred_mv
+    )
+    assert np.allclose(by_idx_weighted.values, [100.0, 25.0])
+    assert np.isclose(by_idx_weighted.mean(), s_list)
+
+
+def test_overlay_dx_near_max_threshold_appends_exact_max():
+    """Test near-max grid still appends max_percentage without isclose skipping."""
+    y_true = np.array([0.0, 1.0])
+    y_pred = np.array([0.0, 1.0])
+    score = overlay_dx_score(
+        y_true, y_pred, min_percentage=99.9995, max_percentage=100.0, step=1.0
+    )
+    assert np.isclose(score, 100.0)
