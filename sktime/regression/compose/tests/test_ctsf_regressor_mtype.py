@@ -49,3 +49,20 @@ def test_ctsf_regressor_bootstrap_oob_score():
     assert np.isfinite(reg.oob_score_)
     assert reg.oob_prediction_.shape == (X.shape[0],)
     assert np.all(np.isfinite(reg.oob_prediction_))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ComposableTimeSeriesForestRegressor),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_ctsf_regressor_oob_skips_trees_without_holdout():
+    """A bootstrap tree that draws every instance has no OOB rows to score."""
+    X = np.random.default_rng(41).normal(size=(4, 1, 16))
+    y = X.mean(axis=(1, 2))
+    reg = ComposableTimeSeriesForestRegressor(
+        n_estimators=20, bootstrap=True, oob_score=True, random_state=1
+    )
+    reg.fit(X, y)
+    assert np.isfinite(reg.oob_score_)
+    assert reg.oob_prediction_.shape == (4,)
+    assert np.all(np.isfinite(reg.oob_prediction_))

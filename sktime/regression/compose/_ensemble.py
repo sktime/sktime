@@ -385,6 +385,9 @@ class ComposableTimeSeriesForestRegressor(BaseTimeSeriesForest, BaseRegressor):
                 n_samples_bootstrap,
                 sample_weight=sample_weight,
             )
+            # a bootstrap draw can include every training instance
+            if unsampled_indices.size == 0:
+                continue
             # numpy3D: axis 0 is instances
             p_estimator = estimator.predict(
                 _take_instances(X, unsampled_indices), check_input=True
