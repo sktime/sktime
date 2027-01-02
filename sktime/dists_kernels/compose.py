@@ -1,13 +1,15 @@
 """Pipelines for pairwise panel transformers."""
 
-__author__ = ["fkiraly"]
+__author__ = ["fkiraly", "shubham5080"]
 
 from sktime.base import _HeterogenousMetaEstimator
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 from sktime.transformations.base import BaseTransformer
 from sktime.transformations.compose import TransformerPipeline
 
-SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ", "df-list", "numpy3D"]
+# numpy3D first: positional values for equal-length nested input; df-list for
+# unequal length / labels (nested_univ dropped, #10716)
+SUPPORTED_MTYPES = ["numpy3D", "df-list", "pd-multiindex"]  # drop nested_univ (#10716)
 
 
 class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPanel):
@@ -60,7 +62,7 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
     """
 
     _tags = {
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         "X_inner_mtype": SUPPORTED_MTYPES,
         "capability:missing_values": True,  # can estimator handle missing data?
         "capability:multivariate": True,  # can estimator handle multivariate data?
@@ -148,6 +150,65 @@ class PwTrafoPanelPipeline(_HeterogenousMetaEstimator, BasePairwiseTransformerPa
             return new_pipeline
         else:
             return NotImplemented
+
+    def _pairwise_panel_x_check(self, X, var_name="X"):
+        """Coerce Panel input, with soft mtype fallback.
+
+        Already-supported mtypes and nested panels are returned unchanged so
+        transformers keep column labels, instance grouping, and time indexes.
+        """
+        from sktime.datatypes import check_is_scitype, convert_to, mtype
+        from sktime.datatypes._dtypekind import DtypeKind
+        from sktime.datatypes._series_as_panel import convert_Series_to_Panel
+
+        check_res = check_is_scitype(
+            X, ["Series", "Panel"], return_metadata=["feature_kind"], var_name=var_name
+        )
+        X_valid = check_res[0]
+        metadata = check_res[2]
+
+        if not X_valid:
+            raise TypeError(
+                "X and X2 must be in an sktime compatible format, "
+                "of scitype Series or Panel, "
+                "for instance a pandas.DataFrame with sktime compatible time indices, "
+                "or with MultiIndex and last(-1) level an sktime compatible time index."
+                " See the data format tutorial examples/AA_datatypes_and_datasets.ipynb"
+            )
+
+        if DtypeKind.CATEGORICAL in metadata["feature_kind"]:
+            raise TypeError(
+                "Pairwise transformers do not support categorical features in "
+                f"{var_name}."
+            )
+
+        X_scitype = metadata["scitype"]
+        if X_scitype == "Series":
+            X = convert_Series_to_Panel(X)
+        elif X_scitype != "Panel":
+            raise RuntimeError("Unexpected error in check_is_scitype, check validity")
+
+        # keep supported inputs and nested panels so index-dependent
+        # transformers still see the original time index and cell values
+        inner = self.get_tag("X_inner_mtype")
+        if isinstance(inner, str):
+            inner = [inner]
+        mt = mtype(X, as_scitype="Panel")
+        if mt in inner or mt == "nested_univ":
+            return X
+        errors = []
+        # unlisted panels convert through a label-preserving mtype first so
+        # date indexes survive for index-dependent transformers
+        fallback = [
+            m for m in ("pd-multiindex", "df-list", "numpy3D") if m in inner
+        ]
+        fallback.extend(m for m in inner if m not in fallback)
+        for candidate in fallback:
+            try:
+                return convert_to(X, to_type=candidate, as_scitype="Panel")
+            except Exception as err:
+                errors.append(err)
+        raise errors[-1]
 
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
