@@ -279,6 +279,8 @@ class BaseClassifier(BasePanelMixin):
         for index, class_val in enumerate(self.classes_):
             self._class_dictionary[class_val] = index
 
+        self._check_fit_classes(self.classes_)
+
         # escape early and do not fit if only one class label has been seen
         #   in this case, we later predict the single class label seen
         if len(self.classes_) == 1:
@@ -552,6 +554,20 @@ class BaseClassifier(BasePanelMixin):
         return self._fit_predict_boilerplate(
             X=X, y=y, cv=cv, change_state=change_state, method="predict_proba"
         )
+
+    def _check_fit_classes(self, classes):
+        """Check the class labels passed to fit, before any fitting.
+
+        Parameters
+        ----------
+        classes : 1D np.ndarray
+            The unique class labels passed to ``fit``, as in ``classes_``.
+
+        Raises
+        ------
+        ValueError
+            In overrides, if any of ``classes`` is not accepted.
+        """
 
     def _single_class_y_pred(self, X, method="predict"):
         """Handle the prediction case where only single class label was seen in fit."""
