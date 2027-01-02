@@ -36,7 +36,7 @@ def _compute_overlap(
     total_gt_points = 0
 
     i = j = 0
-    while i < n_gt_windows and j < n_pred_windows:
+    while i < n_gt_windows:
         gt_start, gt_end = gt_indices[i]
         window_length = gt_end - gt_start
         total_gt_points += window_length
