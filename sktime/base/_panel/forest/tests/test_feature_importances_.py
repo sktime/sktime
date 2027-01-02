@@ -1,5 +1,7 @@
 """Tests for feature importances in time series forests."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from sklearn.base import clone
@@ -15,6 +17,44 @@ from sktime.transformations.summarize._extract import (
     RandomIntervalFeatureExtractor,
 )
 from sktime.utils._testing.panel import make_classification_problem
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.base._panel.forest"),
+    reason="skip test if required soft dependency not available",
+)
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "features", [None, [np.mean, np.std], [np.mean, np.mean, np.std]]
+)
+def test_feature_importances_unequal_interval_counts(reverse, features):
+    """Deduplication can leave different numbers of intervals per tree (#5692)."""
+
+    def tree(intervals, importances):
+        extractor = RandomIntervalFeatureExtractor(features=features)
+        extractor._time_index = np.arange(4)
+        extractor.intervals_ = np.array(intervals)
+        classifier = SimpleNamespace(feature_importances_=np.array(importances))
+        return Pipeline([("transform", extractor), ("clf", classifier)])
+
+    # The extractor orders columns by feature, then by interval.
+    if features is None:
+        trees = [tree([(0, 2), (2, 4)], [0.4, 0.6]), tree([(1, 3)], [1.0])]
+        names = ["mean"]
+        expected = np.array([[0.4], [1.4], [1.6], [0.6]]) / 3
+    else:
+        trees = [
+            tree([(0, 2), (2, 4)], [0.1, 0.2, 0.3, 0.4]),
+            tree([(1, 3)], [0.6, 0.4]),
+        ]
+        names = ["mean", "std"]
+        expected = np.array([[0.1, 0.3], [0.7, 0.7], [0.8, 0.8], [0.2, 0.4]]) / 3
+    forest = ComposableTimeSeriesForestClassifier(n_estimators=2)
+    forest.estimators_ = trees[::-1] if reverse else trees
+
+    actual = forest.feature_importances_
+    assert list(actual.columns) == names
+    np.testing.assert_allclose(actual, expected)
 
 
 @pytest.mark.skipif(
