@@ -296,7 +296,9 @@ def _fit_biases(X, dilations, num_features_per_dilation, quantiles, seed):
 
     num_features = num_kernels * np.sum(num_features_per_dilation)
 
-    biases = np.zeros(num_features, dtype=np.float32)
+    biases = np.empty(num_features, dtype=np.float32)
+    C_alpha = np.empty(n_timepoints, dtype=np.float32)
+    C_gamma = np.empty((9, n_timepoints), dtype=np.float32)
 
     feature_index_start = 0
 
@@ -314,10 +316,8 @@ def _fit_biases(X, dilations, num_features_per_dilation, quantiles, seed):
             A = -_X  # A = alpha * X = -X
             G = _X + _X + _X  # G = gamma * X = 3X
 
-            C_alpha = np.zeros(n_timepoints, dtype=np.float32)
             C_alpha[:] = A
-
-            C_gamma = np.zeros((9, n_timepoints), dtype=np.float32)
+            C_gamma[:] = np.float32(0.0)
             C_gamma[9 // 2] = G
 
             start = dilation
@@ -682,7 +682,7 @@ def _transform(X, parameters):
 
     num_features = num_kernels * np.sum(num_features_per_dilation)
 
-    features = np.zeros((n_instances, num_features), dtype=np.float32)
+    features = np.empty((n_instances, num_features), dtype=np.float32)
 
     for example_index in prange(n_instances):
         _X = X[example_index]
