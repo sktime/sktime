@@ -1,5 +1,6 @@
 """Tests for conditional transforms using TransformIf."""
 
+import numpy as np
 import pytest
 
 from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
@@ -64,3 +65,20 @@ def test_transformif_evaluate_condition(condition, condition_value, expected):
     trafo.condition_value = condition_value
 
     assert trafo._evaluate_condition() == expected
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TransformIf]),
+    reason="skip test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("flag", [True, False, np.bool_(True), np.bool_(False)])
+def test_transformif_default_param(flag):
+    """Test that param defaults to first boolean parameter, python or numpy bool."""
+    from sktime.datasets import load_airline
+    from sktime.param_est.fixed import FixedParams
+
+    if_estimator = FixedParams({"score": 3, "flag": flag})
+    trafo = TransformIf(if_estimator, then_trafo=Id())
+    trafo.fit(load_airline())
+
+    assert trafo.condition_ == flag
