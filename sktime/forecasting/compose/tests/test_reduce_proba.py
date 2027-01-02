@@ -567,3 +567,82 @@ def test_vectorized_predict_proba_concat_path_smoke():
     assert isinstance(dist_mean, pd.DataFrame)
     assert dist_mean.index.nlevels == 3
     assert len(dist_mean) == len(y_test)
+
+
+@pytest.mark.skipif(
+    not SKPRO_INSTALLED or not run_test_for_class(MCRecursiveProbaReductionForecaster),
+    reason="skpro required, and run only if forecaster changed",
+)
+@pytest.mark.parametrize("pooling", ["local", "global"])
+def test_update_without_refit_forecasts_from_new_data(pooling):
+    """Forecasts after ``update`` start from the new values, parameters are kept."""
+    # without noise, the fitted model is y[t] = -y[t-1]
+    y = pd.DataFrame({"y": [1.0, -1.0] * 10 + [5.0]})
+    sign = pd.Series([1.0])
+    if pooling == "global":
+        y = pd.concat({"a": y, "b": -y}, names=["instance", "time"])
+        sign = pd.Series([1.0, -1.0])
+    is_new = y.index.get_level_values(-1) == 20
+
+    forecaster = MCRecursiveProbaReductionForecaster(
+        estimator=_make_probabilistic_regressor(),
+        window_length=1,
+        n_samples=5,
+        pooling=pooling,
+        random_state=42,
+    )
+    forecaster.fit(y[~is_new])
+    forecaster.update(y[is_new], update_params=False)
+    y_pred = forecaster.predict(fh=[1, 2])
+
+    expected = np.outer(sign, [-5.0, 5.0]).flatten()
+    np.testing.assert_allclose(y_pred["y"], expected, atol=1e-6)
+    assert list(y_pred.index.get_level_values(-1)) == [21, 22] * len(sign)
+
+
+@pytest.mark.skipif(
+    not SKPRO_INSTALLED or not run_test_for_class(MCRecursiveProbaReductionForecaster),
+    reason="skpro required, and run only if forecaster changed",
+)
+def test_update_with_exogenous_uses_new_data():
+    """Forecasts after ``update`` continue the series if ``X`` is used."""
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame({"x": rng.normal(size=26)})
+    y = pd.DataFrame({"y": np.zeros(26)})
+    for t in range(1, 26):
+        y.iloc[t, 0] = 0.5 * y.iloc[t - 1, 0] + X.iloc[t, 0]
+
+    forecaster = MCRecursiveProbaReductionForecaster(
+        estimator=_make_probabilistic_regressor(),
+        window_length=1,
+        n_samples=5,
+        random_state=42,
+    )
+    forecaster.fit(y[:20], X=X[:20])
+    forecaster.update(y[20:23], X=X[20:23], update_params=False)
+    y_pred = forecaster.predict(fh=[1, 2, 3], X=X[23:])
+
+    np.testing.assert_allclose(y_pred, y[23:], atol=1e-6)
+
+
+@pytest.mark.skipif(
+    not SKPRO_INSTALLED or not run_test_for_class(MCRecursiveProbaReductionForecaster),
+    reason="skpro required, and run only if forecaster changed",
+)
+def test_update_with_reordered_columns():
+    """The order of the columns in ``update`` does not matter."""
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.normal(size=(25, 2)), columns=["a", "b"])
+    y = pd.DataFrame({"u": X["a"] + 2 * X["b"], "v": X["a"] - X["b"]})
+
+    forecaster = MCRecursiveProbaReductionForecaster(
+        estimator=_make_probabilistic_regressor(),
+        window_length=1,
+        n_samples=5,
+        random_state=42,
+    )
+    forecaster.fit(y[:20], X=X[:20])
+    forecaster.update(y[20:23][["v", "u"]], X=X[20:23][["b", "a"]], update_params=False)
+    y_pred = forecaster.predict(fh=[1, 2], X=X[23:])
+
+    np.testing.assert_allclose(y_pred[["u", "v"]], y[23:], atol=1e-6)
