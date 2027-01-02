@@ -823,23 +823,94 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
     # this contains the right values, but does not have the right index
     #   need convert_dtypes or dtypes will always be object
     # explode by column to ensure we deal with unequal length series properly
-    X_mi = pd.DataFrame()
-
+    # concat with outer join so longer columns are not truncated to the first
+    # column's time index (union of instance/time labels).
     X_cols = X.columns
     nested_cols = [c for c in X_cols if isinstance(X[[c]].iloc[0, 0], pd.Series)]
     non_nested_cols = list(set(X_cols).difference(nested_cols))
 
+    # map instance labels to positions before concat; pandas can coerce large
+    # integer labels to float when a missing label is also present
+    _null = object()
+    label_pos = {}
+    null_pos = None
+    for pos, inst in enumerate(X.index):
+        if pd.isna(inst):
+            if null_pos is None:
+                null_pos = pos
+        elif inst not in label_pos:
+            label_pos[inst] = pos
+
+    def _inst_pos(inst):
+        if pd.isna(inst):
+            return null_pos
+        return label_pos[inst]
+
+    frames = []
+    empty_nested_cols = []
     for c in nested_cols:
         X_col = X[[c]].explode(c)
         X_col = X_col.infer_objects()
 
-        # create the right MultiIndex and assign to X_mi
+        # create the right MultiIndex and assign to X_col
         idx_df = df_map(X[[c]])(lambda x: x.index).explode(c)
-        index = pd.MultiIndex.from_arrays([idx_df.index, idx_df[c].values])
-        index = index.set_names([instance_index, time_index])
+        # index by instance position so concat/order cannot lose exact labels
+        inst_positions = [_inst_pos(inst) for inst in idx_df.index]
+        time_values = list(idx_df[c].values)
+        # occurrence keeps repeated timestamps distinct during the outer join
+        seen = {}
+        occurrences = []
+        for inst, time_value in zip(inst_positions, time_values):
+            key = (inst, time_value)
+            occurrence = seen.get(key, 0)
+            occurrences.append(occurrence)
+            seen[key] = occurrence + 1
+        index = pd.MultiIndex.from_arrays(
+            [inst_positions, time_values, occurrences]
+        )
+        index = index.set_names([instance_index, time_index, None])
         X_col.index = index
+        # explode turns an empty nested cell into a placeholder row with no timestamp
+        time_ok = pd.notna(X_col.index.get_level_values(1))
+        X_col = X_col.loc[time_ok]
+        if len(X_col) == 0:
+            empty_nested_cols.append(c)
+            continue
+        frames.append(X_col)
 
-        X_mi[[c]] = X_col
+    if frames:
+        X_mi = pd.concat(frames, axis=1, join="outer")
+        # keep instance order of X; stable sort preserves duplicate time labels
+        inst_level = X_mi.index.get_level_values(0)
+        time_level = X_mi.index.get_level_values(1)
+        occurrence_level = X_mi.index.get_level_values(2)
+        order_index = pd.MultiIndex.from_arrays(
+            [inst_level, time_level, occurrence_level]
+        )
+        try:
+            order = order_index.argsort(kind="stable")
+        except TypeError:
+            order = np.lexsort(
+                (occurrence_level, np.arange(len(X_mi)), time_level, inst_level)
+            )
+        X_mi = X_mi.iloc[order]
+        # restore exact instance labels from the nested frame index
+        positions = X_mi.index.get_level_values(0)
+        labels = pd.Index(
+            [X.index[int(pos)] for pos in positions],
+            dtype=object,
+            tupleize_cols=False,
+        )
+        X_mi.index = pd.MultiIndex.from_arrays(
+            [labels, X_mi.index.get_level_values(1)],
+            names=[instance_index, time_index],
+        )
+    else:
+        X_mi = pd.DataFrame()
+
+    for c in empty_nested_cols:
+        if c not in X_mi.columns:
+            X_mi[c] = pd.Series(dtype=float)
 
     for c in non_nested_cols:
         for ix in X.index:
