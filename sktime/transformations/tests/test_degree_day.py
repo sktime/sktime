@@ -130,6 +130,19 @@ def test_missing_column_raises():
     not run_test_for_class(DegreeDayFeatures),
     reason="run_test_for_class marks if the test should be run for this class",
 )
+def test_missing_tmean_col_raises():
+    """Missing tmean_col raises ValueError, not silent auto fallback."""
+    X = pd.DataFrame({"humidity": [80.0, 90.0], "temp": [30.0, 40.0]})
+    tx = DegreeDayFeatures(tmean_col="tmep")  # typo / absent column
+
+    with pytest.raises(ValueError, match="Missing required column"):
+        tx.fit_transform(X)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DegreeDayFeatures),
+    reason="run_test_for_class marks if the test should be run for this class",
+)
 def test_non_numeric_raises():
     """Non-numeric temperature values should raise."""
     X = pd.DataFrame({"high": [70, "hot"], "low": [50, 40]})

@@ -52,7 +52,8 @@ class DegreeDayFeatures(BaseTransformer):
     tmax_col, tmin_col : str or None, default=None
         Column names for daily max/min temperature. If both provided, uses them.
     tmean_col : str or None, default=None
-        Column name for mean temperature. If provided and present, uses it.
+        Column name for mean temperature. If provided, the named column must
+        exist in ``X``; otherwise a ``ValueError`` is raised.
     return_tmean : bool, default=True
         If True, include `tmean` in the output.
     strict : bool, default=False
@@ -179,8 +180,10 @@ class DegreeDayFeatures(BaseTransformer):
         return X
 
     def _infer_mode(self, X: pd.DataFrame) -> str:
-        # Highest priority: explicit tmean_col if present
-        if self.tmean_col is not None and self.tmean_col in X.columns:
+        # Highest priority: explicit tmean_col
+        if self.tmean_col is not None:
+            if self.tmean_col not in X.columns:
+                raise ValueError(f"Missing required column: '{self.tmean_col}'")
             return "tmean"
 
         # Next: explicit tmax/tmin if provided
@@ -200,7 +203,7 @@ class DegreeDayFeatures(BaseTransformer):
         raise ValueError("X must have at least 1 column.")
 
     def _extract_tmean(self, X: pd.DataFrame) -> pd.Series:
-        if self.tmean_col is not None and self.tmean_col in X.columns:
+        if self.tmean_col is not None:
             s = X[self.tmean_col]
         else:
             # auto: take the single column
@@ -257,7 +260,4 @@ class DegreeDayFeatures(BaseTransformer):
             {"base_temp": 65.0},
             # Another auto-mode variant (still estimator-safe)
             {"base_temp": 60.0, "return_tmean": False},
-            # Keep this if you want; it is estimator-safe because it only uses tmean_col
-            # if the column actually exists; otherwise it falls back to auto-mode.
-            {"base_temp": 65.0, "tmean_col": "tmean"},
         ]
