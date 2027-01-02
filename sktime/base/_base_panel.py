@@ -453,13 +453,20 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
 
     def _remember_X_columns(self, X):
         """Store names of the columns of X seen in fit, None if X has no names."""
+        # df-list mtype: list of DataFrames, one per instance
+        if isinstance(X, list) and len(X) > 0:
+            X = X[0]
         is_named = isinstance(X, pd.DataFrame) and X.columns.is_unique
         self._X_columns = X.columns if is_named else None
 
     def _align_X_columns(self, X):
         """Order the columns of X as in fit, if X has the same column names."""
         cols = getattr(self, "_X_columns", None)
-        if cols is None or not isinstance(X, pd.DataFrame):
+        if cols is None:
+            return X
+        if isinstance(X, list):
+            return [self._align_X_columns(x) for x in X]
+        if not isinstance(X, pd.DataFrame):
             return X
         # match labels with pandas, as set equality fails for NaN labels
         same_names = (

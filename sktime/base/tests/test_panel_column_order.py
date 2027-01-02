@@ -47,6 +47,18 @@ def test_predict_X_column_order_nan_label():
     np.testing.assert_array_equal(y_pred, y_pred_reordered)
 
 
+def test_predict_X_column_order_df_list():
+    """Columns are also aligned if X is a list of DataFrames."""
+    X, y = _make_data()
+    X_list = [X.loc[i] for i in range(len(y))]
+    classifier = KNeighborsTimeSeriesClassifier(distance="euclidean").fit(X_list, y)
+
+    y_pred = classifier.predict(X_list)
+    y_pred_reordered = classifier.predict([x[["b", "a"]] for x in X_list])
+
+    np.testing.assert_array_equal(y_pred, y_pred_reordered)
+
+
 def test_early_classifier_predict_input_check():
     """BaseEarlyClassifier borrows the predict input check of BaseClassifier."""
     X = np.zeros((2, 1, 5))
