@@ -110,3 +110,12 @@ def test_time_bin_aggregate_bin_mid_with_datetime_bins(tz, as_interval_index):
     result = TimeBinAggregate(bins=bins, return_index="bin_mid").fit_transform(X)
 
     pd.testing.assert_index_equal(result.index, index[[1, 3]])
+
+
+def test_timebinaggregate_non_callable_aggfunc_raises():
+    bins = pd.interval_range(start=-1, end=5, periods=2)
+
+    with pytest.raises(
+        TypeError, match="aggfunc should be callable with signature 1D -> float"
+    ):
+        TimeBinAggregate(bins=bins, aggfunc="test")

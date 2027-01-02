@@ -3,6 +3,7 @@
 __author__ = ["KatieBuc"]
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.preprocessing import MinMaxScaler, RobustScaler
 
@@ -230,3 +231,21 @@ def test_zero_variance():
 
     assert np.allclose(coords_expected, coords_actual)
     assert np.allclose(basis_expected, basis_actual)
+
+
+def test_dobin_non_numeric_column_raises():
+    X = pd.DataFrame(
+        {"a": [1.0, 2.0, 3.0], "b": pd.date_range("2024-01-01", periods=3)}
+    )
+    with pytest.raises(TypeError, match="does not support categorical features"):
+        DOBIN().fit(X)
+
+
+def test_dobin_fit_non_numeric_column_backup_check_raises():
+    X = pd.DataFrame({"col1": [1.0, 2.0, 3.0], "col2": ["x", "y", "z"]})
+    with pytest.raises(
+        TypeError,
+        match=r"DOBIN requires all columns of X to be numeric, "
+        r"found non-numeric columns: \['col2'\]",
+    ):
+        DOBIN()._fit(X)
