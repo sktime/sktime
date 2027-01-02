@@ -452,6 +452,20 @@ def test_to_absolute_freq(freqstr):
     not run_test_module_changed(["sktime.forecasting.base", "sktime.datatypes"]),
     reason="run only if base module has changed or datatypes module has changed",
 )
+def test_to_absolute_preserves_custom_calendar():
+    """The frequency alias 'C' alone does not record which dates are holidays."""
+    calendar = pd.offsets.CustomBusinessDay(holidays=["2020-05-26"])
+    cutoff = pd.date_range("2020-05-25", periods=1, freq=calendar)
+    expected = pd.date_range("2020-05-27", periods=3, freq=calendar)
+    actual = ForecastingHorizon([1, 2, 3]).to_absolute_index(cutoff)
+    pd.testing.assert_index_equal(actual, expected)
+    assert actual.freq == calendar
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting.base", "sktime.datatypes"]),
+    reason="run only if base module has changed or datatypes module has changed",
+)
 @pytest.mark.parametrize("freqstr", FREQUENCY_STRINGS)
 def test_absolute_to_absolute_with_integer_horizon(freqstr):
     """Test converting between absolute and relative with integer horizon."""

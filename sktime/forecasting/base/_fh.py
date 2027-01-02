@@ -10,7 +10,6 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 from pandas import Timedelta
-from pandas.tseries.frequencies import to_offset
 
 from sktime.utils.datetime import _coerce_duration_to_int, _to_offset_compat
 from sktime.utils.validation import (
@@ -944,7 +943,8 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             if isinstance(r, Timedelta):
                 return r
             else:
-                return r * to_offset(fh.freq)
+                # The string alias of a custom offset loses its holiday calendar.
+                return r * fh._freq
 
         is_timestamp = isinstance(cutoff, pd.DatetimeIndex)
         # is_timelike = isinstance(cutoff, (pd.PeriodIndex, pd.DatetimeIndex))
@@ -958,7 +958,7 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
             # of type month-begin, which should be supported, a ValueError is raised
             # see issue #6752 for details
             try:
-                absolute = pd.DatetimeIndex(absolute, freq=fh.freq)
+                absolute = pd.DatetimeIndex(absolute, freq=fh._freq)
             except ValueError as e:  # freq can not be set if missing values exist
                 if "not conform" in str(e):
                     absolute = pd.DatetimeIndex(absolute)
@@ -972,7 +972,7 @@ def _to_absolute(fh: ForecastingHorizon, cutoff) -> ForecastingHorizon:
         if old_tz is not None:
             absolute = absolute.tz_convert(old_tz)
 
-        return fh._new(absolute, is_relative=False, freq=fh.freq)
+        return fh._new(absolute, is_relative=False)
 
 
 def _check_cutoff(cutoff, index):
