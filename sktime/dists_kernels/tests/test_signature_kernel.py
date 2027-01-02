@@ -2,15 +2,19 @@
 
 __author__ = ["Technetiumly"]
 
+from functools import partial
 from itertools import product
 from math import factorial, prod
 
 import numpy as np
+import pytest
 
 from sktime.dists_kernels.signature_kernel import (
     SeqKernelizer,
     SignatureKernel,
     cumsum_shift_mult,
+    k_euclid,
+    k_gauss,
     sqize_kernel,
     sqize_kernel_ho,
     time_series_reshaper,
@@ -454,3 +458,79 @@ def test_seqkernelizer_lowrank_rankbound_shared_coordinates():
         model_x.transform(Y_NONCONSTANT),
         model_y.transform(X_NONCONSTANT).T,
     )
+
+
+def test_sqize_kernel_normalized_empty_increments():
+    """Normalized kernel with zero increments returns 1 / (1 + theta)."""
+    np.testing.assert_allclose(
+        sqize_kernel(np.zeros((0, 0)), L=2, theta=0.5, normalize=True), 2.0 / 3.0
+    )
+    np.testing.assert_allclose(
+        sqize_kernel(np.zeros((0, 3)), L=3, theta=1.0, normalize=True), 0.5
+    )
+
+    X = np.array([[0.0, 1.0, 2.0, 3.0]])
+    for kwargs in (
+        {"level": 2, "degree": 1},
+        {"level": 2, "degree": 2},
+        {"level": 2, "degree": 1, "lowrank": True},
+        {"level": 2, "degree": 1, "theta": 0.5},
+    ):
+        expected = 1.0 / (1.0 + kwargs.get("theta", 1.0))
+        actual = SeqKernelizer(numfeatures=1, normalize=True, **kwargs).fit_transform(X)
+        np.testing.assert_allclose(actual, [[expected]])
+
+
+def test_lowrank_preserves_linear_kernel_scale():
+    """Low-rank path applies the configured linear kernel scale."""
+    X = np.array([[0.0, 1.0, 2.0, 3.0]])
+    for kwargs in (
+        {"level": 1, "scale": 4},
+        {"level": 2, "scale": 4},
+        {"level": 2, "scale": 0.25},
+        {"level": 2, "scale": 4, "normalize": True},
+        {"level": 2, "scale": 4, "theta": 0.5},
+    ):
+        params = {"numfeatures": 1, "subsample": 1, **kwargs}
+        full = SeqKernelizer(lowrank=False, **params).fit_transform(X)
+        fast = SeqKernelizer(lowrank=True, **params).fit_transform(X)
+        np.testing.assert_allclose(fast, full)
+        if kwargs.get("level") == 1 and kwargs.get("scale") == 4:
+            np.testing.assert_allclose(fast, [[37.0]])
+
+    X_diff = time_series_reshaper(
+        X_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    Y_diff = time_series_reshaper(
+        Y_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    for level in (1, 2):
+        for normalize in (False, True):
+            kernel = partial(k_euclid, scale=4)
+            full = SignatureKernel(
+                kernel=kernel, level=level, normalize=normalize, lowrank=False
+            ).transform(X_diff, Y_diff)
+            fast = SignatureKernel(
+                kernel=kernel, level=level, normalize=normalize, lowrank=True
+            ).transform(X_diff, Y_diff)
+            np.testing.assert_allclose(fast, full)
+
+
+def test_lowrank_rejects_nonlinear_kernels():
+    """Low-rank path raises a clear error for non-linear inner kernels."""
+    X = np.array([[0.0, 1.0, 2.0, 3.0]])
+    for kernel in ("Gauss", "Laplace", "poly"):
+        with pytest.raises(ValueError, match="linear kernel"):
+            SeqKernelizer(
+                numfeatures=1,
+                subsample=1,
+                level=1,
+                lowrank=True,
+                kernel=kernel,
+            ).fit_transform(X)
+
+    X_3d = np.array([[[0.0, 1.0, 2.0, 3.0]]])
+    with pytest.raises(ValueError, match="linear kernel"):
+        SignatureKernel(kernel=partial(k_gauss, scale=1.0), lowrank=True).transform(
+            X_3d
+        )

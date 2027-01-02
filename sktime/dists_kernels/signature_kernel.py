@@ -172,6 +172,8 @@ def sqize_kernel(K, L, theta=1.0, normalize=False):
     # returns R_ij=(1+\sum_i2>i,j2>j A_i2,j2(1+\sum A_iLjL)...)
     if normalize:
         normfac = np.prod(K.shape)
+        if normfac == 0:
+            return 1.0 / (1.0 + theta)
         Id = np.ones(K.shape)
         R = np.ones(K.shape)
         for _ in range(L - 1):
@@ -541,6 +543,18 @@ def _low_rank_column_selection(n_features, rankbound, level):
     return np.sort(rng.permutation(n_features)[: int(rankbound)])
 
 
+def _low_rank_linear_scale(kernelfun):
+    """Return the scale of a linear kernel, or None for other kernels."""
+    func = kernelfun
+    keywords = {}
+    if isinstance(kernelfun, partial):
+        func = kernelfun.func
+        keywords = kernelfun.keywords
+    if func is k_euclid:
+        return keywords.get("scale", 1.0)
+    return None
+
+
 # sequential kernel - wraps all versions
 # --------------------------------------
 
@@ -617,8 +631,15 @@ def seq_kernel(
                         normalize=normalize,
                     )
     else:
+        linear_scale = _low_rank_linear_scale(kernelfun)
+        if linear_scale is None:
+            raise ValueError(
+                "lowrank=True is only supported for the linear kernel; "
+                f"got kernelfun={kernelfun!r}"
+            )
+        K_factors = X.transpose([0, 2, 1]) * np.sqrt(linear_scale)
         R = sqize_kernel_low_rank_fast(
-            K=X.transpose([0, 2, 1]),
+            K=K_factors,
             L=L,
             theta=theta,
             normalize=normalize,
@@ -720,11 +741,22 @@ def seq_kernel_XY(
                         K=kernelfun(X[row1ind].T, Y[row2ind].T), D=D, **kwargs
                     )
     else:
+        linear_scale = _low_rank_linear_scale(kernelfun)
+        if linear_scale is None:
+            raise ValueError(
+                "lowrank=True is only supported for the linear kernel; "
+                f"got kernelfun={kernelfun!r}"
+            )
+        scale_factor = np.sqrt(linear_scale)
         U = sqize_kernel_low_rank_fast(
-            K=X.transpose([0, 2, 1]), rankbound=rankbound, **kwargs
+            K=X.transpose([0, 2, 1]) * scale_factor,
+            rankbound=rankbound,
+            **kwargs,
         )
         V = sqize_kernel_low_rank_fast(
-            K=Y.transpose([0, 2, 1]), rankbound=rankbound, **kwargs
+            K=Y.transpose([0, 2, 1]) * scale_factor,
+            rankbound=rankbound,
+            **kwargs,
         )
         KSeq = np.inner(U, V)
         # KSeq = np.inner(sqize_kernel_low_rank_fast(X, L, theta, normalize),
