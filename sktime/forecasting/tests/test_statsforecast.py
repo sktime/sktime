@@ -11,7 +11,11 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
+from sktime.forecasting.statsforecast import (
+    StatsForecastAutoCES,
+    StatsForecastMSTL,
+    StatsForecastSeasonalExponentialSmoothing,
+)
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -125,3 +129,123 @@ def test_constant_series_prediction_with_ces() -> None:
 
     # StatsForecast switches from CES to Naive if the series is constant
     assert np.all(dummy_future_predictions == 2)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "y, expected_fitted, expected_forecast",
+    [
+        # complete seasons, observations per position: (1, 3, 5) and (2, 4, 6)
+        ([1, 2, 3, 4, 5, 6], [np.nan, np.nan, 1, 2, 2, 3], [3.5, 4.5, 3.5]),
+        # incomplete season at the start, first observation is not used
+        ([1, 2, 3, 4, 5, 6, 7], [np.nan] * 3 + [2, 3, 3, 4], [4.5, 5.5, 4.5]),
+    ],
+    ids=["complete seasons", "incomplete season"],
+)
+def test_seasonal_exponential_smoothing_values(y, expected_fitted, expected_forecast):
+    """Check in-sample and out-of-sample predictions against hand-computed values."""
+    y = pd.Series(y, dtype="float64")
+    forecaster = StatsForecastSeasonalExponentialSmoothing(season_length=2, alpha=0.5)
+    forecaster.fit(y)
+
+    y_fitted = forecaster.predict(fh=ForecastingHorizon(y.index, is_relative=False))
+    y_pred = forecaster.predict(fh=[1, 2, 3])
+
+    np.testing.assert_allclose(y_fitted, expected_fitted)
+    np.testing.assert_allclose(y_pred, expected_forecast)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("fh", [[1, 2], [0], [-1, 0, 1]])
+def test_seasonal_exponential_smoothing_short_series(fh):
+    """Check that predictions are nan if the series is shorter than one season."""
+    y = pd.Series([1.0, 2.0])
+    forecaster = StatsForecastSeasonalExponentialSmoothing(season_length=4, alpha=0.5)
+
+    y_pred = forecaster.fit(y).predict(fh=fh)
+
+    assert len(y_pred) == len(fh)
+    assert y_pred.isna().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("h", [1, 5, 7])
+def test_seasonal_exponential_smoothing_pred_int(h):
+    """Check that intervals need ``prediction_intervals`` and match statsforecast."""
+    from statsforecast.models import SeasonalExponentialSmoothing
+    from statsforecast.utils import ConformalIntervals
+
+    from sktime.datasets import load_airline
+
+    y = load_airline()
+    params = {"season_length": 12, "alpha": 0.5}
+
+    without_intervals = StatsForecastSeasonalExponentialSmoothing(**params)
+    assert not without_intervals.get_tag("capability:pred_int")
+
+    params["prediction_intervals"] = ConformalIntervals(n_windows=2, h=h)
+    forecaster = StatsForecastSeasonalExponentialSmoothing(**params)
+    assert forecaster.get_tag("capability:pred_int")
+    assert not forecaster.get_tag("capability:pred_int:insample")
+
+    # non-contiguous horizon, to check that the right steps are selected
+    pred_int = forecaster.fit(y).predict_interval(fh=[2, 5], coverage=0.9)
+
+    expected = SeasonalExponentialSmoothing(**params).fit(y.to_numpy(dtype="float64"))
+    expected = expected.predict(h=max(h, 5), level=[90])
+    np.testing.assert_allclose(pred_int.iloc[:, 0], expected["lo-90"][[1, 4]])
+    np.testing.assert_allclose(pred_int.iloc[:, 1], expected["hi-90"][[1, 4]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype, max_step", [("int8", 127), ("uint8", 255)])
+def test_seasonal_exponential_smoothing_pred_int_small_int_fh(dtype, max_step):
+    """Check that the largest step does not overflow if fh has a small integer type."""
+    from statsforecast.utils import ConformalIntervals
+
+    forecaster = StatsForecastSeasonalExponentialSmoothing(
+        season_length=2,
+        alpha=0.5,
+        prediction_intervals=ConformalIntervals(n_windows=2, h=1),
+    )
+    forecaster.fit(pd.Series(np.arange(20, dtype="float64")))
+    fh = ForecastingHorizon(pd.Index([2, max_step], dtype=dtype), is_relative=True)
+
+    pred_int = forecaster.predict_interval(fh=fh)
+
+    expected = forecaster.predict_interval(fh=[2, max_step])
+    np.testing.assert_allclose(pred_int, expected)
+    assert list(pred_int.index) == list(expected.index)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(StatsForecastSeasonalExponentialSmoothing),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_seasonal_exponential_smoothing_pred_int_invalid_fh():
+    """Check that horizons without intervals raise informative errors."""
+    from statsforecast.utils import ConformalIntervals
+
+    forecaster = StatsForecastSeasonalExponentialSmoothing(
+        season_length=2,
+        alpha=0.5,
+        prediction_intervals=ConformalIntervals(n_windows=2, h=3),
+    )
+    forecaster.fit(pd.Series(np.arange(20, dtype="float64")))
+
+    with pytest.raises(ValueError, match="only up to 3 steps ahead"):
+        forecaster.predict_interval(fh=[1, 4])
+    with pytest.raises(NotImplementedError, match="in-sample"):
+        forecaster.predict_interval(fh=[0, 1])
