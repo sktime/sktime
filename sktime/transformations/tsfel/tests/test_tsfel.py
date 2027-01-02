@@ -196,9 +196,15 @@ def test_nonexistent_feature_error():
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
 @pytest.mark.parametrize(
-    "params", [{"fs": 50}, {"fs": 50, "window_size": 100, "overlap": 0.5}]
+    "params, kwargs",
+    [
+        ({"fs": 50}, {}),
+        ({"fs": 50, "window_size": 100, "overlap": 0.5}, {}),
+        # kwargs take precedence over constructor parameters
+        ({"fs": 100, "window_size": 100}, {"fs": 50}),
+    ],
 )
-def test_domain_features_use_constructor_params(params):
+def test_domain_features_use_constructor_params(params, kwargs):
     """Test that fs, window_size, overlap are used in domain-based extraction."""
     import tsfel
 
@@ -206,14 +212,15 @@ def test_domain_features_use_constructor_params(params):
     X = pd.DataFrame({"a": np.sin(2 * np.pi * 5 * np.arange(500) / 50)})
 
     # n_jobs=None avoids multiprocessing, and checks that kwargs are still forwarded
+    kwargs = {"n_jobs": None, **kwargs}
     transformer = TSFELTransformer(
-        features="spectral", verbose=0, kwargs={"n_jobs": None}, **params
+        features="spectral", verbose=0, kwargs=kwargs, **params
     )
     result = transformer.fit_transform(X)["spectral"].iloc[0]
 
     cfg = tsfel.get_features_by_domain("spectral")
     expected = tsfel.time_series_features_extractor(
-        cfg, X, verbose=0, n_jobs=None, **params
+        cfg, X, verbose=0, **{**params, **kwargs}
     )
     pd.testing.assert_frame_equal(result, expected)
     np.testing.assert_allclose(result["a_Fundamental frequency"], 5)
