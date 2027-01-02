@@ -780,14 +780,20 @@ def msm_distance(
     the cost of the cheapest sequence of operations that transforms the first time
     series into the second one.
 
+    For multiple channels, dependent MSM [2]_ uses a single alignment.
+    A move costs the squared Euclidean distance. A split or merge uses the
+    closed-ball test in Algorithm 1 and Euclidean distance to the nearer endpoint.
+    Use an explicit ``bounding_matrix`` to constrain unequal-length series.
+
     Parameters
     ----------
     x: np.ndarray (1d or 2d array)
-        First time series.
+        First time series, with channels in rows and time in columns.
+        A single column is treated as a univariate series.
     y: np.ndarray (1d or 2d array)
-        Second time series.
+        Second time series with the same number of channels.
     c: float, default = 1.0
-        Cost for split or merge operation.
+        Finite, non-negative base cost of a split or merge.
     window: Float, defaults = None
         Float that is the radius of the sakoe chiba window (if using Sakoe-Chiba
         lower bounding). Must be between 0 and 1.
@@ -820,9 +826,11 @@ def msm_distance(
 
     References
     ----------
-    .. [1]A.  Stefan,  V.  Athitsos,  and  G.  Das.   The  Move-Split-Merge  metric
-    for time  series. IEEE  Transactions  on  Knowledge  and  Data  Engineering,
-    25(6):1425-1438, 2013.
+    .. [1] Stefan, A., Athitsos, V., and Das, G. The Move-Split-Merge Metric for
+        Time Series. IEEE Transactions on Knowledge and Data Engineering,
+        25(6):1425-1438, 2013.
+    .. [2] Shifaz et al. Elastic Similarity and Distance Measures for Multivariate
+        Time Series, section 3.5. https://arxiv.org/abs/2102.10231
     """
     format_kwargs = {
         "c": c,
@@ -1719,16 +1727,22 @@ def msm_alignment_path(
     the cost of the cheapest sequence of operations that transforms the first time
     series into the second one.
 
+    For multiple channels, dependent MSM [2]_ uses a single alignment.
+    A move costs the squared Euclidean distance. A split or merge uses the
+    closed-ball test in Algorithm 1 and Euclidean distance to the nearer endpoint.
+    Use an explicit ``bounding_matrix`` to constrain unequal-length series.
+
     Parameters
     ----------
     x: np.ndarray (1d or 2d array)
-        First time series.
+        First time series, with channels in rows and time in columns.
+        A single column is treated as a univariate series.
     y: np.ndarray (1d or 2d array)
-        Second time series.
+        Second time series with the same number of channels.
     return_cost_matrix: bool, defaults = False
         Boolean that when true will also return the cost matrix.
     c: float, default = 1.0
-        Cost for split or merge operation.
+        Finite, non-negative base cost of a split or merge.
     window: float, defaults = None
         Float that is the radius of the sakoe chiba window (if using Sakoe-Chiba
         lower bounding). Must be between 0 and 1.
@@ -1746,10 +1760,11 @@ def msm_alignment_path(
     Returns
     -------
     list[tuple]
-        List of tuples containing the msm alignment path.
+        Pairs of aligned time indices. For multivariate MSM, an infeasible
+        constraint gives an empty path and infinite distance.
     float
         Msm distance between x and y.
-    np.ndarray (of shape (len(x), len(y)).
+    np.ndarray of shape (m1, m2)
         Optional return only given if return_cost_matrix = True.
         Cost matrix used to compute the distance.
 
@@ -1766,9 +1781,11 @@ def msm_alignment_path(
 
     References
     ----------
-    .. [1]A.  Stefan,  V.  Athitsos,  and  G.  Das.   The  Move-Split-Merge  metric
-    for time  series. IEEE  Transactions  on  Knowledge  and  Data  Engineering,
-    25(6):1425-1438, 2013.
+    .. [1] Stefan, A., Athitsos, V., and Das, G. The Move-Split-Merge Metric for
+        Time Series. IEEE Transactions on Knowledge and Data Engineering,
+        25(6):1425-1438, 2013.
+    .. [2] Shifaz et al. Elastic Similarity and Distance Measures for Multivariate
+        Time Series, section 3.5. https://arxiv.org/abs/2102.10231
     """
     format_kwargs = {
         "c": c,

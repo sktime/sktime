@@ -72,12 +72,6 @@ def _validate_pairwise_result(
     kwargs_dict: dict
         Extra kwargs
     """
-    # Msm doesn't support multivariate so skip
-    if len(x.shape) == 3 and x.shape[1] > 1 and metric_str == "msm":
-        return
-    if len(x.shape) == 2 and x.shape[0] > 1 and metric_str == "msm":
-        return
-
     if kwargs_dict is None:
         kwargs_dict = {}
     metric_str_result = pairwise_distance(x, y, metric=metric_str, **kwargs_dict)
