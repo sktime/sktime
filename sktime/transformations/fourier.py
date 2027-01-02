@@ -274,25 +274,41 @@ class FourierFeatures(BaseTransformer):
         """
         pairs = self.sp_k_pairs_list_
         n = len(X)
-        cols = [name for sp, k in pairs for name in (f"sin_{sp}_{k}", f"cos_{sp}_{k}")]
 
-        if n == 0 or not pairs:
+        # Preserve first-seen column positions for duplicate (sp, k) pairs
+        # (e.g., repeated string periods such as sp_list=["M", "M"]).
+        cols = []
+        pair_pos = {}
+        unique_entries = []
+        for sp, k in pairs:
+            sin_name = f"sin_{sp}_{k}"
+            cos_name = f"cos_{sp}_{k}"
+            key = (sin_name, cos_name)
+            if key not in pair_pos:
+                col_idx = len(cols)
+                cols.append(sin_name)
+                cols.append(cos_name)
+                pair_pos[key] = col_idx
+                unique_entries.append((sp, k, col_idx))
+
+        if n == 0 or not unique_entries:
             X_transformed = pd.DataFrame(index=X.index, columns=cols, dtype=np.float64)
             if self.keep_original_columns:
                 X_transformed = pd.concat([X, X_transformed], axis=1, copy=True)
             return X_transformed
 
         # Group harmonics by seasonal period sp so offset fractions and index
-        # conversions are computed once per unique period rather than once per k.
+        # conversions are computed once per unique period rather than once per k,
+        # while retaining each harmonic's original output column position.
         unique_sps = {}
         sp_groups = []
-        for sp, k in pairs:
+        for sp, k, col_idx in unique_entries:
             if sp not in unique_sps:
-                grp = (sp, [k])
+                grp = (sp, [(k, col_idx)])
                 unique_sps[sp] = grp
                 sp_groups.append(grp)
             else:
-                unique_sps[sp][1].append(k)
+                unique_sps[sp][1].append((k, col_idx))
 
         has_numeric = any(not isinstance(sp, str) for sp, _ in sp_groups)
         has_offset = any(
@@ -319,20 +335,20 @@ class FourierFeatures(BaseTransformer):
             )
 
         group_specs = []
-        for sp, ks in sp_groups:
+        for sp, entries in sp_groups:
             if not isinstance(sp, str):
                 arr = int_index
-                scales = [2.0 * k * np.pi / sp for k in ks]
+                specs = [(2.0 * k * np.pi / sp, col_idx) for k, col_idx in entries]
             elif sp in X.columns:
                 arr = X[sp].to_numpy(dtype=np.float64, copy=False)
-                scales = [2.0 * k * np.pi for k in ks]
+                specs = [(2.0 * k * np.pi, col_idx) for k, col_idx in entries]
             else:
                 arr = self._offset_frac_since_prev_offset(
                     datetime_index=datetime_index,
                     period_str=sp,
                 )
-                scales = [2.0 * k * np.pi for k in ks]
-            group_specs.append((arr, scales))
+                specs = [(2.0 * k * np.pi, col_idx) for k, col_idx in entries]
+            group_specs.append((arr, specs))
 
         n_cols = len(cols)
         tile_rows = max(256, min(n, _FOURIER_TILE_ELEMENTS // max(n_cols, 1)))
@@ -344,14 +360,12 @@ class FourierFeatures(BaseTransformer):
             r1 = min(r0 + tile_rows, n)
             m = r1 - r0
             ang = ang_buf[:m]
-            col_idx = 0
-            for arr, scales in group_specs:
+            for arr, specs in group_specs:
                 seg = arr[r0:r1]
-                for sc in scales:
+                for sc, col_idx in specs:
                     np.multiply(seg, sc, out=ang)
                     np.sin(ang, out=tile_buf[col_idx, :m])
                     np.cos(ang, out=tile_buf[col_idx + 1, :m])
-                    col_idx += 2
             out[r0:r1] = tile_buf[:, :m].T
 
         X_transformed = pd.DataFrame(out, index=X.index, columns=cols, copy=False)
@@ -387,18 +401,25 @@ class FourierFeatures(BaseTransformer):
         if (
             isinstance(datetime_index, pd.DatetimeIndex)
             and datetime_index.tz is None
+            and not datetime_index.hasnans
             and isinstance(offset, _UNIT_OFFSET_TYPES)
             and offset.n == 1
             and pd.notna(offset_td)
             and offset_td > pd.Timedelta(0)
         ):
-            unit = datetime_index.unit
-            td_in_unit = offset_td.as_unit(unit)
-            period_int = td_in_unit._value
-            if period_int > 0 and offset_td == td_in_unit:
+            unit = getattr(datetime_index, "unit", "ns")
+            if unit == "ns":
+                period_int = offset_td.value
+                exact = period_int > 0
+            else:
+                td_in_unit = offset_td.as_unit(unit)
+                period_int = td_in_unit._value
+                exact = period_int > 0 and offset_td == td_in_unit
+            if exact:
                 dt_int = datetime_index.asi8
-                origin = int(dt_int.min()) - period_int
-                return ((dt_int - origin) % period_int) / period_int
+                origin_mod = (int(dt_int.min()) - period_int) % period_int
+                rem = ((dt_int % period_int) - origin_mod) % period_int
+                return rem / period_int
 
         offset_boundaries = pd.date_range(
             start=datetime_index.min() - offset,
@@ -414,7 +435,11 @@ class FourierFeatures(BaseTransformer):
         if not offset_td <= pd.Timedelta(days=1):
             offset_boundaries = offset_boundaries + pd.Timedelta(days=1)
 
-        if offset_boundaries.unit != datetime_index.unit:
+        if (
+            hasattr(offset_boundaries, "as_unit")
+            and hasattr(datetime_index, "as_unit")
+            and offset_boundaries.unit != datetime_index.unit
+        ):
             unit = min(
                 (offset_boundaries.unit, datetime_index.unit),
                 key=_DATETIME_UNIT_RANK.__getitem__,
@@ -428,7 +453,9 @@ class FourierFeatures(BaseTransformer):
         idx = np.searchsorted(ob_int, dt_int, side="right")
         prev = ob_int[idx - 1]
         nxt = ob_int[idx]
-        return (dt_int - prev) / (nxt - prev)
+        period = nxt - prev
+        rem = ((dt_int % period) - (prev % period)) % period
+        return rem / period
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
