@@ -245,6 +245,7 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
         "capability:multivariate": True,
         "capability:exogenous": True,
         "capability:insample": False,
+        "capability:update": True,
         "capability:pred_int": True,
         "capability:pred_int:insample": False,
         "capability:random_state": True,
@@ -340,8 +341,6 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
         """
         from sktime.transformations.series.lag import Lag
 
-        self._y_fit_index = y.index
-
         self._cur_X = X
         self._cur_y = y
 
@@ -398,6 +397,31 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
 
         return self
 
+    def _update(self, y, X=None, update_params=True):
+        """Append new data to the history that forecasts start from.
+
+        private _update containing the core logic, called from update
+
+        Parameters
+        ----------
+        y : pd.DataFrame
+            New endogenous data.
+        X : pd.DataFrame, optional (default=None)
+            New exogenous data.
+        update_params : bool, optional (default=True)
+            Whether to refit on all data seen so far. As in the base class, this
+            requires the config ``remember_data=True``.
+
+        Returns
+        -------
+        self : reference to self
+        """
+        # explicit, since the base class comes before _ReducerMixin in the MRO
+        self._append_fit_data(y, X)
+        if update_params and self.get_config()["remember_data"]:
+            super()._update(y=y, X=X, update_params=update_params)
+        return self
+
     def _predict(self, fh=None, X=None):
         """Forecast time series at future horizon.
 
@@ -441,7 +465,7 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
         else:
             X_pool = X
 
-        fh_idx = self._get_expected_pred_idx(fh=fh, y_fit_index=self._y_fit_index)
+        fh_idx = self._get_expected_pred_idx(fh=fh, y_fit_index=self._cur_y.index)
         y_cols = self._cur_y.columns
 
         # Fallback for edge case: no valid training data
