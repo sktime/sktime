@@ -12,6 +12,20 @@ from numpy.fft import rfft
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.datetime import _to_offset_compat
 
+_UNIT_OFFSET_TYPES = (
+    pd.offsets.Day,
+    pd.offsets.Hour,
+    pd.offsets.Minute,
+    pd.offsets.Second,
+    pd.offsets.Milli,
+    pd.offsets.Micro,
+)
+
+_DATETIME_UNIT_RANK = {"ns": 0, "us": 1, "ms": 2, "s": 3}
+
+# Target L2-resident tile size (in float64 elements) for tiled trig evaluation
+_FOURIER_TILE_ELEMENTS = 131072
+
 
 class FourierFeatures(BaseTransformer):
     r"""Fourier Features for time series seasonality.
@@ -212,23 +226,32 @@ class FourierFeatures(BaseTransformer):
                     self.sp_k_pairs_list_.append((sp, k))
 
         time_index = X.index
+        self.min_t_ = None
+        has_numeric_sp = any(not isinstance(sp, str) for sp, _ in self.sp_k_pairs_list_)
 
         if isinstance(time_index, pd.DatetimeIndex):
             # Chooses first non None value
             self.freq_ = time_index.freq or self.freq or pd.infer_freq(time_index)
             if self.freq_ is None:
                 raise ValueError("X has no known frequency and none is supplied")
-            if self.freq_ == time_index.freq and self.freq_ != self.freq:
+            if (
+                self.freq is not None
+                and self.freq_ == time_index.freq
+                and self.freq_ != self.freq
+            ):
                 warnings.warn(
                     f"Using frequency from index: {time_index.freq}, which "
                     f"does not match the frequency given:{self.freq}.",
                     stacklevel=2,
                 )
-            time_index = time_index.to_period(_get_period_freq(self.freq_))
-        # this is used to make sure that time t is calculated with reference to
-        # the data passed on fit
-        # store the integer form of the minimum date in the prediod index
-        self.min_t_ = np.min(time_index.astype("int64"))
+            if has_numeric_sp:
+                time_index = time_index.to_period(_get_period_freq(self.freq_))
+
+        if has_numeric_sp:
+            # this is used to make sure that time t is calculated with reference to
+            # the data passed on fit
+            # store the integer form of the minimum date in the period index
+            self.min_t_ = np.min(time_index.astype("int64"))
 
         return self
 
@@ -249,42 +272,103 @@ class FourierFeatures(BaseTransformer):
         -------
         transformed version of X
         """
-        X_transformed = pd.DataFrame(index=X.index)
-        X_df = pd.DataFrame(X)
+        pairs = self.sp_k_pairs_list_
+        n = len(X)
 
-        if isinstance(X.index, pd.DatetimeIndex):
-            time_index = X.index.to_period(_get_period_freq(self.freq_))
+        # Preserve first-seen column positions for duplicate (sp, k) pairs
+        # (e.g., repeated string periods such as sp_list=["M", "M"]).
+        cols = []
+        pair_pos = {}
+        unique_entries = []
+        for sp, k in pairs:
+            sin_name = f"sin_{sp}_{k}"
+            cos_name = f"cos_{sp}_{k}"
+            key = (sin_name, cos_name)
+            if key not in pair_pos:
+                col_idx = len(cols)
+                cols.append(sin_name)
+                cols.append(cos_name)
+                pair_pos[key] = col_idx
+                unique_entries.append((sp, k, col_idx))
+
+        if n == 0 or not unique_entries:
+            X_transformed = pd.DataFrame(index=X.index, columns=cols, dtype=np.float64)
+            if self.keep_original_columns:
+                X_transformed = pd.concat([X, X_transformed], axis=1, copy=True)
+            return X_transformed
+
+        # Group harmonics by seasonal period sp so offset fractions and index
+        # conversions are computed once per unique period rather than once per k,
+        # while retaining each harmonic's original output column position.
+        unique_sps = {}
+        sp_groups = []
+        for sp, k, col_idx in unique_entries:
+            if sp not in unique_sps:
+                grp = (sp, [(k, col_idx)])
+                unique_sps[sp] = grp
+                sp_groups.append(grp)
+            else:
+                unique_sps[sp][1].append((k, col_idx))
+
+        has_numeric = any(not isinstance(sp, str) for sp, _ in sp_groups)
+        has_offset = any(
+            isinstance(sp, str) and sp not in X.columns for sp, _ in sp_groups
+        )
+
+        if has_numeric:
+            if isinstance(X.index, pd.DatetimeIndex):
+                time_index = X.index.to_period(_get_period_freq(self.freq_))
+            else:
+                time_index = X.index
+            int_index = (time_index.astype("int64") - self.min_t_).to_numpy(
+                dtype=np.float64, copy=False
+            )
         else:
-            time_index = X.index
+            int_index = None
 
-        # get the integer form of the PeriodIndex
-        int_index = time_index.astype("int64") - self.min_t_
+        datetime_index = None
+        if has_offset:
+            datetime_index = (
+                X.index.to_timestamp()
+                if isinstance(X.index, pd.PeriodIndex)
+                else X.index
+            )
 
-        for sp_k in self.sp_k_pairs_list_:
-            sp = sp_k[0]
-            k = sp_k[1]
-
-            if not isinstance(sp, str):  # periodicity sp relative to start
-                X_transformed[f"sin_{sp}_{k}"] = np.sin(int_index * 2 * k * np.pi / sp)
-                X_transformed[f"cos_{sp}_{k}"] = np.cos(int_index * 2 * k * np.pi / sp)
-
-            elif sp in X_df.columns:  # periodicity sp from X column
-                frac_index = X_df[sp].values
-                X_transformed[f"sin_{sp}_{k}"] = np.sin(frac_index * 2 * k * np.pi)
-                X_transformed[f"cos_{sp}_{k}"] = np.cos(frac_index * 2 * k * np.pi)
-
-            else:  # periodicity sp from offset string
-                if isinstance(X.index, pd.PeriodIndex):
-                    datetime_index = X.index.to_timestamp()
-                else:
-                    datetime_index = X.index
-
-                frac_index = self._offset_frac_since_prev_offset(
+        group_specs = []
+        for sp, entries in sp_groups:
+            if not isinstance(sp, str):
+                arr = int_index
+                specs = [(2.0 * k * np.pi / sp, col_idx) for k, col_idx in entries]
+            elif sp in X.columns:
+                arr = X[sp].to_numpy(dtype=np.float64, copy=False)
+                specs = [(2.0 * k * np.pi, col_idx) for k, col_idx in entries]
+            else:
+                arr = self._offset_frac_since_prev_offset(
                     datetime_index=datetime_index,
                     period_str=sp,
                 )
-                X_transformed[f"sin_{sp}_{k}"] = np.sin(frac_index * 2 * k * np.pi)
-                X_transformed[f"cos_{sp}_{k}"] = np.cos(frac_index * 2 * k * np.pi)
+                specs = [(2.0 * k * np.pi, col_idx) for k, col_idx in entries]
+            group_specs.append((arr, specs))
+
+        n_cols = len(cols)
+        tile_rows = max(256, min(n, _FOURIER_TILE_ELEMENTS // max(n_cols, 1)))
+        out = np.empty((n, n_cols), dtype=np.float64)
+        ang_buf = np.empty((tile_rows,), dtype=np.float64)
+        tile_buf = np.empty((n_cols, tile_rows), dtype=np.float64)
+
+        for r0 in range(0, n, tile_rows):
+            r1 = min(r0 + tile_rows, n)
+            m = r1 - r0
+            ang = ang_buf[:m]
+            for arr, specs in group_specs:
+                seg = arr[r0:r1]
+                for sc, col_idx in specs:
+                    np.multiply(seg, sc, out=ang)
+                    np.sin(ang, out=tile_buf[col_idx, :m])
+                    np.cos(ang, out=tile_buf[col_idx + 1, :m])
+            out[r0:r1] = tile_buf[:, :m].T
+
+        X_transformed = pd.DataFrame(out, index=X.index, columns=cols, copy=False)
 
         if self.keep_original_columns:
             X_transformed = pd.concat([X, X_transformed], axis=1, copy=True)
@@ -305,19 +389,41 @@ class FourierFeatures(BaseTransformer):
         numpy array containing the time passed between [previous offset, next offset)
         as fraction in the interval [0, 1) for every datetime in datetimes
         """
-
-        def _get_frac(datetime, offset_boundaries):
-            i = np.searchsorted(offset_boundaries, datetime, side="right")
-            prev = offset_boundaries[i - 1]
-            next = offset_boundaries[i]
-            period_timedelta = next - prev
-            since_prev_timedelta = datetime - prev
-            return since_prev_timedelta / period_timedelta
+        if len(datetime_index) == 0:
+            return np.empty(0, dtype=np.float64)
 
         offset = _to_offset_compat(period_str)
+        offset_td = pd.to_timedelta(offset, errors="coerce")
+
+        # For single-unit fixed-duration offsets on tz-naive indices (D, h, min,
+        # s, ms, us), pd.date_range(min - offset, max + offset, freq=offset) is an
+        # exact arithmetic grid starting at origin = min - offset with step = offset.
+        if (
+            isinstance(datetime_index, pd.DatetimeIndex)
+            and datetime_index.tz is None
+            and not datetime_index.hasnans
+            and isinstance(offset, _UNIT_OFFSET_TYPES)
+            and offset.n == 1
+            and pd.notna(offset_td)
+            and offset_td > pd.Timedelta(0)
+        ):
+            unit = getattr(datetime_index, "unit", "ns")
+            if unit == "ns":
+                period_int = offset_td.value
+                exact = period_int > 0
+            else:
+                td_in_unit = offset_td.as_unit(unit)
+                period_int = td_in_unit._value
+                exact = period_int > 0 and offset_td == td_in_unit
+            if exact:
+                dt_int = datetime_index.asi8
+                origin_mod = (int(dt_int.min()) - period_int) % period_int
+                rem = ((dt_int % period_int) - origin_mod) % period_int
+                return rem / period_int
+
         offset_boundaries = pd.date_range(
-            start=np.amin(datetime_index) - offset,
-            end=np.amax(datetime_index) + offset,
+            start=datetime_index.min() - offset,
+            end=datetime_index.max() + offset,
             freq=offset,
             tz=datetime_index.tz,
         )
@@ -326,13 +432,30 @@ class FourierFeatures(BaseTransformer):
         # moment of the new period, but date_range created with offsets > 1day
         # have boundaries on the last day of the period rather than the desired
         # first day of new period. workaround: shift by 1 day
-        offset_td = pd.to_timedelta(offset, errors="coerce")
         if not offset_td <= pd.Timedelta(days=1):
             offset_boundaries = offset_boundaries + pd.Timedelta(days=1)
 
-        fracs = [_get_frac(dt, offset_boundaries) for dt in datetime_index]
+        if (
+            hasattr(offset_boundaries, "as_unit")
+            and hasattr(datetime_index, "as_unit")
+            and offset_boundaries.unit != datetime_index.unit
+        ):
+            unit = min(
+                (offset_boundaries.unit, datetime_index.unit),
+                key=_DATETIME_UNIT_RANK.__getitem__,
+            )
+            dt_int = datetime_index.as_unit(unit).asi8
+            ob_int = offset_boundaries.as_unit(unit).asi8
+        else:
+            dt_int = datetime_index.asi8
+            ob_int = offset_boundaries.asi8
 
-        return np.array(fracs)
+        idx = np.searchsorted(ob_int, dt_int, side="right")
+        prev = ob_int[idx - 1]
+        nxt = ob_int[idx]
+        period = nxt - prev
+        rem = ((dt_int % period) - (prev % period)) % period
+        return rem / period
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
