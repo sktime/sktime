@@ -8,6 +8,7 @@ __author__ = ["mloning", "fkiraly"]
 from functools import reduce
 
 import numpy as np
+import pandas as pd
 import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.model_selection import ParameterGrid, ParameterSampler
@@ -15,6 +16,7 @@ from sklearn.model_selection import ParameterGrid, ParameterSampler
 from sktime.datasets import load_airline, load_longley
 from sktime.forecasting.arima import ARIMA
 from sktime.forecasting.compose import TransformedTargetForecaster
+from sktime.forecasting.croston import Croston
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
 from sktime.forecasting.model_evaluation import evaluate
 from sktime.forecasting.model_selection import (
@@ -33,11 +35,16 @@ from sktime.forecasting.tests._config import (
 )
 from sktime.forecasting.trend import PolynomialTrendForecaster
 from sktime.performance_metrics.forecasting import (
+    MeanAbsoluteError,
     MeanAbsolutePercentageError,
     MeanSquaredError,
 )
 from sktime.performance_metrics.forecasting.probabilistic import CRPS, PinballLoss
-from sktime.split import SingleWindowSplitter, SlidingWindowSplitter
+from sktime.split import (
+    ExpandingWindowSplitter,
+    SingleWindowSplitter,
+    SlidingWindowSplitter,
+)
 from sktime.tests.test_switch import run_test_for_class
 from sktime.transformations.detrend import Detrender
 from sktime.transformations.impute import Imputer
@@ -156,6 +163,24 @@ def test_gscv(forecaster, param_grid, cv, scoring, error_score, multivariate):
     param_grid = ParameterGrid(param_grid)
     _check_cv(forecaster, gscv, cv, param_grid, y, X, scoring)
     _check_fitted_params_keys(gscv.get_fitted_params())
+
+
+def test_gscv_update_new():
+    """Grid search ranks Croston parameters using one update per observation."""
+    y = pd.Series([20.0, 8.0, 8.0, 20.0, 8.0, 15.0, 15.0, 0.0, 0.0, 0.0])
+    cv = ExpandingWindowSplitter(initial_window=4, fh=1)
+    gscv = ForecastingGridSearchCV(
+        Croston(),
+        cv=cv,
+        param_grid={"smoothing": [0.1, 0.8]},
+        strategy="update-new",
+        scoring=MeanAbsoluteError(),
+        error_score="raise",
+    ).fit(y, fh=1)
+    np.testing.assert_allclose(
+        gscv.cv_results_["mean_test_MeanAbsoluteError"], [10.56755933, 10.026944]
+    )
+    assert gscv.best_params_ == {"smoothing": 0.8}
 
 
 @pytest.mark.skipif(

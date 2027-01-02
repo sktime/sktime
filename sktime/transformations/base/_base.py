@@ -912,7 +912,9 @@ class BaseTransformer(BaseEstimator):
 
         # update memory of X, if remember_data tag is set to True
         if self.get_tag("remember_data", False):
-            self._X = update_data(None, X_new=X_inner)
+            X_updated = update_data(self._X, X_new=X_inner)
+            if X_updated is not None:
+                self._X = X_updated
 
         # skip everything if update_params is False
         # skip everything if fit_is_empty is True

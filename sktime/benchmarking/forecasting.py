@@ -158,12 +158,13 @@ class ForecastingBenchmark(BaseBenchmark):
             If set to "raise", the exception is raised. If a numeric value is given,
             FitFailedWarning is raised.
 
-        strategy : {"refit", "update", "no-update_params"}, optional, default="refit"
-            defines the ingestion mode when the forecaster is updated with new data
+        strategy : str, default="refit"
+            One of "refit", "update", "update-new", or "no-update_params".
 
             * "refit" = forecaster is refitted to each training window
-            * "update" = forecaster is updated with training window data,
-              in sequence provided
+            * "update" = forecaster is updated on the full training window.
+              From sktime 1.5.0, this will behave like "update-new".
+            * "update-new" = forecaster is updated only on newly observed data.
             * "no-update_params" = forecaster is updated via ``update``, with
               ``update_params=False``, to the cutoff of each new training window
 

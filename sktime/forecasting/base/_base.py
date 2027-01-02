@@ -2342,12 +2342,10 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         backend = self.get_config()["backend:parallel"]
         backend_params = self.get_config()["backend:parallel:params"]
 
-        # fit-like methods: store y schema, then run method; clone first if fit
         if methodname in FIT_METHODS:
-            self._y_schema = y_schema
-
             if methodname == "fit":
-                forecasters_ = self._y_schema.vectorize_est(
+                self._y_schema = y_schema
+                forecasters_ = y_schema.vectorize_est(
                     self,
                     method="clone",
                     rowname_default="forecasters",
@@ -2357,14 +2355,23 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 )
             else:
                 forecasters_ = self.forecasters_
+                rows, cols = y_schema.get_iter_indices()
+                if rows is not None:
+                    forecasters_ = forecasters_.loc[rows]
+                if cols is not None:
+                    forecasters_ = forecasters_.loc[:, cols]
 
-            self.forecasters_ = self._y_schema.vectorize_est(
+            updated = y_schema.vectorize_est(
                 forecasters_,
                 method=methodname,
                 backend=backend,
                 backend_params=backend_params,
                 **kwargs,
             )
+            if methodname == "fit":
+                self.forecasters_ = updated
+            else:
+                self.forecasters_.loc[updated.index, updated.columns] = updated
             return self
 
         # predict-like methods: return as list, then run through reconstruct
