@@ -527,6 +527,7 @@ def test_signature_kernel_scaled_self_kernel():
         {"level": 2},
         {"level": 2, "normalize": True},
         {"level": 2, "theta": 0.5},
+        {"level": 2, "normalize": True, "theta": 0.5},
     ):
         full_model = SignatureKernel(kernel=kernel, lowrank=False, **params)
         fast_model = SignatureKernel(kernel=kernel, lowrank=True, **params)
@@ -544,6 +545,15 @@ def test_signature_kernel_scaled_self_kernel():
         np.testing.assert_allclose(fast, fast.T)
         if params == {"level": 1}:
             np.testing.assert_allclose(full, [[145.0, 217.0], [217.0, 325.0]])
+        if params == {"level": 2, "normalize": True, "theta": 0.5}:
+            expected = np.array(
+                [
+                    [5014.0 / 729.0, 8950.0 / 729.0],
+                    [8950.0 / 729.0, 17134.0 / 729.0],
+                ]
+            )
+            np.testing.assert_allclose(full, expected)
+            np.testing.assert_allclose(fast, expected)
 
 
 def test_lowrank_rejects_nonlinear_kernels():
