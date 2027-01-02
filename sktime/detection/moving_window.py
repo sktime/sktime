@@ -4,6 +4,7 @@
 
 __author__ = ["Tveten"]
 __all__ = ["MovingWindow"]
+from bisect import bisect_left
 
 import numpy as np
 import pandas as pd
@@ -116,11 +117,24 @@ def _select_by_bottom_up(scores, bandwidths, local_optimum_fraction):
         return []
 
     cpts = [candidate_cpts[0][0]]
+    sorted_cpts = cpts.copy()
+
     for candidate_cpt, bw in candidate_cpts[1:]:
-        distance_to_closest = np.min(np.abs(candidate_cpt - np.array(cpts)))
         lo_bw = int(local_optimum_fraction * bw)
-        if distance_to_closest >= lo_bw:
-            cpts.append(candidate_cpt)
+        pos = bisect_left(sorted_cpts, candidate_cpt)
+
+        # Only adjacent change points can be the closest.
+        if pos > 0:
+            if candidate_cpt - sorted_cpts[pos - 1] < lo_bw:
+                continue
+
+        if pos < len(sorted_cpts):
+            if sorted_cpts[pos] - candidate_cpt < lo_bw:
+                continue
+
+        cpts.append(candidate_cpt)
+        sorted_cpts.insert(pos, candidate_cpt)
+
     return cpts
 
 
