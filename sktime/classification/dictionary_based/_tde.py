@@ -629,7 +629,7 @@ class IndividualTDE(BaseClassifier):
         Multiple Coefficient Binning (MCB) for the SFA transform.
     alphabet_size : default=4
         Number of possible letters (values) for each word.
-    bigrams : bool, default=False
+    bigrams : bool, default=True
         Whether to record word bigrams in the SFA transform.
     dim_threshold : float, default=0.85
         Accuracy threshold as a proportion of the highest accuracy dimension for words

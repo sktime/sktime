@@ -501,7 +501,7 @@ class IndividualBOSS(BaseClassifier):
         Whether to normalize words by dropping the first Fourier coefficient.
     alphabet_size : default = 2
         Number of possible letters (values) for each word.
-    save_words : bool, default = True
+    save_words : bool, default = False
         Whether to keep NumPy array of words in SFA transformation even after
         the dictionary of words is returned. If True, the array is saved, which
         can shorten the time to calculate dictionaries using a shorter
