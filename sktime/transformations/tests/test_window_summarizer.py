@@ -112,6 +112,33 @@ Xtmvar_none = ["GNPDEFL_lag_3", "GNPDEFL_lag_6", "GNP", "UNEMP", "ARMED", "POP"]
     not run_test_for_class(WindowSummarizer),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("summarizer", ["mean", np.mean])
+@pytest.mark.parametrize("lags", [None, 1, [1, 7]])
+def test_single_window_pair(summarizer, lags):
+    """A flat pair defines one window but two separate lags (#4872)."""
+    X = pd.DataFrame({"foo": np.arange(10, dtype=float)})
+    lag_feature = {} if lags is None else {"lag": lags}
+    lag_feature[summarizer] = [1, 7]
+    transformer = WindowSummarizer(lag_feature=lag_feature, n_jobs=1)
+
+    actual = transformer.fit_transform(X)
+
+    expected = pd.DataFrame(index=X.index)
+    if lags is not None:
+        expected["foo_lag_1"] = X.foo.shift(1)
+    if isinstance(lags, list):
+        expected["foo_lag_7"] = X.foo.shift(7)
+    expected["foo_mean_1_7"] = X.foo.shift(1).rolling(7).mean()
+    pd.testing.assert_frame_equal(actual, expected)
+    assert lag_feature[summarizer] == [1, 7]
+    if lags is not None:
+        assert lag_feature["lag"] == lags
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(WindowSummarizer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 @pytest.mark.parametrize(
     "kwargs, column_names, y, target_cols, truncate",
     [
