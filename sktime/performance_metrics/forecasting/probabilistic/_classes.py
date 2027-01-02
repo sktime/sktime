@@ -1,6 +1,6 @@
 #!/usr/bin/env python3 -u
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
-from logging import warning
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -115,9 +115,11 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         # Don't want to include scores for 0 width intervals, makes no sense
         if 0 in y_pred_inner.columns.get_level_values(1):
             y_pred_inner = y_pred_inner.drop(0, axis=1, level=1)
-            warning(
-                "Dropping 0 width interval, don't include 0.5 quantile\
-            for interval metrics."
+            warnings.warn(
+                "Dropping 0 width interval, do not include 0.5 quantile "
+                "for interval metrics.",
+                UserWarning,
+                stacklevel=2,
             )
 
         # pass to inner function
@@ -125,16 +127,26 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
 
         if isinstance(multioutput, str):
             if self.score_average and multioutput == "uniform_average":
-                out = out.mean(axis=1).iloc[0]  # average over all
-            if self.score_average and multioutput == "raw_values":
-                out = out.T.groupby(level=0).mean().T  # average over scores
-            if not self.score_average and multioutput == "uniform_average":
-                out = out.T.groupby(level=1).mean().T  # average over variables
-            if not self.score_average and multioutput == "raw_values":
+                if out.size > 0:
+                    out_arr = out.to_numpy(copy=False)
+                    if not (
+                        np.issubdtype(out_arr.dtype, np.floating)
+                        and np.isnan(out_arr).any()
+                    ):
+                        out = np.float64(out_arr.mean())
+                    else:
+                        out = out.mean(axis=1).iloc[0]
+                else:
+                    out = out.mean(axis=1).iloc[0]
+            elif self.score_average and multioutput == "raw_values":
+                out = _mean_by_column_level(out, level=0)  # average over scores
+            elif not self.score_average and multioutput == "uniform_average":
+                out = _mean_by_column_level(out, level=1)  # average over variables
+            elif not self.score_average and multioutput == "raw_values":
                 out = out  # don't average
         else:  # is np.array with weights
             if self.score_average:
-                out_raw = out.T.groupby(level=0).mean().T
+                out_raw = _mean_by_column_level(out, level=0)
                 out = out_raw.dot(multioutput)[0]
             else:
                 out = _groupby_dot(out, multioutput)
@@ -211,9 +223,11 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         # Don't want to include scores for 0 width intervals, makes no sense
         if 0 in y_pred_inner.columns.get_level_values(1):
             y_pred_inner = y_pred_inner.drop(0, axis=1, level=1)
-            warning(
-                "Dropping 0 width interval, don't include 0.5 quantile\
-            for interval metrics."
+            warnings.warn(
+                "Dropping 0 width interval, do not include 0.5 quantile "
+                "for interval metrics.",
+                UserWarning,
+                stacklevel=2,
             )
 
         # pass to inner function
@@ -222,15 +236,15 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         if isinstance(multioutput, str):
             if self.score_average and multioutput == "uniform_average":
                 out = out.mean(axis=1)  # average over all
-            if self.score_average and multioutput == "raw_values":
-                out = out.T.groupby(level=0).mean().T  # average over scores
-            if not self.score_average and multioutput == "uniform_average":
-                out = out.T.groupby(level=1).mean().T  # average over variables
-            if not self.score_average and multioutput == "raw_values":
+            elif self.score_average and multioutput == "raw_values":
+                out = _mean_by_column_level(out, level=0)  # average over scores
+            elif not self.score_average and multioutput == "uniform_average":
+                out = _mean_by_column_level(out, level=1)  # average over variables
+            elif not self.score_average and multioutput == "raw_values":
                 out = out  # don't average
         else:  # numpy array
             if self.score_average:
-                out_raw = out.T.groupby(level=0).mean().T
+                out_raw = _mean_by_column_level(out, level=0)
                 out = out_raw.dot(multioutput)
             else:
                 out = _groupby_dot(out, multioutput)
@@ -281,7 +295,7 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         if not isinstance(y_pred, pd.DataFrame):
             raise ValueError("y_pred should be a dataframe.")
 
-        if not np.all([is_numeric_dtype(y_pred[c]) for c in y_pred.columns]):
+        if not all(is_numeric_dtype(dt) for dt in y_pred.dtypes.unique()):
             raise ValueError("Data should be numeric.")
 
         if y_true.ndim == 1:
@@ -322,19 +336,24 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         y_pred_mtype = metadata["mtype"]
         inner_y_pred_mtype = self.get_tag("scitype:y_pred")
 
-        y_pred_inner = convert(
-            y_pred,
-            from_type=y_pred_mtype,
-            to_type=inner_y_pred_mtype,
-            as_scitype="Proba",
-        )
+        if y_pred_mtype == inner_y_pred_mtype:
+            y_pred_inner = y_pred
+        else:
+            y_pred_inner = convert(
+                y_pred,
+                from_type=y_pred_mtype,
+                to_type=inner_y_pred_mtype,
+                as_scitype="Proba",
+            )
 
         if inner_y_pred_mtype == "pred_interval":
             if 0.0 in y_pred_inner.columns.get_level_values(1):
-                for var in y_pred_inner.columns.get_level_values(0):
+                y_pred_inner = y_pred_inner.copy()
+                for var in y_pred_inner.columns.get_level_values(0).unique():
                     y_pred_inner[var, 0.0, "upper"] = y_pred_inner[var, 0.0, "lower"]
 
-        y_pred_inner.sort_index(axis=1, level=[0, 1], inplace=True)
+        if not _is_columns_sorted_by_level_01(y_pred_inner.columns):
+            y_pred_inner = y_pred_inner.sort_index(axis=1, level=[0, 1])
 
         y_true, y_pred, multioutput = self._check_consistent_input(
             y_true, y_pred, multioutput
@@ -412,6 +431,66 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         return out
 
 
+def _is_columns_sorted_by_level_01(cols):
+    """Return True if MultiIndex cols is already sorted by levels [0, 1]."""
+    if not isinstance(cols, pd.MultiIndex) or len(cols) <= 1:
+        return True
+    try:
+        lvl0 = cols.get_level_values(0)
+        if not lvl0.is_monotonic_increasing:
+            return False
+        same_l0 = lvl0[:-1] == lvl0[1:]
+        if same_l0.any():
+            lvl1 = cols.get_level_values(1)
+            return bool((lvl1[:-1][same_l0] <= lvl1[1:][same_l0]).all())
+        return True
+    except TypeError:
+        return False
+
+
+_L2_TILE_BYTES = 512 * 1024  # 512 KiB per scratch buffer (~1.5 MiB total < 2 MiB L2)
+
+
+def _tile_rows(n_rows, n_cols, itemsize):
+    """Choose a row tile size whose working buffers stay within L2 cache."""
+    row_bytes = max(1, n_cols * itemsize)
+    return max(1, min(n_rows, _L2_TILE_BYTES // row_bytes))
+
+
+def _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan):
+    """Return (1, n_cols) column means, skipping NaNs when present."""
+    if not has_nan:
+        return (col_sum / n_rows).reshape(1, -1)
+    safe_cnt = np.where(col_count > 0, col_count, 1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(col_count > 0, col_sum / safe_cnt, np.nan)
+    return mean.reshape(1, -1)
+
+
+def _mean_by_column_level(df, level):
+    """Average DataFrame columns grouped by a MultiIndex level without transpose."""
+    if not isinstance(df.columns, pd.MultiIndex) or df.shape[1] == 0:
+        return df.T.groupby(level=level).mean().T
+
+    codes = df.columns.codes[level]
+    u_codes = np.unique(codes)
+    n_groups = len(u_codes)
+    n_cols = df.shape[1]
+    if n_groups > 0 and n_cols % n_groups == 0:
+        group_size = n_cols // n_groups
+        if np.array_equal(codes, np.repeat(u_codes, group_size)):
+            arr = df.to_numpy(copy=False).reshape(df.shape[0], n_groups, group_size)
+            if np.issubdtype(arr.dtype, np.floating) and np.isnan(arr).any():
+                return df.T.groupby(level=level).mean().T
+            reduced = arr.mean(axis=2)
+            cols = df.columns.levels[level][u_codes]
+            if cols.name != df.columns.names[level]:
+                cols = cols.rename(df.columns.names[level])
+            return pd.DataFrame(reduced, index=df.index, columns=cols)
+
+    return df.T.groupby(level=level).mean().T
+
+
 def _groupby_dot(df, weights):
     """Groupby dot product.
 
@@ -429,11 +508,87 @@ def _groupby_dot(df, weights):
     out : pd.DataFrame
         dataframe with weighted groupby dot product
     """
+    if isinstance(df.columns, pd.MultiIndex) and df.shape[1] > 0:
+        codes = df.columns.codes[1]
+        u_codes = np.unique(codes)
+        n_groups = len(u_codes)
+        n_cols = df.shape[1]
+        if n_groups > 0 and n_cols % n_groups == 0:
+            group_size = n_cols // n_groups
+            if group_size == len(weights) and np.array_equal(
+                codes, np.repeat(u_codes, group_size)
+            ):
+                arr = df.to_numpy(copy=False).reshape(df.shape[0], n_groups, group_size)
+                reduced = arr @ weights
+                cols = df.columns.levels[1][u_codes]
+                if cols.name != df.columns.names[1]:
+                    cols = cols.rename(df.columns.names[1])
+                return pd.DataFrame(reduced, index=df.index, columns=cols)
+
     out = df.T.groupby(level=1).apply(lambda x: x.T.dot(weights)).T
     # formerly
     # out = df.groupby(axis=1, level=1).apply(lambda x: x.dot(weights))
     # but groupby(axis=1) is deprecated
     return out
+
+
+def _extract_interval_bounds(y_pred):
+    """Extract lower/upper 2D arrays and (variable, score) MultiIndex from intervals."""
+    lu = y_pred.columns.get_level_values(2)
+    n_cols = len(lu)
+    if (
+        n_cols >= 2
+        and n_cols % 2 == 0
+        and (lu[0::2] == "lower").all()
+        and (lu[1::2] == "upper").all()
+    ):
+        arr = y_pred.to_numpy(copy=False)
+        lower = arr[:, 0::2]
+        upper = arr[:, 1::2]
+        col_mi = pd.MultiIndex.from_arrays(
+            [
+                y_pred.columns.get_level_values(0)[0::2],
+                y_pred.columns.get_level_values(1)[0::2],
+            ]
+        )
+        return lower, upper, col_mi
+
+    lu_arr = np.asarray(lu)
+    lo_mask = lu_arr == "lower"
+    hi_mask = lu_arr == "upper"
+    lower = y_pred.iloc[:, lo_mask].to_numpy(copy=False)
+    upper = y_pred.iloc[:, hi_mask].to_numpy(copy=False)
+    col_mi = pd.MultiIndex.from_arrays(
+        [
+            y_pred.columns.get_level_values(0)[lo_mask],
+            y_pred.columns.get_level_values(1)[lo_mask],
+        ]
+    )
+    return lower, upper, col_mi
+
+
+def _is_regular_var_score_grid(y_true_np, col_mi):
+    """Return scores_per_var if col_mi is a regular (n_outputs, S) grid, else 0."""
+    n_outputs = y_true_np.shape[1]
+    n_cols = col_mi.shape[0]
+    if n_outputs > 0 and n_cols > 0 and n_cols % n_outputs == 0:
+        scores_per_var = n_cols // n_outputs
+        col_vars = col_mi.get_level_values(0)
+        if np.array_equal(
+            np.asarray(col_vars),
+            np.repeat(np.asarray(col_mi.levels[0]), scores_per_var),
+        ):
+            return scores_per_var
+    return 0
+
+
+def _align_y_true_to_interval_cols(y_true_np, col_mi):
+    """Map each interval column to its y_true column index without tiling."""
+    scores_per_var = _is_regular_var_score_grid(y_true_np, col_mi)
+    if scores_per_var > 0:
+        return np.repeat(np.arange(y_true_np.shape[1], dtype=np.intp), scores_per_var)
+    unique_vars = pd.Index(col_mi.get_level_values(0).unique())
+    return unique_vars.get_indexer(col_mi.get_level_values(0))
 
 
 class PinballLoss(_BaseProbaForecastingErrorMetric):
@@ -534,6 +689,139 @@ class PinballLoss(_BaseProbaForecastingErrorMetric):
         self.metric_args = {"alpha": self._alpha}
         super().__init__(multioutput=multioutput, score_average=score_average)
 
+    def _prepare_pinball_inputs(self, y_true, y_pred):
+        """Validate alpha subset and extract 2D y_pred, 1D alpha, and layout info."""
+        alpha = self._alpha
+        y_pred_alphas = self._get_alpha_from(y_pred)
+        if alpha is not None:
+            if not np.isin(alpha, y_pred_alphas).all():
+                msg = "not all quantile values in alpha are available in y_pred"
+                raise ValueError(msg)
+            self._check_alpha(alpha)
+            col_alphas_all = y_pred.columns.get_level_values(1)
+            col_mask = np.isin(col_alphas_all, alpha)
+            alpha_preds = y_pred.iloc[:, col_mask] if not col_mask.all() else y_pred
+        else:
+            self._check_alpha(y_pred_alphas)
+            alpha_preds = y_pred
+
+        col_alphas = alpha_preds.columns.get_level_values(1).to_numpy(dtype=np.float64)
+        y_pred_np = alpha_preds.to_numpy(copy=False)
+        n_rows, n_cols = y_pred_np.shape
+        if y_true.ndim == 1:
+            y_true_2d = y_true.reshape(-1, 1)
+        else:
+            y_true_2d = y_true
+        n_outputs = y_true_2d.shape[1]
+        n_unique_alphas = len(np.unique(col_alphas))
+        if n_unique_alphas > 0 and n_cols == n_outputs * n_unique_alphas:
+            alpha_grid = col_alphas[:n_unique_alphas]
+            if np.array_equal(
+                col_alphas, np.tile(alpha_grid, n_outputs)
+            ) and np.array_equal(
+                np.asarray(alpha_preds.columns.get_level_values(0)),
+                np.repeat(np.asarray(alpha_preds.columns.levels[0]), n_unique_alphas),
+            ):
+                return (
+                    y_true_2d,
+                    None,
+                    y_pred_np,
+                    col_alphas,
+                    alpha_preds.columns,
+                    n_rows,
+                    n_cols,
+                    n_outputs,
+                    n_unique_alphas,
+                )
+            y_idx = np.repeat(np.arange(n_outputs, dtype=np.intp), n_unique_alphas)
+        else:
+            unique_vars = pd.Index(alpha_preds.columns.get_level_values(0).unique())
+            y_idx = unique_vars.get_indexer(alpha_preds.columns.get_level_values(0))
+        return (
+            y_true_2d,
+            y_idx,
+            y_pred_np,
+            col_alphas,
+            alpha_preds.columns,
+            n_rows,
+            n_cols,
+            0,
+            0,
+        )
+
+    def _evaluate(self, y_true, y_pred, multioutput, **kwargs):
+        """Compute mean pinball loss in L2-resident row tiles without copies."""
+        (
+            y_true_2d,
+            y_idx,
+            y_pred_np,
+            col_alphas,
+            col_mi,
+            n_rows,
+            n_cols,
+            n_vars,
+            n_q,
+        ) = self._prepare_pinball_inputs(y_true, y_pred)
+        if n_rows == 0:
+            return pd.DataFrame(np.zeros((1, n_cols), dtype=np.float64), columns=col_mi)
+
+        out_dtype = np.result_type(y_true_2d.dtype, y_pred_np.dtype, col_alphas.dtype)
+        alpha_1d = col_alphas.astype(out_dtype, copy=False)
+        alpha_m1_1d = (col_alphas - 1.0).astype(out_dtype, copy=False)
+        y_typed = y_true_2d.astype(out_dtype, copy=False)
+        yp_typed = y_pred_np.astype(out_dtype, copy=False)
+
+        tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
+        diff_buf = np.empty((tile, n_cols), dtype=out_dtype)
+        loss_buf = np.empty((tile, n_cols), dtype=out_dtype)
+        col_sum = np.zeros(n_cols, dtype=out_dtype)
+        has_nan = np.issubdtype(out_dtype, np.floating) and (
+            np.isnan(y_typed).any() or np.isnan(yp_typed).any()
+        )
+        col_count = np.zeros(n_cols, dtype=np.int64) if has_nan else None
+
+        if n_vars > 0:
+            alpha_grid = alpha_1d[:n_q][None, None, :]
+            alpha_m1_grid = alpha_m1_1d[:n_q][None, None, :]
+            for r0 in range(0, n_rows, tile):
+                r1 = min(r0 + tile, n_rows)
+                b = r1 - r0
+                d = diff_buf[:b].reshape(b, n_vars, n_q)
+                l_tile = loss_buf[:b].reshape(b, n_vars, n_q)
+                np.subtract(
+                    y_typed[r0:r1, :, None],
+                    yp_typed[r0:r1].reshape(b, n_vars, n_q),
+                    out=d,
+                )
+                np.multiply(d, alpha_grid, out=l_tile)
+                np.multiply(d, alpha_m1_grid, out=d)
+                np.maximum(l_tile, d, out=l_tile)
+                if has_nan:
+                    valid = ~np.isnan(l_tile)
+                    col_count += valid.sum(axis=0).reshape(n_cols)
+                    col_sum += np.where(valid, l_tile, 0.0).sum(axis=0).reshape(n_cols)
+                else:
+                    col_sum += l_tile.sum(axis=0).reshape(n_cols)
+        else:
+            for r0 in range(0, n_rows, tile):
+                r1 = min(r0 + tile, n_rows)
+                b = r1 - r0
+                d = diff_buf[:b]
+                l_tile = loss_buf[:b]
+                np.subtract(y_typed[r0:r1][:, y_idx], yp_typed[r0:r1], out=d)
+                np.multiply(d, alpha_1d, out=l_tile)
+                np.multiply(d, alpha_m1_1d, out=d)
+                np.maximum(l_tile, d, out=l_tile)
+                if has_nan:
+                    valid = ~np.isnan(l_tile)
+                    col_count += valid.sum(axis=0)
+                    col_sum += np.where(valid, l_tile, 0.0).sum(axis=0)
+                else:
+                    col_sum += l_tile.sum(axis=0)
+
+        col_mean = _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan)
+        return pd.DataFrame(col_mean, columns=col_mi)
+
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
         """Logic for finding the metric evaluated at each index.
 
@@ -548,42 +836,55 @@ class PinballLoss(_BaseProbaForecastingErrorMetric):
         multioutput : string "uniform_average" or "raw_values"
             Determines how multioutput results will be treated.
         """
-        alpha = self._alpha
-        y_pred_alphas = self._get_alpha_from(y_pred)
-        if alpha is None:
-            alphas = y_pred_alphas
-        else:
-            # if alpha was provided, check whether  they are predicted
-            #   if not all alpha are observed, raise a ValueError
-            if not np.isin(alpha, y_pred_alphas).all():
-                # todo: make error msg more informative
-                #   which alphas are missing
-                msg = "not all quantile values in alpha are available in y_pred"
-                raise ValueError(msg)
+        (
+            y_true_2d,
+            y_idx,
+            y_pred_np,
+            col_alphas,
+            col_mi,
+            n_rows,
+            n_cols,
+            n_vars,
+            n_q,
+        ) = self._prepare_pinball_inputs(y_true, y_pred)
+        out_dtype = np.result_type(y_true_2d.dtype, y_pred_np.dtype, col_alphas.dtype)
+        loss = np.empty((n_rows, n_cols), dtype=out_dtype)
+        if n_rows > 0:
+            alpha_1d = col_alphas.astype(out_dtype, copy=False)
+            alpha_m1_1d = (col_alphas - 1.0).astype(out_dtype, copy=False)
+            y_typed = y_true_2d.astype(out_dtype, copy=False)
+            yp_typed = y_pred_np.astype(out_dtype, copy=False)
+
+            tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
+            diff_buf = np.empty((tile, n_cols), dtype=out_dtype)
+            if n_vars > 0:
+                alpha_grid = alpha_1d[:n_q][None, None, :]
+                alpha_m1_grid = alpha_m1_1d[:n_q][None, None, :]
+                for r0 in range(0, n_rows, tile):
+                    r1 = min(r0 + tile, n_rows)
+                    b = r1 - r0
+                    d = diff_buf[:b].reshape(b, n_vars, n_q)
+                    l_tile = loss[r0:r1].reshape(b, n_vars, n_q)
+                    np.subtract(
+                        y_typed[r0:r1, :, None],
+                        yp_typed[r0:r1].reshape(b, n_vars, n_q),
+                        out=d,
+                    )
+                    np.multiply(d, alpha_grid, out=l_tile)
+                    np.multiply(d, alpha_m1_grid, out=d)
+                    np.maximum(l_tile, d, out=l_tile)
             else:
-                alphas = alpha
+                for r0 in range(0, n_rows, tile):
+                    r1 = min(r0 + tile, n_rows)
+                    b = r1 - r0
+                    d = diff_buf[:b]
+                    l_tile = loss[r0:r1]
+                    np.subtract(y_typed[r0:r1][:, y_idx], yp_typed[r0:r1], out=d)
+                    np.multiply(d, alpha_1d, out=l_tile)
+                    np.multiply(d, alpha_m1_1d, out=d)
+                    np.maximum(l_tile, d, out=l_tile)
 
-        alphas = self._check_alpha(alphas)
-
-        alpha_preds = y_pred.iloc[
-            :, [x in alphas for x in y_pred.columns.get_level_values(1)]
-        ]
-
-        alpha_preds_np = alpha_preds.to_numpy()
-        alpha_mat = np.repeat(
-            (alpha_preds.columns.get_level_values(1).to_numpy().reshape(1, -1)),
-            repeats=y_true.shape[0],
-            axis=0,
-        )
-
-        y_true_np = np.repeat(y_true, axis=1, repeats=len(alphas))
-        diff = y_true_np - alpha_preds_np
-        sign = (diff >= 0).astype(diff.dtype)
-        loss = alpha_mat * sign * diff - (1 - alpha_mat) * (1 - sign) * diff
-
-        out_df = pd.DataFrame(loss, columns=alpha_preds.columns)
-
-        return out_df
+        return pd.DataFrame(loss, columns=col_mi)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
@@ -660,6 +961,43 @@ class EmpiricalCoverage(_BaseProbaForecastingErrorMetric):
         self.metric_args = {"coverage": self._coverage}
         super().__init__(score_average=score_average, multioutput=multioutput)
 
+    def _evaluate(self, y_true, y_pred, multioutput, **kwargs):
+        """Compute empirical coverage in L2 tiles without tiling y_true."""
+        lower, upper, col_mi = _extract_interval_bounds(y_pred)
+        y_true_np = y_true.to_numpy() if not isinstance(y_true, np.ndarray) else y_true
+        if y_true_np.ndim == 1:
+            y_true_np = y_true_np.reshape(-1, 1)
+        n_rows = y_true_np.shape[0]
+        n_cols = lower.shape[1]
+        if n_rows == 0:
+            return pd.DataFrame(np.zeros((1, n_cols), dtype=np.float64), columns=col_mi)
+
+        scores_per_var = _is_regular_var_score_grid(y_true_np, col_mi)
+        tile = _tile_rows(n_rows, n_cols, max(y_true_np.itemsize, lower.itemsize))
+        covered_sum = np.zeros(n_cols, dtype=np.int64)
+        if scores_per_var > 0:
+            n_vars = y_true_np.shape[1]
+            for r0 in range(0, n_rows, tile):
+                r1 = min(r0 + tile, n_rows)
+                b = r1 - r0
+                yt_tile = y_true_np[r0:r1, :, None]
+                lo_tile = lower[r0:r1].reshape(b, n_vars, scores_per_var)
+                hi_tile = upper[r0:r1].reshape(b, n_vars, scores_per_var)
+                covered_sum += (
+                    ((yt_tile >= lo_tile) & (yt_tile <= hi_tile))
+                    .sum(axis=0)
+                    .reshape(n_cols)
+                )
+        else:
+            y_idx = _align_y_true_to_interval_cols(y_true_np, col_mi)
+            for r0 in range(0, n_rows, tile):
+                r1 = min(r0 + tile, n_rows)
+                yt_tile = y_true_np[r0:r1][:, y_idx]
+                covered_sum += (
+                    (yt_tile >= lower[r0:r1]) & (yt_tile <= upper[r0:r1])
+                ).sum(axis=0)
+        return pd.DataFrame((covered_sum / n_rows).reshape(1, n_cols), columns=col_mi)
+
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
         """Logic for finding the metric evaluated at each index.
 
@@ -674,31 +1012,39 @@ class EmpiricalCoverage(_BaseProbaForecastingErrorMetric):
         multioutput : string "uniform_average" or "raw_values" determines how \
             multioutput results will be treated.
         """
-        lower = y_pred.iloc[:, y_pred.columns.get_level_values(2) == "lower"].to_numpy()
-        upper = y_pred.iloc[:, y_pred.columns.get_level_values(2) == "upper"].to_numpy()
+        lower, upper, col_mi = _extract_interval_bounds(y_pred)
 
         if not isinstance(y_true, np.ndarray):
             y_true_np = y_true.to_numpy()
         else:
             y_true_np = y_true
         if y_true_np.ndim == 1:
-            y_true_np = y_true.reshape(-1, 1)
+            y_true_np = y_true_np.reshape(-1, 1)
 
-        scores = np.unique(np.round(y_pred.columns.get_level_values(1), 7))
-        no_scores = len(scores)
-        vars = np.unique(y_pred.columns.get_level_values(0))
+        n_rows, n_cols = lower.shape
+        truth_array = np.empty((n_rows, n_cols), dtype=int)
+        if n_rows > 0:
+            scores_per_var = _is_regular_var_score_grid(y_true_np, col_mi)
+            tile = _tile_rows(n_rows, n_cols, max(y_true_np.itemsize, lower.itemsize))
+            if scores_per_var > 0:
+                n_vars = y_true_np.shape[1]
+                for r0 in range(0, n_rows, tile):
+                    r1 = min(r0 + tile, n_rows)
+                    b = r1 - r0
+                    yt_tile = y_true_np[r0:r1, :, None]
+                    truth_array[r0:r1].reshape(b, n_vars, scores_per_var)[:] = (
+                        yt_tile >= lower[r0:r1].reshape(b, n_vars, scores_per_var)
+                    ) & (yt_tile <= upper[r0:r1].reshape(b, n_vars, scores_per_var))
+            else:
+                y_idx = _align_y_true_to_interval_cols(y_true_np, col_mi)
+                for r0 in range(0, n_rows, tile):
+                    r1 = min(r0 + tile, n_rows)
+                    yt_tile = y_true_np[r0:r1][:, y_idx]
+                    truth_array[r0:r1] = (yt_tile >= lower[r0:r1]) & (
+                        yt_tile <= upper[r0:r1]
+                    )
 
-        y_true_np = np.tile(y_true_np, no_scores)
-
-        truth_array = (y_true_np >= lower).astype(int) * (y_true_np <= upper).astype(
-            int
-        )
-
-        out_df = pd.DataFrame(
-            truth_array, columns=pd.MultiIndex.from_product([vars, scores])
-        )
-
-        return out_df
+        return pd.DataFrame(truth_array, columns=col_mi)
 
     @classmethod
     def get_test_params(self):
@@ -768,6 +1114,33 @@ class IntervalWidth(_BaseProbaForecastingErrorMetric):
         self.metric_args = {"coverage": self._coverage}
         super().__init__(score_average=score_average, multioutput=multioutput)
 
+    def _evaluate(self, y_true, y_pred, multioutput, **kwargs):
+        """Compute mean interval width in L2-resident row tiles."""
+        lower, upper, col_mi = _extract_interval_bounds(y_pred)
+        n_rows, n_cols = lower.shape
+        if n_rows == 0:
+            return pd.DataFrame(np.zeros((1, n_cols), dtype=np.float64), columns=col_mi)
+        out_dtype = np.result_type(lower.dtype, upper.dtype, np.float64)
+        tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
+        buf = np.empty((tile, n_cols), dtype=out_dtype)
+        col_sum = np.zeros(n_cols, dtype=out_dtype)
+        has_nan = (
+            np.issubdtype(lower.dtype, np.floating) and np.isnan(lower).any()
+        ) or (np.issubdtype(upper.dtype, np.floating) and np.isnan(upper).any())
+        col_count = np.zeros(n_cols, dtype=np.int64) if has_nan else None
+        for r0 in range(0, n_rows, tile):
+            r1 = min(r0 + tile, n_rows)
+            w_tile = buf[: r1 - r0]
+            np.subtract(upper[r0:r1], lower[r0:r1], out=w_tile)
+            if has_nan:
+                valid = ~np.isnan(w_tile)
+                col_count += valid.sum(axis=0)
+                col_sum += np.where(valid, w_tile, 0.0).sum(axis=0)
+            else:
+                col_sum += w_tile.sum(axis=0)
+        col_mean = _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan)
+        return pd.DataFrame(col_mean, columns=col_mi)
+
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
         """Logic for finding the metric evaluated at each index.
 
@@ -782,26 +1155,9 @@ class IntervalWidth(_BaseProbaForecastingErrorMetric):
         multioutput : string "uniform_average" or "raw_values" determines how \
             multioutput results will be treated.
         """
-        lower = y_pred.iloc[:, y_pred.columns.get_level_values(2) == "lower"].to_numpy()
-        upper = y_pred.iloc[:, y_pred.columns.get_level_values(2) == "upper"].to_numpy()
-
-        if not isinstance(y_true, np.ndarray):
-            y_true_np = y_true.to_numpy()
-        else:
-            y_true_np = y_true
-        if y_true_np.ndim == 1:
-            y_true_np = y_true.reshape(-1, 1)
-
-        scores = np.unique(np.round(y_pred.columns.get_level_values(1), 7))
-        vars = np.unique(y_pred.columns.get_level_values(0))
-
+        lower, upper, col_mi = _extract_interval_bounds(y_pred)
         metric_array = upper - lower
-
-        out_df = pd.DataFrame(
-            metric_array, columns=pd.MultiIndex.from_product([vars, scores])
-        )
-
-        return out_df
+        return pd.DataFrame(metric_array, columns=col_mi)
 
     @classmethod
     def get_test_params(self):
@@ -881,6 +1237,94 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
         self.metric_args = {"coverage": self._coverage}
         super().__init__(score_average=score_average, multioutput=multioutput)
 
+    def _evaluate(self, y_true, y_pred, multioutput, **kwargs):
+        """Compute mean constraint violation in L2-resident row tiles."""
+        lower, upper, col_mi = _extract_interval_bounds(y_pred)
+        y_true_np = y_true.to_numpy() if not isinstance(y_true, np.ndarray) else y_true
+        if y_true_np.ndim == 1:
+            y_true_np = y_true_np.reshape(-1, 1)
+        n_rows, n_cols = lower.shape
+        if n_rows == 0:
+            return pd.DataFrame(np.zeros((1, n_cols), dtype=np.float64), columns=col_mi)
+
+        out_dtype = np.result_type(
+            y_true_np.dtype, lower.dtype, upper.dtype, np.float64
+        )
+        y_typed = y_true_np.astype(out_dtype, copy=False)
+        lo_typed = lower.astype(out_dtype, copy=False)
+        hi_typed = upper.astype(out_dtype, copy=False)
+        has_nan = (
+            np.isnan(y_typed).any()
+            or np.isnan(lo_typed).any()
+            or np.isnan(hi_typed).any()
+        )
+
+        scores_per_var = _is_regular_var_score_grid(y_true_np, col_mi)
+        tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
+        buf = np.empty((tile, n_cols), dtype=out_dtype)
+        buf2 = np.empty((tile, n_cols), dtype=out_dtype) if has_nan else None
+        col_sum = np.zeros(n_cols, dtype=out_dtype)
+        col_count = np.zeros(n_cols, dtype=np.int64) if has_nan else None
+        if scores_per_var > 0:
+            n_vars = y_typed.shape[1]
+            for r0 in range(0, n_rows, tile):
+                r1 = min(r0 + tile, n_rows)
+                b = r1 - r0
+                yt_tile = y_typed[r0:r1, :, None]
+                viol = buf[:b].reshape(b, n_vars, scores_per_var)
+                np.subtract(
+                    lo_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                    yt_tile,
+                    out=viol,
+                )
+                np.maximum(viol, 0.0, out=viol)
+                if has_nan:
+                    viol2 = buf2[:b].reshape(b, n_vars, scores_per_var)
+                    np.subtract(
+                        yt_tile,
+                        hi_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                        out=viol2,
+                    )
+                    np.maximum(viol2, 0.0, out=viol2)
+                    np.add(viol, viol2, out=viol)
+                    valid = ~np.isnan(viol)
+                    col_count += valid.sum(axis=0).reshape(n_cols)
+                    col_sum += np.where(valid, viol, 0.0).sum(axis=0).reshape(n_cols)
+                else:
+                    col_sum += viol.sum(axis=0).reshape(n_cols)
+                    np.subtract(
+                        yt_tile,
+                        hi_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                        out=viol,
+                    )
+                    np.maximum(viol, 0.0, out=viol)
+                    col_sum += viol.sum(axis=0).reshape(n_cols)
+        else:
+            y_idx = _align_y_true_to_interval_cols(y_true_np, col_mi)
+            for r0 in range(0, n_rows, tile):
+                r1 = min(r0 + tile, n_rows)
+                b = r1 - r0
+                yt_tile = y_typed[r0:r1][:, y_idx]
+                viol = buf[:b]
+                np.subtract(lo_typed[r0:r1], yt_tile, out=viol)
+                np.maximum(viol, 0.0, out=viol)
+                if has_nan:
+                    viol2 = buf2[:b]
+                    np.subtract(yt_tile, hi_typed[r0:r1], out=viol2)
+                    np.maximum(viol2, 0.0, out=viol2)
+                    np.add(viol, viol2, out=viol)
+                    valid = ~np.isnan(viol)
+                    col_count += valid.sum(axis=0)
+                    col_sum += np.where(valid, viol, 0.0).sum(axis=0)
+                else:
+                    col_sum += viol.sum(axis=0)
+                    np.subtract(yt_tile, hi_typed[r0:r1], out=viol)
+                    np.maximum(viol, 0.0, out=viol)
+                    col_sum += viol.sum(axis=0)
+
+        col_mean = _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan)
+        return pd.DataFrame(col_mean, columns=col_mi)
+
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
         """Logic for finding the metric evaluated at each index.
 
@@ -895,8 +1339,7 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
         multioutput : string "uniform_average" or "raw_values" determines how \
             multioutput results will be treated.
         """
-        lower = y_pred.iloc[:, y_pred.columns.get_level_values(2) == "lower"].to_numpy()
-        upper = y_pred.iloc[:, y_pred.columns.get_level_values(2) == "upper"].to_numpy()
+        lower, upper, col_mi = _extract_interval_bounds(y_pred)
 
         if not isinstance(y_true, np.ndarray):
             y_true_np = y_true.to_numpy()
@@ -904,23 +1347,58 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
             y_true_np = y_true
 
         if y_true_np.ndim == 1:
-            y_true_np = y_true.reshape(-1, 1)
+            y_true_np = y_true_np.reshape(-1, 1)
 
-        scores = np.unique(np.round(y_pred.columns.get_level_values(1), 7))
-        no_scores = len(scores)
-        vars = np.unique(y_pred.columns.get_level_values(0))
-
-        y_true_np = np.tile(y_true_np, no_scores)
-
-        int_distance = ((y_true_np < lower).astype(int) * abs(lower - y_true_np)) + (
-            (y_true_np > upper).astype(int) * abs(y_true_np - upper)
+        n_rows, n_cols = lower.shape
+        out_dtype = np.result_type(
+            y_true_np.dtype, lower.dtype, upper.dtype, np.float64
         )
+        int_distance = np.empty((n_rows, n_cols), dtype=out_dtype)
+        if n_rows > 0:
+            y_typed = y_true_np.astype(out_dtype, copy=False)
+            lo_typed = lower.astype(out_dtype, copy=False)
+            hi_typed = upper.astype(out_dtype, copy=False)
+            scores_per_var = _is_regular_var_score_grid(y_true_np, col_mi)
+            tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
+            buf = np.empty((tile, n_cols), dtype=out_dtype)
+            if scores_per_var > 0:
+                n_vars = y_typed.shape[1]
+                for r0 in range(0, n_rows, tile):
+                    r1 = min(r0 + tile, n_rows)
+                    b = r1 - r0
+                    yt_tile = y_typed[r0:r1, :, None]
+                    viol = buf[:b].reshape(b, n_vars, scores_per_var)
+                    out_tile = int_distance[r0:r1].reshape(b, n_vars, scores_per_var)
+                    np.subtract(
+                        lo_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                        yt_tile,
+                        out=viol,
+                    )
+                    np.maximum(viol, 0.0, out=viol)
+                    np.copyto(out_tile, viol)
+                    np.subtract(
+                        yt_tile,
+                        hi_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                        out=viol,
+                    )
+                    np.maximum(viol, 0.0, out=viol)
+                    np.add(out_tile, viol, out=out_tile)
+            else:
+                y_idx = _align_y_true_to_interval_cols(y_true_np, col_mi)
+                for r0 in range(0, n_rows, tile):
+                    r1 = min(r0 + tile, n_rows)
+                    b = r1 - r0
+                    yt_tile = y_typed[r0:r1][:, y_idx]
+                    viol = buf[:b]
+                    np.subtract(lo_typed[r0:r1], yt_tile, out=viol)
+                    np.maximum(viol, 0.0, out=viol)
+                    out_tile = int_distance[r0:r1]
+                    np.copyto(out_tile, viol)
+                    np.subtract(yt_tile, hi_typed[r0:r1], out=viol)
+                    np.maximum(viol, 0.0, out=viol)
+                    np.add(out_tile, viol, out=out_tile)
 
-        out_df = pd.DataFrame(
-            int_distance, columns=pd.MultiIndex.from_product([vars, scores])
-        )
-
-        return out_df
+        return pd.DataFrame(int_distance, columns=col_mi)
 
     @classmethod
     def get_test_params(self):

@@ -352,3 +352,185 @@ def test_empirical_coverage_boundary_equality(y_true_vals, lower_vals, upper_val
         f"Expected coverage 1.0 but got {coverage}. "
         "True values on interval boundaries should be counted as covered."
     )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("metric_cls", [EmpiricalCoverage, ConstraintViolation])
+@pytest.mark.parametrize("score_average", [True, False])
+def test_multivariate_interval_metrics_align_variables(metric_cls, score_average):
+    """Multivariate EmpiricalCoverage and ConstraintViolation align y_true per variable.
+
+    Regression test for np.tile repeating the entire variable axis instead of
+    repeating each variable across its coverage scores.
+    """
+    y_true = pd.DataFrame(
+        {
+            "v0": [0.0, 1.0, 2.0, 3.0],
+            "v1": [100.0, 101.0, 102.0, 103.0],
+            "v2": [-100.0, -99.0, -98.0, -97.0],
+        }
+    )
+    cols = pd.MultiIndex.from_tuples(
+        [
+            ("v0", 0.5, "lower"),
+            ("v0", 0.5, "upper"),
+            ("v0", 0.9, "lower"),
+            ("v0", 0.9, "upper"),
+            ("v1", 0.5, "lower"),
+            ("v1", 0.5, "upper"),
+            ("v1", 0.9, "lower"),
+            ("v1", 0.9, "upper"),
+            ("v2", 0.5, "lower"),
+            ("v2", 0.5, "upper"),
+            ("v2", 0.9, "lower"),
+            ("v2", 0.9, "upper"),
+        ]
+    )
+    vals = np.column_stack(
+        [
+            y_true["v0"] - 1.0,
+            y_true["v0"] + 1.0,
+            y_true["v0"] - 2.0,
+            y_true["v0"] + 2.0,
+            y_true["v1"] - 1.0,
+            y_true["v1"] + 1.0,
+            y_true["v1"] - 2.0,
+            y_true["v1"] + 2.0,
+            y_true["v2"] - 1.0,
+            y_true["v2"] + 1.0,
+            y_true["v2"] - 2.0,
+            y_true["v2"] + 2.0,
+        ]
+    )
+    y_pred = pd.DataFrame(vals, index=y_true.index, columns=cols)
+
+    metric = metric_cls(score_average=score_average)
+    ev = metric(y_true, y_pred)
+    ix = metric.evaluate_by_index(y_true, y_pred)
+
+    if metric_cls is EmpiricalCoverage:
+        if score_average:
+            assert np.isclose(ev, 1.0)
+        else:
+            np.testing.assert_allclose(ev.to_numpy(), [1.0, 1.0])
+        np.testing.assert_allclose(ix.to_numpy(), 1.0)
+    else:
+        if score_average:
+            assert np.isclose(ev, 0.0)
+        else:
+            np.testing.assert_allclose(ev.to_numpy(), [0.0, 0.0])
+        np.testing.assert_allclose(ix.to_numpy(), 0.0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls", [EmpiricalCoverage, IntervalWidth, ConstraintViolation]
+)
+def test_interval_metrics_evaluate_by_index_series_y_true(metric_cls):
+    """_evaluate_by_index handles 1D pd.Series y_true without reshape AttributeError."""
+    y_true = pd.Series([1.0, 2.0, 3.0])
+    y_pred = pd.DataFrame(
+        {
+            ("v0", 0.9, "lower"): [0.5, 1.5, 2.5],
+            ("v0", 0.9, "upper"): [1.5, 2.5, 3.5],
+        }
+    )
+    metric = metric_cls()
+    _, y_p, mo = metric._check_ys(y_true, y_pred, "uniform_average")
+    res = metric._evaluate_by_index(y_true, y_p, mo)
+    assert res.shape == (3, 1)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_zero_width_interval_warns_via_warnings_module():
+    """Dropping 0-width intervals emits a UserWarning and does not mutate input."""
+    y_true = pd.DataFrame({"v0": [1.0, 2.0], "v1": [3.0, 4.0]})
+    cols = pd.MultiIndex.from_tuples([("v0", 0.0), ("v1", 0.0)])
+    y_pred = pd.DataFrame([[1.0, 3.0], [2.0, 4.0]], columns=cols)
+    y_pred_orig = y_pred.copy()
+    with pytest.warns(UserWarning, match="Dropping 0 width interval"):
+        PinballLoss()(y_true, y_pred)
+    pd.testing.assert_frame_equal(y_pred, y_pred_orig)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_probabilistic_metrics_nan_skip_and_integer_dtypes():
+    """Verify skip-NaN semantics and integer promotion across probabilistic metrics."""
+    # Scalar aggregation and reshape mean skip NaN (all-NaN stays NaN)
+    y_t = pd.DataFrame({"v0": [1.0, 1.0]})
+    cols = pd.MultiIndex.from_tuples([("v0", 0.1), ("v0", 0.9)])
+    y_p = pd.DataFrame([[np.nan, 0.0], [np.nan, 0.0]], columns=cols)
+    assert np.isclose(PinballLoss()(y_t, y_p), 0.9)
+
+    y_t2 = pd.DataFrame({"v0": [1.0], "v1": [1.0]})
+    cols2 = pd.MultiIndex.from_tuples([("v0", 0.5), ("v1", 0.5)])
+    y_p2 = pd.DataFrame([[np.nan, 0.0]], columns=cols2)
+    res_idx = PinballLoss(score_average=False).evaluate_by_index(y_t2, y_p2)
+    np.testing.assert_allclose(res_idx.to_numpy(), [[0.5]])
+    res_idx_avg = PinballLoss(score_average=True).evaluate_by_index(y_t2, y_p2)
+    np.testing.assert_allclose(res_idx_avg.to_numpy(), [0.5])
+
+    # Partial NaN in _evaluate matches pandas mean; all-NaN column returns NaN
+    cols_q = pd.MultiIndex.from_tuples([("v0", 0.5), ("v0", 0.9)])
+    y_p_q = pd.DataFrame([[np.nan, np.nan], [0.0, np.nan]], columns=cols_q)
+    ev_q = PinballLoss(score_average=False, multioutput="raw_values")(y_t, y_p_q)
+    np.testing.assert_allclose(ev_q.to_numpy(), [0.5, np.nan], equal_nan=True)
+
+    cols_iw = pd.MultiIndex.from_tuples([("v0", 0.9, "lower"), ("v0", 0.9, "upper")])
+    y_p_iw_nan = pd.DataFrame([[np.nan, 2.0], [0.0, 2.0]], columns=cols_iw)
+    assert np.isclose(IntervalWidth()(y_t, y_p_iw_nan), 2.0)
+    assert np.isclose(ConstraintViolation()(y_t, y_p_iw_nan), 0.0)
+
+    y_t_out = pd.DataFrame({"v0": [10.0, 10.0]})
+    y_p_out_nan = pd.DataFrame([[np.nan, 2.0], [0.0, 2.0]], columns=cols_iw)
+    assert np.isclose(ConstraintViolation()(y_t_out, y_p_out_nan), 8.0)
+
+    # Narrow integer IntervalWidth does not overflow accumulator
+    y_p_i8 = pd.DataFrame(
+        {
+            ("v0", 0.9, "lower"): np.array([0, 0], dtype=np.int8),
+            ("v0", 0.9, "upper"): np.array([100, 100], dtype=np.int8),
+        },
+        columns=cols_iw,
+    )
+    assert np.isclose(IntervalWidth()(y_t, y_p_i8), 100.0)
+
+    # All-integer and unsigned integer inputs work in ConstraintViolation
+    y_t_i64 = pd.DataFrame({"v0": np.array([1, 2], dtype=np.int64)})
+    y_p_i64 = pd.DataFrame(
+        {
+            ("v0", 0.9, "lower"): np.array([0, 1], dtype=np.int64),
+            ("v0", 0.9, "upper"): np.array([2, 3], dtype=np.int64),
+        },
+        columns=cols_iw,
+    )
+    assert np.isclose(ConstraintViolation()(y_t_i64, y_p_i64), 0.0)
+    np.testing.assert_allclose(
+        ConstraintViolation().evaluate_by_index(y_t_i64, y_p_i64).to_numpy(), 0.0
+    )
+
+    y_t_u8 = pd.DataFrame({"v0": np.array([0, 5], dtype=np.uint8)})
+    y_p_u8 = pd.DataFrame(
+        {
+            ("v0", 0.9, "lower"): np.array([2, 1], dtype=np.uint8),
+            ("v0", 0.9, "upper"): np.array([4, 3], dtype=np.uint8),
+        },
+        columns=cols_iw,
+    )
+    assert np.isclose(ConstraintViolation()(y_t_u8, y_p_u8), 2.0)
+    np.testing.assert_allclose(
+        ConstraintViolation().evaluate_by_index(y_t_u8, y_p_u8).to_numpy(),
+        [2.0, 2.0],
+    )

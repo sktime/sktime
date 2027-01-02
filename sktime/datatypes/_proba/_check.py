@@ -34,7 +34,6 @@ metadata: dict - metadata about obj if valid, otherwise None
 
 __author__ = ["fkiraly"]
 
-import numpy as np
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
 
@@ -107,12 +106,12 @@ class ProbaPredQuantiles(ScitypeProba):
             metadata["is_empty"] = len(index) < 1 or len(obj.columns) < 1
 
         # check that column indices are unique
-        if not len(set(obj.columns)) == len(obj.columns):
+        if not obj.columns.is_unique:
             msg = "column indices must be unique"
             return ret(False, msg, None, return_metadata)
 
         # check that all cols are numeric
-        if not np.all([is_numeric_dtype(obj[c]) for c in obj.columns]):
+        if not all(is_numeric_dtype(dt) for dt in obj.dtypes.unique()):
             msg = (
                 f"{var_name} should only have numeric dtype columns, "
                 f"but found dtypes {obj.dtypes}"
@@ -140,7 +139,7 @@ class ProbaPredQuantiles(ScitypeProba):
         alphas = colidx.get_level_values(1)
         if not is_numeric_dtype(alphas):
             return ret(False, msg, None, return_metadata)
-        if not (alphas <= 1).all() or not (alphas >= 0).all():
+        if not ((alphas >= 0) & (alphas <= 1)).all():
             return ret(False, msg, None, return_metadata)
 
         # compute more metadata, only if needed
@@ -216,12 +215,12 @@ class ProbaPredInterval(ScitypeProba):
             metadata["is_empty"] = len(index) < 1 or len(obj.columns) < 1
 
         # check that column indices are unique
-        if not len(set(obj.columns)) == len(obj.columns):
+        if not obj.columns.is_unique:
             msg = "column indices must be unique"
             return ret(False, msg, None, return_metadata)
 
         # check that all cols are numeric
-        if not np.all([is_numeric_dtype(obj[c]) for c in obj.columns]):
+        if not all(is_numeric_dtype(dt) for dt in obj.dtypes.unique()):
             msg = (
                 f"{var_name} should only have numeric dtype columns, "
                 f"but found dtypes {obj.dtypes}"
@@ -250,7 +249,7 @@ class ProbaPredInterval(ScitypeProba):
         coverages = colidx.get_level_values(1)
         if not is_numeric_dtype(coverages):
             return ret(False, msg, None, return_metadata)
-        if not (coverages <= 1).all() or not (coverages >= 0).all():
+        if not ((coverages >= 0) & (coverages <= 1)).all():
             return ret(False, msg, None, return_metadata)
         upper_lower = colidx.get_level_values(2)
         if not upper_lower.isin(["upper", "lower"]).all():
