@@ -882,3 +882,185 @@ def test_mase_sample_weight():
     # (0.0 + 1.5) / 2 = 0.75
     loss = mase.evaluate(y_true, y_pred, y_train=y_train, sample_weight=sample_weight)
     assert np.isclose(loss, 0.75)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls, expected",
+    [
+        ("MedianAbsolutePercentageError", 0.2),
+        ("MeanSquaredPercentageError", 0.02666666666666667),
+        ("MedianSquaredPercentageError", 0.04),
+    ],
+)
+def test_percentage_error_metrics_custom_eps(metric_cls, expected):
+    """Custom eps must floor the denominator in evaluate(), see #12648."""
+    import sktime.performance_metrics.forecasting as forecasting_metrics
+
+    y_true = np.array([0.01, 0.01, 1.0])
+    y_pred = np.array([0.05, 0.05, 1.0])
+
+    # first two percentage errors are 0.04 / 0.2 = 0.2, the last is zero
+    metric = getattr(forecasting_metrics, metric_cls)(eps=0.2)
+    assert np.isclose(metric.evaluate(y_true, y_pred), expected)
+
+    # the underlying functions honour eps as well
+    func = getattr(
+        forecasting_metrics,
+        {
+            "MedianAbsolutePercentageError": "median_absolute_percentage_error",
+            "MeanSquaredPercentageError": "mean_squared_percentage_error",
+            "MedianSquaredPercentageError": "median_squared_percentage_error",
+        }[metric_cls],
+    )
+    assert np.isclose(func(y_true, y_pred, eps=0.2), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+def test_mdape_weighted_uses_y_true_denominator():
+    """Weighted MdAPE must not swap y_true and y_pred, see #12648."""
+    from sktime.performance_metrics.forecasting import (
+        MedianAbsolutePercentageError,
+        median_absolute_percentage_error,
+    )
+
+    y_true = np.array([1.0, 2.0, 100.0])
+    y_pred = np.array([2.0, 2.0, 100.0])
+    weight = np.array([10.0, 1.0, 1.0])
+
+    # percentage errors are [1, 0, 0], so the weighted median is 1.
+    # Swapping y_true/y_pred would give errors [0.5, 0, 0] and median 0.5.
+    assert np.isclose(
+        median_absolute_percentage_error(y_true, y_pred, horizon_weight=weight),
+        1.0,
+    )
+    assert np.isclose(
+        MedianAbsolutePercentageError().evaluate(y_true, y_pred, sample_weight=weight),
+        1.0,
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize("eps", [0, -1.0, np.nan, np.inf])
+def test_percentage_error_metrics_invalid_eps(eps):
+    """Non-positive or non-finite eps must raise, see #12648."""
+    from sktime.performance_metrics.forecasting import (
+        MedianAbsolutePercentageError,
+        median_absolute_percentage_error,
+    )
+
+    y_true = np.array([0.01, 0.01, 1.0])
+    y_pred = np.array([0.05, 0.05, 1.0])
+
+    with pytest.raises(ValueError, match="eps must be a positive finite float"):
+        median_absolute_percentage_error(y_true, y_pred, eps=eps)
+    with pytest.raises(ValueError, match="eps must be a positive finite float"):
+        MedianAbsolutePercentageError(eps=eps).evaluate(y_true, y_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls, expected, default_expected",
+    [
+        ("MedianAbsolutePercentageError", 4.95, 4.0),
+        ("MeanSquaredPercentageError", 20.41875, 10.666666666666666),
+        ("MedianSquaredPercentageError", 24.5025, 16.0),
+    ],
+)
+def test_percentage_error_metrics_weighted_eps_and_default(
+    metric_cls, expected, default_expected
+):
+    """Weighted paths honour eps and y_true denominator; default eps is None.
+
+    See #12648. First percentage error is |0.01 - 1| / max(0.01, 0.2) = 4.95.
+    Swapping y_true/y_pred would use denominator max(1, 0.2) = 1 instead.
+    """
+    import inspect
+
+    import sktime.performance_metrics.forecasting as forecasting_metrics
+
+    func = getattr(
+        forecasting_metrics,
+        {
+            "MedianAbsolutePercentageError": "median_absolute_percentage_error",
+            "MeanSquaredPercentageError": "mean_squared_percentage_error",
+            "MedianSquaredPercentageError": "median_squared_percentage_error",
+        }[metric_cls],
+    )
+    metric = getattr(forecasting_metrics, metric_cls)
+
+    # default eps is None in both class and function, meaning float64 eps floor
+    assert metric().eps is None
+    assert inspect.signature(func).parameters["eps"].default is None
+    y_true_default = np.array([0.01, 0.01, 1.0])
+    y_pred_default = np.array([0.05, 0.05, 1.0])
+    assert np.isclose(
+        metric().evaluate(y_true_default, y_pred_default), default_expected
+    )
+    assert np.isclose(func(y_true_default, y_pred_default), default_expected)
+
+    y_true = np.array([0.01, 2.0, 100.0])
+    y_pred = np.array([1.0, 2.0, 100.0])
+    weight = np.array([10.0, 1.0, 1.0])
+    assert np.isclose(
+        metric(eps=0.2).evaluate(y_true, y_pred, sample_weight=weight), expected
+    )
+    assert np.isclose(func(y_true, y_pred, horizon_weight=weight, eps=0.2), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize("eps", [True, "0.2", [0.2]])
+def test_percentage_error_metrics_non_numeric_eps(eps):
+    """Bool and non-numeric eps must raise TypeError, see #12648."""
+    from sktime.performance_metrics.forecasting import (
+        MedianAbsolutePercentageError,
+        median_absolute_percentage_error,
+    )
+
+    y_true = np.array([0.01, 0.01, 1.0])
+    y_pred = np.array([0.05, 0.05, 1.0])
+
+    with pytest.raises(TypeError, match="eps must be a positive finite float"):
+        median_absolute_percentage_error(y_true, y_pred, eps=eps)
+    with pytest.raises(TypeError, match="eps must be a positive finite float"):
+        MedianAbsolutePercentageError(eps=eps).evaluate(y_true, y_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if tested module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls, expected",
+    [
+        ("MedianAbsolutePercentageError", 0.2),
+        ("MeanSquaredPercentageError", 0.04),
+        ("MedianSquaredPercentageError", 0.08),
+    ],
+)
+def test_percentage_error_class_eps_params_and_by_index(metric_cls, expected):
+    """Class API is primary: eps in params, clone, evaluate_by_index, #12648."""
+    import sktime.performance_metrics.forecasting as forecasting_metrics
+
+    metric = getattr(forecasting_metrics, metric_cls)(eps=0.2)
+    assert metric.get_params()["eps"] == 0.2
+    assert metric.clone().eps == 0.2
+    y_true = pd.DataFrame({"y": [0.01, 0.01, 1.0]})
+    y_pred = pd.DataFrame({"y": [0.05, 0.05, 1.0]})
+    by_index = metric.evaluate_by_index(y_true, y_pred)
+    assert np.allclose(by_index.to_numpy().ravel()[:2], [expected, expected])

@@ -1,5 +1,7 @@
 """Common utilities for forecasting metrics."""
 
+import numbers
+
 import numpy as np
 
 
@@ -110,6 +112,10 @@ def _percentage_error(y_true, y_pred, symmetric=False, relative_to="y_true", eps
     """
     if eps is None:
         eps = np.finfo(np.float64).eps
+    elif isinstance(eps, (bool, np.bool_)) or not isinstance(eps, numbers.Real):
+        raise TypeError("eps must be a positive finite float, or None.")
+    elif not np.isfinite(eps) or eps <= 0:
+        raise ValueError("eps must be a positive finite float, or None.")
 
     if symmetric:
         denominator = np.maximum(np.abs(y_true) + np.abs(y_pred), eps) / 2
