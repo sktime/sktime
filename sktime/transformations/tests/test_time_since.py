@@ -306,3 +306,150 @@ def test_fit_transform_datetime_daily_idx_panel_multiple_starts_output(
         index=df_datetime_daily_idx_panel.index,
     )
     assert_frame_equal(Xt, expected)
+
+
+def _make_panel(*indices):
+    """Create panel data with one series per time index, without known frequency."""
+    dfs = [pd.DataFrame({"y": 1}, index=pd.DatetimeIndex(ix)) for ix in indices]
+    return pd.concat(dfs, keys=range(len(dfs)), names=["instances", "timepoints"])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "indices, expected",
+    [
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="D", periods=3),
+                pd.date_range("2000-01-01", freq="D", periods=3),
+            ],
+            [0, 1, 2, 0, 1, 2],
+            id="same_index",
+        ),
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="D", periods=4),
+                pd.date_range("2000-01-02", freq="D", periods=2),
+            ],
+            [0, 1, 2, 3, 1, 2],
+            id="unequal_length",
+        ),
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="MS", periods=3),
+                pd.date_range("2000-06-01", freq="MS", periods=3),
+            ],
+            [0, 1, 2, 5, 6, 7],
+            id="gap_between_series",
+        ),
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="D", periods=3),
+                ["2000-01-01", "2000-01-04", "2000-01-09"],
+            ],
+            [0, 1, 2, 0, 3, 8],
+            id="irregular_series",
+        ),
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="2D", periods=3),
+                pd.date_range("2000-01-02", freq="2D", periods=3),
+            ],
+            [0, 2, 4, 1, 3, 5],
+            id="multiple_of_unit_shifted",
+        ),
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="D", periods=3),
+                pd.date_range("2000-01-01", freq="h", periods=3),
+            ],
+            [0, 24, 48, 0, 1, 2],
+            id="daily_and_hourly",
+        ),
+        # five business days look like daily data, the weekend should not be counted
+        pytest.param(
+            [
+                pd.date_range("2000-01-03", freq="D", periods=5),
+                pd.date_range("2000-01-03", freq="B", periods=7),
+            ],
+            [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5, 6],
+            id="business_days",
+        ),
+        # worked before panel data was treated separately, and should not change
+        pytest.param(
+            [
+                pd.date_range("2000-01-01", freq="D", periods=2),
+                pd.date_range("2000-01-03", freq="D", periods=2),
+            ],
+            [0, 1, 2, 3],
+            id="consecutive_short_series",
+        ),
+    ],
+)
+def test_fit_transform_datetime_panel_inferred_freq(indices, expected):
+    """Tests that the frequency is inferred from panel data if it is not given."""
+    X = _make_panel(*indices)
+
+    Xt = TimeSince().fit_transform(X)
+
+    col_name = f"time_since_{indices[0][0]}"
+    assert_frame_equal(Xt, pd.DataFrame({col_name: expected}, index=X.index))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fit_transform_datetime_hierarchical_inferred_freq():
+    """Tests that the frequency is inferred from data with more than two levels."""
+    X = _make_hierarchical(hierarchy_levels=(2, 2), min_timepoints=3, max_timepoints=3)
+
+    Xt = TimeSince().fit_transform(X)
+
+    expected = pd.DataFrame(
+        data={"time_since_2000-01-01 00:00:00": [0, 1, 2] * 4}, index=X.index
+    )
+    assert_frame_equal(Xt, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "indices",
+    [
+        pytest.param(
+            [
+                pd.date_range("2000-01-03", freq="W-MON", periods=3),
+                pd.date_range("2000-01-04", freq="W-TUE", periods=3),
+            ],
+            id="different_weekdays",
+        ),
+        pytest.param(
+            [
+                pd.date_range("2000-01-01 00:00", freq="h", periods=3),
+                pd.date_range("2000-01-01 00:30", freq="h", periods=3),
+            ],
+            id="hourly_shifted_by_30_minutes",
+        ),
+    ],
+)
+def test_fit_datetime_panel_no_common_freq_raises(indices):
+    """Tests that series without a common frequency are not silently rounded."""
+    with pytest.raises(ValueError, match="do not fit the time stamps of all series"):
+        TimeSince().fit(_make_panel(*indices))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fit_datetime_panel_short_series_raises():
+    """Tests that an error is raised if all series are too short to infer freq."""
+    index = pd.date_range("2000-01-01", freq="D", periods=2)
+    with pytest.raises(ValueError, match="no known frequency and none is supplied"):
+        TimeSince().fit(_make_panel(index, index))
