@@ -98,6 +98,17 @@ class TimeSeriesKMeansTslearn(_TslearnAdapter, BaseClusterer):
     -----
         If ``metric`` is set to ``"euclidean"``, the algorithm expects a dataset of
         equal-sized time series.
+
+    Examples
+    --------
+    >>> from sktime.clustering.k_means import TimeSeriesKMeansTslearn
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, _ = load_unit_test(split="train")
+    >>> X_test, _ = load_unit_test(split="test")
+    >>> clusterer = TimeSeriesKMeansTslearn(n_clusters=2)
+    >>> clusterer.fit(X_train)
+    TimeSeriesKMeansTslearn(...)
+    >>> y_pred = clusterer.predict(X_test)
     """
 
     _tags = {

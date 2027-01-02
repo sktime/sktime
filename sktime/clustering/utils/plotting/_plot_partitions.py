@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from skbase.utils.dependencies import _check_soft_dependencies
 
+from sktime.base.adapters import _TslearnAdapter
 from sktime.datatypes import convert_to
 
 
@@ -79,6 +80,9 @@ def plot_cluster_algorithm(model, X, k: int):
     indexes = model.predict(predict_series)
 
     centers = model.cluster_centers_
+    if isinstance(model, _TslearnAdapter):
+        # tslearn centers have shape (n_clusters, series_length, n_dimensions)
+        centers = centers.transpose(0, 2, 1)
     series_values = _get_cluster_values(indexes, predict_series, k)
 
     fig, axes = plt.subplots(nrows=k, ncols=1)
