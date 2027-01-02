@@ -50,6 +50,39 @@ def test_supervised_intervals_on_basic_motions():
     )
 
 
+@pytest.mark.skipif(
+    not run_test_for_class(SupervisedIntervals),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("n_intervals", [1, 5])
+@pytest.mark.parametrize("randomised_split_point", [False, True])
+@pytest.mark.parametrize("constant", [False, True])
+def test_supervised_intervals_fit_transform_matches_fit_then_transform(
+    n_intervals, randomised_split_point, constant
+):
+    """Combined fitting preserves feature values and order."""
+    rng = np.random.default_rng(2026)
+    y = np.arange(16) % 2
+    X = rng.normal(size=(16, 2, 32))
+    X[y == 1, :, 8:16] += 1
+    if constant:
+        X = np.zeros_like(X)
+    params = {
+        "n_intervals": n_intervals,
+        "randomised_split_point": randomised_split_point,
+        "random_state": 17,
+    }
+    combined = SupervisedIntervals(**params)
+    separate = SupervisedIntervals(**params)
+
+    actual = combined.fit_transform(X, y)
+    expected = separate.fit(X, y).transform(X)
+
+    testing.assert_array_equal(actual, expected)
+    assert combined.intervals_ == separate.intervals_
+    assert combined._transform_features == separate._transform_features
+
+
 random_intervals_basic_motions_data = np.array(
     [
         [
