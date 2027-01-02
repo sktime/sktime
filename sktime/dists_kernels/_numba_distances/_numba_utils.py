@@ -75,9 +75,20 @@ def _compute_pairwise_distance(
     _y = _make_3d_series(y)
     x_size = _x.shape[0]
     y_size = _y.shape[0]
+    if x_size == 0 or y_size == 0:
+        return np.zeros((x_size, y_size), dtype=np.float64)
+
+    from sktime.dists_kernels._numba_distances._pairwise_numba import (
+        _pairwise_callable_asymmetric,
+        _pairwise_callable_symmetric,
+    )
+
+    if symmetric and is_no_python_compiled_callable(distance_callable):
+        return _pairwise_callable_symmetric(_x, distance_callable)
+    if is_no_python_compiled_callable(distance_callable):
+        return _pairwise_callable_asymmetric(_x, _y, distance_callable)
 
     pairwise_matrix = np.zeros((x_size, y_size))
-
     for i in range(x_size):
         curr_x = _x[i]
         for j in range(y_size):

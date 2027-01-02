@@ -249,3 +249,99 @@ def test_distance_factory_1d():
 
     np.testing.assert_almost_equal(first, 14.906015491572047, decimal=5)
     np.testing.assert_almost_equal(second, 422.81946268212846, decimal=5)
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("numba", severity="none")
+    or not run_test_module_changed("sktime.dists_kernels._numba_distances"),  # noqa: E501
+    reason="skip test if required soft dependency not available",
+)
+def test_rolling_dp_matches_cost_matrix_with_holes_and_bounds():
+    """Verify 1-row DP and parallel pairwise kernels match 2D cost matrices.
+
+    Tests unbounded, Sakoe-Chiba, Itakura, and custom bounding matrices with
+    interior non-finite holes across univariate and multivariate series.
+    """
+    from sktime.dists_kernels._numba_distances import pairwise_distance
+    from sktime.dists_kernels._numba_distances._dtw_numba import _cost_matrix as dtw_cm
+    from sktime.dists_kernels._numba_distances._edr_numba import _edr_cost_matrix
+    from sktime.dists_kernels._numba_distances._erp_numba import _erp_cost_matrix
+    from sktime.dists_kernels._numba_distances._lcss_numba import _sequence_cost_matrix
+    from sktime.dists_kernels._numba_distances._msm_numba import (
+        _cost_matrix as msm_cm,
+    )
+    from sktime.dists_kernels._numba_distances._twe_numba import _twe_cost_matrix
+    from sktime.dists_kernels._numba_distances._wdtw_numba import _weighted_cost_matrix
+
+    rng = np.random.default_rng(123)
+    x_u = rng.standard_normal((1, 25))
+    y_u = rng.standard_normal((1, 25))
+    x_m = rng.standard_normal((4, 20))
+    y_m = rng.standard_normal((4, 20))
+
+    # Custom bounding matrix with interior holes
+    bm_u = np.full((25, 25), np.inf)
+    for i in range(25):
+        bm_u[i, max(0, i - 4) : min(25, i + 5)] = 0.0
+    bm_u[10, 10:15] = np.inf
+    bm_u[18, 16:20] = np.inf
+
+    bm_m = np.zeros((20, 20))
+    bm_m[5, 3:8] = np.inf
+    bm_m[12, 10:15] = np.inf
+
+    bm_m_twe = np.zeros((21, 21))
+    bm_m_twe[5, 3:8] = np.inf
+    bm_m_twe[12, 10:15] = np.inf
+
+    np.testing.assert_allclose(
+        distance(x_u, y_u, metric="dtw", bounding_matrix=bm_u),
+        dtw_cm(x_u, y_u, bm_u)[-1, -1],
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_m, y_m, metric="dtw", bounding_matrix=bm_m),
+        dtw_cm(x_m, y_m, bm_m)[-1, -1],
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_u, y_u, metric="wdtw", g=0.05, bounding_matrix=bm_u),
+        _weighted_cost_matrix(x_u, y_u, bm_u, 0.05)[-1, -1],
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_u, y_u, metric="msm", c=0.5, bounding_matrix=bm_u),
+        msm_cm(x_u, y_u, bm_u, 0.5)[-1, -1],
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_u, y_u, metric="edr", epsilon=0.5, bounding_matrix=bm_u),
+        _edr_cost_matrix(x_u, y_u, bm_u, 0.5)[-1, -1] / 25.0,
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_u, y_u, metric="lcss", epsilon=0.5, bounding_matrix=bm_u),
+        1.0 - _sequence_cost_matrix(x_u, y_u, bm_u, 0.5)[-1, -1] / 25.0,
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_u, y_u, metric="erp", g=0.0, bounding_matrix=bm_u),
+        _erp_cost_matrix(x_u, y_u, bm_u, 0.0)[-1, -1],
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        distance(x_m, y_m, metric="twe", bounding_matrix=bm_m_twe),
+        _twe_cost_matrix(x_m, y_m, bm_m_twe, 1.0, 0.001, 2)[-1, -1],
+        rtol=1e-13,
+    )
+
+    # Pairwise consistency across bounding modes
+    X_batch = rng.standard_normal((8, 3, 20))
+    for metric in ["dtw", "ddtw", "wdtw", "wddtw", "edr", "lcss", "erp", "twe"]:
+        for kw in [{}, {"window": 0.2}, {"itakura_max_slope": 0.5}]:
+            pw_sym = pairwise_distance(X_batch, metric=metric, **kw)
+            for i in range(8):
+                for j in range(i + 1, 8):
+                    d_ij = distance(X_batch[i], X_batch[j], metric=metric, **kw)
+                    np.testing.assert_allclose(pw_sym[i, j], d_ij, rtol=1e-13)
+                    np.testing.assert_allclose(pw_sym[j, i], d_ij, rtol=1e-13)

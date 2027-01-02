@@ -184,28 +184,114 @@ class _EdrDistance(NumbaDistance):
             If the itakura_max_slope is not a float or int.
             If epsilon is not a float.
         """
-        from sktime.dists_kernels._numba_distances._edr_numba import _edr_cost_matrix
+        from sktime.dists_kernels._numba_distances._edr_numba import (
+            _arrays_equal_2d,
+            _edr_distance,
+            _edr_distance_nobound,
+        )
         from sktime.dists_kernels._numba_distances.lower_bounding import (
-            resolve_bounding_matrix,
+            resolve_bounding_spec,
         )
         from sktime.utils.numba.njit import njit
 
-        _bounding_matrix = resolve_bounding_matrix(
+        if epsilon is not None and not isinstance(epsilon, float):
+            raise ValueError("The value of epsilon must be a float.")
+
+        _bounding_matrix, _row_start, _row_end, _has_holes = resolve_bounding_spec(
             x, y, window, itakura_max_slope, bounding_matrix
+        )
+        _has_eps = epsilon is not None
+        _eps_val = 0.0 if epsilon is None else float(epsilon)
+
+        if _row_start.shape[0] == 0:
+
+            @njit(cache=True)
+            def numba_edr_distance(_x: np.ndarray, _y: np.ndarray) -> float:
+                if _arrays_equal_2d(_x, _y):
+                    return 0.0
+                if _has_eps:
+                    _epsilon = _eps_val
+                else:
+                    _epsilon = max(np.std(_x), np.std(_y)) / 4
+                return _edr_distance_nobound(_x, _y, _epsilon)
+
+            return numba_edr_distance
+
+        @njit(cache=True)
+        def numba_edr_distance(_x: np.ndarray, _y: np.ndarray) -> float:
+            if _arrays_equal_2d(_x, _y):
+                return 0.0
+            if _has_eps:
+                _epsilon = _eps_val
+            else:
+                _epsilon = max(np.std(_x), np.std(_y)) / 4
+            return _edr_distance(
+                _x, _y, _row_start, _row_end, _bounding_matrix, _has_holes, _epsilon
+            )
+
+        return numba_edr_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        epsilon: float = None,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar EDR distance directly via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._edr_numba import (
+            _arrays_equal_2d,
+            _edr_distance,
+            _edr_distance_nobound,
+        )
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
         )
 
         if epsilon is not None and not isinstance(epsilon, float):
             raise ValueError("The value of epsilon must be a float.")
 
-        @njit(cache=True)
-        def numba_edr_distance(_x: np.ndarray, _y: np.ndarray) -> float:
-            if np.array_equal(_x, _y):
-                return 0.0
-            if epsilon is None:
-                _epsilon = max(np.std(_x), np.std(_y)) / 4
-            else:
-                _epsilon = epsilon
-            cost_matrix = _edr_cost_matrix(_x, _y, _bounding_matrix, _epsilon)
-            return float(cost_matrix[-1, -1] / max(_x.shape[1], _y.shape[1]))
+        if _arrays_equal_2d(x, y):
+            return np.float64(0.0)
 
-        return numba_edr_distance
+        _eps = max(np.std(x), np.std(y)) / 4 if epsilon is None else epsilon
+
+        if window is None and itakura_max_slope is None and bounding_matrix is None:
+            return _edr_distance_nobound(x, y, _eps)
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x, y, window, itakura_max_slope, bounding_matrix
+        )
+        return _edr_distance(x, y, _rs, _re, _bm, _hh, _eps)
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        epsilon: float = None,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise EDR distance matrix via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import _pairwise_edr
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if epsilon is not None and not isinstance(epsilon, float):
+            raise ValueError("The value of epsilon must be a float.")
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x[0], y[0], window, itakura_max_slope, bounding_matrix
+        )
+        _use_default = epsilon is None
+        _eps_val = 0.0 if _use_default else float(epsilon)
+        return _pairwise_edr(
+            x, y, symmetric, _rs, _re, _bm, _hh, _eps_val, _use_default
+        )

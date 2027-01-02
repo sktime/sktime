@@ -256,3 +256,81 @@ def numba_create_bounding_matrix(
         bounding_matrix = no_bounding(x, y)
 
     return bounding_matrix
+
+
+@njit(cache=True)
+def _extract_row_bounds(bounding_matrix: np.ndarray):
+    """Extract per-row finite [start, end) column bounds from a bounding matrix.
+
+    Parameters
+    ----------
+    bounding_matrix : np.ndarray of shape (x_size, y_size)
+        Bounding matrix where finite entries are in-bound and non-finite entries
+        are out-of-bound.
+
+    Returns
+    -------
+    row_start : np.ndarray of int64, shape (x_size,)
+        First finite column index per row (or y_size if the row has no finite entries).
+    row_end : np.ndarray of int64, shape (x_size,)
+        One past the last finite column index per row (or 0 if none exist).
+    has_holes : bool
+        True if any row contains a non-finite cell strictly between its first and
+        last finite cells.
+    """
+    x_size = bounding_matrix.shape[0]
+    y_size = bounding_matrix.shape[1]
+    row_start = np.empty(x_size, dtype=np.int64)
+    row_end = np.empty(x_size, dtype=np.int64)
+    has_holes = False
+    for i in range(x_size):
+        j0 = y_size
+        j1 = 0
+        for j in range(y_size):
+            if np.isfinite(bounding_matrix[i, j]):
+                if j0 == y_size:
+                    j0 = j
+                elif j > j0 and not np.isfinite(bounding_matrix[i, j - 1]):
+                    has_holes = True
+                j1 = j + 1
+        row_start[i] = j0
+        row_end[i] = j1
+    return row_start, row_end, has_holes
+
+
+@njit(cache=True)
+def _sakoe_chiba_bounds(x_size: int, y_size: int, window: float):
+    """Compute Sakoe-Chiba per-row [start, end) column bounds in O(x_size) memory."""
+    if window < 0 or window > 1:
+        raise ValueError("Window must between 0 and 1")
+
+    row_start = np.empty(x_size, dtype=np.int64)
+    row_end = np.empty(x_size, dtype=np.int64)
+    if x_size == 0 or y_size == 0:
+        return row_start, row_end
+
+    radius = ((x_size / 100) * window) * 100
+    xp = np.empty(2, dtype=np.float64)
+    xp[0] = 0.0
+    xp[1] = float(x_size - 1)
+
+    fp_u = np.empty(2, dtype=np.float64)
+    fp_u[0] = 0.0 - radius
+    fp_u[1] = y_size - radius - 1
+
+    fp_l = np.empty(2, dtype=np.float64)
+    fp_l[0] = 0.0 + radius
+    fp_l[1] = y_size + radius - 1
+
+    xs = np.arange(x_size, dtype=np.float64)
+    x_upper = np.interp(xs, xp, fp_u)
+    x_lower = np.interp(xs, xp, fp_l)
+
+    last_y = y_size - 1
+    for i in range(x_size):
+        uy = max(0, min(last_y, math.ceil(x_upper[i])))
+        ly = max(0, min(last_y, math.floor(x_lower[i])))
+        row_start[i] = uy
+        row_end[i] = ly + 1
+
+    return row_start, row_end

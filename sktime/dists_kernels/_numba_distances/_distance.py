@@ -1962,11 +1962,18 @@ def distance(
     _x = to_numba_timeseries(x)
     _y = to_numba_timeseries(y)
 
-    _metric_callable = _resolve_metric_to_factory(
-        metric, _x, _y, _METRIC_INFOS, **kwargs
-    )
-
-    res = _metric_callable(_x, _y)
+    _dist_instance = _resolve_dist_instance(metric, _x, _y, _METRIC_INFOS, **kwargs)
+    if (
+        _dist_instance is not None
+        and hasattr(_dist_instance, "distance")
+        and _dist_instance.distance_factory in _BUILTIN_DISTANCE_FACTORY_MAP
+    ):
+        res = _dist_instance.distance(_x, _y, **kwargs)
+    else:
+        _metric_callable = _resolve_metric_to_factory(
+            metric, _x, _y, _METRIC_INFOS, **kwargs
+        )
+        res = _metric_callable(_x, _y)
 
     if isinstance(res, float) and not isinstance(res, np.float64):
         res = np.float64(res)
@@ -2149,6 +2156,15 @@ def pairwise_distance(
         y = x
     _y = _make_3d_series(y)
     symmetric = np.array_equal(_x, _y)
+    _dist_instance = _resolve_dist_instance(
+        metric, _x[0], _y[0], _METRIC_INFOS, **kwargs
+    )
+    if (
+        _dist_instance is not None
+        and hasattr(_dist_instance, "pairwise_distance")
+        and _dist_instance.distance_factory in _BUILTIN_DISTANCE_FACTORY_MAP
+    ):
+        return _dist_instance.pairwise_distance(_x, _y, symmetric, **kwargs)
     _metric_callable = _resolve_metric_to_factory(
         metric, _x[0], _y[0], _METRIC_INFOS, **kwargs
     )
@@ -2406,6 +2422,10 @@ _METRIC_ALIAS = {alias: info for info in _METRIC_INFOS for alias in info.aka}
 _METRIC_CALLABLES = {info.canonical_name: info.dist_func for info in _METRIC_INFOS}
 DISTANCES_SUPPORTED = list(_METRICS.keys())
 _METRICS_NAMES = DISTANCES_SUPPORTED
+
+_BUILTIN_DISTANCE_FACTORY_MAP = {
+    info.dist_instance.distance_factory: info.dist_instance for info in _METRIC_INFOS
+}
 
 ALL_DISTANCES = (
     ddtw_distance,
