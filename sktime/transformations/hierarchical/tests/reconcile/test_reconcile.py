@@ -131,3 +131,22 @@ def test_optimal_reconciliation_ols():
     S = _create_summing_matrix_from_index(y.index.droplevel(-1).unique())
     projection = S.T @ diff.droplevel(-1)
     assert np.allclose(projection, 0, atol=1e-10)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(OptimalReconciler),
+    reason="run test only if class has changed and softdeps are present",
+)
+def test_optimal_reconciliation_multiple_timepoints():
+    """A shared projection must give the same result as reconciling each date."""
+    y = _generate_hier_data(flatten_single_levels=True, no_levels=2)
+    dates = y.index.get_level_values(-1).unique()[:3]
+    y = y.loc[y.index.get_level_values(-1).isin(dates)].sort_index()
+    reconciler = OptimalReconciler("ols").fit(y)
+    forecasts = y + np.random.default_rng(42).normal(size=y.shape)
+    actual = reconciler.inverse_transform(forecasts)
+
+    for date in dates:
+        mask = forecasts.index.get_level_values(-1) == date
+        expected = reconciler.inverse_transform(forecasts.loc[mask])
+        assert_frame_equal(actual.loc[mask], expected)
