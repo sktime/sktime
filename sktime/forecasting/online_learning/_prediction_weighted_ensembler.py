@@ -261,6 +261,42 @@ class NNLSEnsemble(_PredictionWeightedEnsembler):
         number of estimators
     loss_func : function
         loss function which follows sklearn.metrics API, for updating weights
+
+    Examples
+    --------
+    Weights can be computed directly from an array of forecasts, with one row per
+    estimator and one column per time point. Here, the true values are exactly
+    0.25 times the first forecast plus 0.75 times the second:
+
+    >>> import numpy as np
+    >>> from sktime.forecasting.online_learning import NNLSEnsemble
+    >>> y_pred = np.array([[1.0, 2.0, 3.0], [5.0, 2.0, 7.0]])
+    >>> y_true = np.array([4.0, 2.0, 6.0])
+    >>> ensemble = NNLSEnsemble(n_estimators=2)
+    >>> ensemble.update(y_pred, y_true)
+    >>> ensemble.weights.round(2).tolist()
+    [0.25, 0.75]
+
+    Typical use is inside ``OnlineEnsembleForecaster``, where the weights are
+    refitted whenever ``update`` is called with new observations:
+
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.naive import NaiveForecaster
+    >>> from sktime.forecasting.online_learning import OnlineEnsembleForecaster
+    >>> from sktime.split import temporal_train_test_split
+    >>> y_train, y_new = temporal_train_test_split(load_airline(), test_size=12)
+    >>> forecaster = OnlineEnsembleForecaster(
+    ...     forecasters=[
+    ...         ("seasonal", NaiveForecaster(strategy="last", sp=12)),
+    ...         ("mean", NaiveForecaster(strategy="mean", window_length=12)),
+    ...     ],
+    ...     ensemble_algorithm=NNLSEnsemble(n_estimators=2),
+    ... )
+    >>> forecaster.fit(y_train, fh=[1, 2, 3])
+    OnlineEnsembleForecaster(...)
+    >>> forecaster.update(y_new)
+    OnlineEnsembleForecaster(...)
+    >>> y_pred = forecaster.predict()
     """
 
     _tags = {
