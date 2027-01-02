@@ -134,3 +134,63 @@ def test_expanding_greedy_splitter_forecast_horizon():
     _ = list(cv_float_test.split(ts))  # Call split to should initialize fh
     assert len(cv_float_test.fh) == 2
     assert all(cv_float_test.fh == np.array([1, 2]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingGreedySplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("test_size", [4, 0.4])
+def test_expanding_greedy_splitter_skips_empty_train_folds(test_size):
+    """Test that folds without training data are skipped if y is too short."""
+    y = np.arange(10)
+    cv = ExpandingGreedySplitter(test_size=test_size, folds=5)
+
+    splits = [(trn.tolist(), tst.tolist()) for trn, tst in cv.split(y)]
+
+    assert splits == [
+        ([0, 1], [2, 3, 4, 5]),
+        ([0, 1, 2, 3, 4, 5], [6, 7, 8, 9]),
+    ]
+    assert cv.get_n_splits(y) == 2
+
+
+def _make_unequal_panel_index(*lengths):
+    """Make panel index with instances of the given lengths."""
+    return pd.MultiIndex.from_tuples(
+        [(inst, time) for inst, n in enumerate(lengths) for time in range(n)],
+        names=["instance", "time"],
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingGreedySplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_expanding_greedy_splitter_unequal_panel_float_test_size():
+    """Test that folds stay aligned across instances if some folds are skipped."""
+    y = _make_unequal_panel_index(3, 10)
+    cv = ExpandingGreedySplitter(test_size=0.4, folds=5)
+
+    splits = [(y[trn].tolist(), y[tst].tolist()) for trn, tst in cv.split(y)]
+
+    assert len(splits) == cv.get_n_splits(y) == 2
+
+    # the final fold must contain the final test window of every instance
+    last_train, last_test = splits[-1]
+    assert last_train == [(0, 0)] + [(1, t) for t in range(6)]
+    assert last_test == [(0, 1), (0, 2)] + [(1, t) for t in range(6, 10)]
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ExpandingGreedySplitter),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("test_size", [2, 0.6])
+def test_expanding_greedy_splitter_panel_without_valid_folds(test_size):
+    """Test that no folds are returned if all instances are too short."""
+    y = _make_unequal_panel_index(2, 2)
+    cv = ExpandingGreedySplitter(test_size=test_size, folds=5)
+
+    assert list(cv.split(y)) == []
+    assert cv.get_n_splits(y) == 0

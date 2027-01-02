@@ -42,7 +42,8 @@ class ExpandingGreedySplitter(BaseSplitter):
             Cave: not the ``loc`` proportion between start and end locations,
             but a proportion of total number of consecutive ``iloc`` indices.
     folds : int, default = 5
-        The number of folds.
+        The maximum number of folds. Folds without any training data are skipped,
+        so fewer folds are returned if the time series is too short.
     step_length : int, optional
         The number of steps advanced for each fold. Defaults to ``test_size``.
 
@@ -74,29 +75,29 @@ class ExpandingGreedySplitter(BaseSplitter):
 
         super().__init__()
 
-    def __dynamic_tags__(self):
-        """Dynamic tag setter logic for setting tag values conditional on parameters.
-
-        This method should be used for setting dynamic tags only.
-        """
-        # no algorithm implemented that is faster for float than naive iteration
-        if isinstance(self.test_size, float):
-            self.set_tags(**{"split_hierarchical": False})
-
     def _split(self, y: pd.Index):
         test_size = self.test_size
 
+        if isinstance(y, pd.MultiIndex):
+            instance_levels = list(range(y.nlevels - 1))
+            groups = pd.Series(index=y, dtype="float64").groupby(level=instance_levels)
+            # length of the instance that each row belongs to
+            n_timepoints = groups.transform("size").to_numpy()
+            reverse_idx = n_timepoints - groups.cumcount().to_numpy() - 1
+        else:
+            n_timepoints = len(y)
+            reverse_idx = np.arange(len(y))[::-1]
+
         if isinstance(test_size, float):
-            _test_size = int(np.ceil(len(y) * test_size))
-            self.fh = np.arange(_test_size) + 1
+            # for panel data, this is an array, as test size depends on instance length
+            _test_size = np.ceil(n_timepoints * test_size).astype(int)
+            if isinstance(y, pd.MultiIndex):
+                fh_length = int(np.ceil(groups.size().iloc[-1] * test_size))
+            else:
+                fh_length = _test_size
+            self.fh = np.arange(fh_length) + 1
         else:
             _test_size = test_size
-
-        if isinstance(y, pd.MultiIndex):
-            groups = pd.Series(index=y, dtype="float64").groupby(y.names[:-1])
-            reverse_idx = groups.transform("size") - groups.cumcount() - 1
-        else:
-            reverse_idx = np.arange(len(y))[::-1]
 
         step_length = self.step_length or _test_size
 
@@ -107,7 +108,10 @@ class ExpandingGreedySplitter(BaseSplitter):
             tst_indices = np.flatnonzero(
                 (reverse_idx < trn_end) & (reverse_idx >= tst_end)
             )
-            yield trn_indices, tst_indices
+
+            # skip folds without training data, these occur if y is too short
+            if len(trn_indices) > 0:
+                yield trn_indices, tst_indices
 
     def _fh(self):
         """Forecasting horizon, in integer resp array of integer, relative to cutoff.
