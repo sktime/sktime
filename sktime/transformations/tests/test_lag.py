@@ -136,3 +136,66 @@ def test_lag_fit_transform_column_names(X, index_out, lags):
 
     elif isinstance(Xt, pd.Series):
         assert Xt.name is None
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(Lag),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_lag_fast_paths_and_remember_data():
+    """Verify fast paths across RangeIndex, DatetimeIndex, large lags, and DST."""
+    rng = np.random.default_rng(123)
+    idx = pd.RangeIndex(10, 40, 1)
+    df = pd.DataFrame(
+        {"a": rng.standard_normal(len(idx)), "b": rng.standard_normal(len(idx))},
+        index=idx,
+    )
+
+    # Positive, negative, zero, and out-of-range lags on integer RangeIndex
+    for lags in [[1, 2, 5], [-3, 0, 4], [50], [-50]]:
+        for index_out in ["original", "extend", "shift"]:
+            for rem in [True, False]:
+                t = Lag(lags=lags, index_out=index_out, remember_data=rem)
+                Xt = t.fit_transform(df)
+                if index_out == "original":
+                    assert Xt.index.equals(df.index)
+
+    # Duplicate lags via _transform directly (fit_transform rejects duplicate cols)
+    Xt_dup = Lag(lags=[1, 1], index_out="extend", remember_data=False)._transform(df)
+    assert Xt_dup.shape == (len(df) + 1, 4)
+
+    # fit -> transform with disjoint remembered history (RangeIndex)
+    t_rem = Lag(lags=[1, 2, 5], index_out="extend", remember_data=True)
+    Xt_rem = t_rem.fit(df.iloc[:10]).transform(df.iloc[10:])
+    assert Xt_rem.index[0] == df.index[10]
+    np.testing.assert_array_equal(Xt_rem["lag_2__a"].iloc[:8], df["a"].iloc[8:16])
+
+    # Fixed-tick DatetimeIndex (tz-naive and tz-aware)
+    dti = pd.date_range("2020-01-01", periods=40, freq="h")
+    df_dt = pd.DataFrame(
+        {"a": rng.standard_normal(40), "b": rng.standard_normal(40)}, index=dti
+    )
+    for index_out in ["original", "extend"]:
+        Xt_dt = Lag(
+            lags=[1, 3, -2], index_out=index_out, remember_data=False
+        ).fit_transform(df_dt)
+        assert Xt_dt.shape[1] == 6
+        if index_out == "original":
+            assert Xt_dt.index.equals(dti)
+            assert Xt_dt["lag_1__a"].iloc[0:1].isna().all()
+            np.testing.assert_array_equal(
+                Xt_dt["lag_1__a"].iloc[1:], df_dt["a"].iloc[:-1]
+            )
+        else:
+            assert Xt_dt.index[0] == dti[0] - pd.Timedelta(hours=2)
+            assert Xt_dt.index[-1] == dti[-1] + pd.Timedelta(hours=3)
+
+    # Calendar-day tz-aware DatetimeIndex crossing DST must preserve wall-clock shift
+    dti_dst = pd.date_range("2020-03-06", periods=20, freq="D", tz="US/Eastern")
+    df_dst = pd.DataFrame({"a": np.arange(20, dtype=float)}, index=dti_dst)
+    Xt_dst = Lag(lags=[1, 2], index_out="original", remember_data=False).fit_transform(
+        df_dst
+    )
+    assert Xt_dst.index.equals(dti_dst)
+    assert Xt_dst["lag_1__a"].iloc[0:1].isna().all()
+    np.testing.assert_array_equal(Xt_dst["lag_1__a"].iloc[1:], df_dst["a"].iloc[:-1])
