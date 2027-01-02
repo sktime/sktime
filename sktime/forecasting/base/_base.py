@@ -2190,7 +2190,17 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             new_index = self._drop_promoted_index_levels(y_pred.index)
             if new_index is not y_pred.index:
                 if hasattr(y_pred, "set_params"):
-                    y_pred = y_pred.set_params(index=new_index)
+                    # sample-based distributions, e.g., Empirical, have parameters with
+                    # a sample level in front of the index levels, relabel these too
+                    n_levels = y_pred.index.nlevels
+                    dummy_levels = list(range(1, n_levels - new_index.nlevels + 1))
+                    sample_params = {
+                        name: value.droplevel(dummy_levels)
+                        for name, value in y_pred.get_params(deep=False).items()
+                        if isinstance(value, (pd.DataFrame, pd.Series))
+                        and value.index.nlevels == n_levels + 1
+                    }
+                    y_pred = y_pred.set_params(index=new_index, **sample_params)
                 else:
                     y_pred.index = new_index
         return y_pred

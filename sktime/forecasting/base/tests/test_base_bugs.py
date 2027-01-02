@@ -594,3 +594,67 @@ def test_forecaster_higher_scitype_coercion_edge_cases():
     assert list(pred_dist.index) == list(idx_new)
     np.testing.assert_allclose(pred_dist.mean().values.ravel(), [6.0, 6.0])
     np.testing.assert_allclose(pred_dist.var().values.ravel(), [4.0, 4.0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.forecasting.base")
+    or not _check_soft_dependencies("skpro", severity="none"),
+    reason="run only if base module has changed and skpro is available",
+)
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("input_scitype", ["Series", "Panel"])
+def test_forecaster_higher_scitype_coercion_empirical(input_scitype, weighted):
+    """Regression test for #7093: Empirical samples are relabelled with the index."""
+    import numpy as np
+    import pandas as pd
+    from skpro.distributions import Empirical
+
+    from sktime.forecasting.base import BaseForecaster
+    from sktime.utils._testing.panel import _make_panel
+
+    class _HierEmpirical(BaseForecaster):
+        _tags = {
+            "capability:exogenous": False,
+            "capability:pred_int": True,
+            "requires-fh-in-fit": False,
+            "y_inner_mtype": "pd_multiindex_hier",
+        }
+
+        def _fit(self, y, X=None, fh=None):
+            self._inner_y = y
+            return self
+
+        def _predict_proba(self, fh, X=None, marginal=True):
+            instances = self._inner_y.index.droplevel(-1).unique()
+            times = fh.to_absolute_index(self.cutoff)
+            idx = pd.MultiIndex.from_tuples(
+                [(*inst, t) for inst in instances for t in times],
+                names=self._inner_y.index.names,
+            )
+            center = pd.DataFrame(
+                {col: np.arange(float(len(idx))) for col in self._inner_y}, index=idx
+            )
+            spl = pd.concat([center - 1, center + 1], keys=[0, 1])
+            weights = None
+            if weighted:
+                weights = pd.Series(np.repeat([0.25, 0.75], len(idx)), index=spl.index)
+            return Empirical(spl, weights=weights, index=idx, columns=center.columns)
+
+    if input_scitype == "Series":
+        idx = pd.period_range("2020-01", periods=6, freq="M")
+        y = pd.Series(np.arange(6.0), index=idx, name="target")
+        expected_idx = pd.period_range("2020-07", periods=2, freq="M")
+    else:
+        y = _make_panel(n_instances=2, n_timepoints=6, random_state=42)
+        instances = y.index.get_level_values(0).unique()
+        last_t = y.index.get_level_values(-1).max()
+        expected_idx = pd.MultiIndex.from_product([instances, [last_t + 1, last_t + 2]])
+
+    pred_dist = _HierEmpirical().fit(y, fh=[1, 2]).predict_proba()
+    pred_mean = pred_dist.mean()
+
+    assert list(pred_dist.index) == list(expected_idx)
+    assert list(pred_mean.index) == list(expected_idx)
+    expected_mean = np.arange(float(len(expected_idx))) + (0.5 if weighted else 0.0)
+    np.testing.assert_allclose(pred_mean.to_numpy().ravel(), expected_mean)
+    assert list(pred_dist.quantile([0.5]).index) == list(expected_idx)
