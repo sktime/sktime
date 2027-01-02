@@ -6,22 +6,24 @@ __author__ = ["johannvk"]
 
 import numpy as np
 
+from sktime.detection._utils import col_cumsum
 from sktime.detection.costs._base import BaseCost
 
 
 def _rank_cost(segment_starts, segment_ends, centered_data_ranks, pinv_rank_cov):
     """Compute the rank cost for segments."""
+    if len(segment_starts) == 0:
+        return np.zeros(0, dtype=np.float64)
+
     n_samples = centered_data_ranks.shape[0]
-    costs = np.zeros(len(segment_starts))
     normalization_constant = 4.0 / np.square(n_samples)
 
-    for i in range(len(segment_starts)):
-        start, end = segment_starts[i], segment_ends[i]
-        mean_ranks = np.mean(centered_data_ranks[start:end], axis=0)
-        rank_score = (end - start) * (mean_ranks.T @ pinv_rank_cov @ mean_ranks)
-        costs[i] = -rank_score * normalization_constant
-
-    return costs
+    cumsum_ranks = col_cumsum(centered_data_ranks, init_zero=True)
+    lengths = (segment_ends - segment_starts).astype(np.float64)
+    sum_ranks = cumsum_ranks[segment_ends] - cumsum_ranks[segment_starts]
+    mean_ranks = sum_ranks / lengths[:, np.newaxis]
+    rank_scores = lengths * np.sum((mean_ranks @ pinv_rank_cov) * mean_ranks, axis=1)
+    return -rank_scores * normalization_constant
 
 
 def _compute_ranks_and_pinv_cdf_cov(X):
