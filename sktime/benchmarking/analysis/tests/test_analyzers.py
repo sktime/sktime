@@ -228,6 +228,45 @@ def test_nemenyi_evaluator():
     assert out.shape == (3, 3)
 
 
+@pytest.mark.skipif(
+    not _check_soft_dependencies("scikit_posthocs", severity="none"),
+    reason="scikit_posthocs not installed",
+)
+def test_nemenyi_compares_within_datasets():
+    """NemenyiTest ranks within datasets, so the scale of a dataset has no effect."""
+    from scipy.stats import studentized_range
+
+    # model_A is always best and model_C always worst, so the ranks are 1, 2, 3
+    n_models, n_datasets = 3, 20
+    scale = np.geomspace(1, 1000, n_datasets)
+    scores = {"model_A": scale, "model_B": 1.1 * scale, "model_C": 1.2 * scale}
+    out = NemenyiTest().evaluate(_make_results_df(scores))
+
+    # Demsar (2006): rank difference divided by its standard error
+    # older versions of scikit_posthocs approximate the p-value
+    se = np.sqrt(n_models * (n_models + 1) / (6 * n_datasets))
+    expected = studentized_range.sf(np.sqrt(2) / se, n_models, np.inf)
+    assert np.isclose(out.loc["model_A", "model_B"], expected, rtol=0.01)
+    assert np.isclose(out.loc["model_B", "model_C"], expected, rtol=0.01)
+    assert out.loc["model_A", "model_C"] < out.loc["model_A", "model_B"] < 0.01
+
+
+@pytest.mark.skipif(
+    not _check_soft_dependencies("scikit_posthocs", severity="none"),
+    reason="scikit_posthocs not installed",
+)
+@pytest.mark.parametrize("name", ["block_ids", "blocks", "groups", "y"])
+def test_nemenyi_any_model_name(name):
+    """Model names that scikit_posthocs uses as column names give the same result."""
+    scores = np.random.default_rng(0).normal(size=(3, 12))
+    expected = NemenyiTest().evaluate(_make_results_df(dict(zip("abc", scores))))
+    out = NemenyiTest().evaluate(
+        _make_results_df(dict(zip([name, "z1", "z2"], scores)))
+    )
+    assert list(out.index) == list(out.columns) == [name, "z1", "z2"]
+    np.testing.assert_allclose(out, expected)
+
+
 def test_nemenyi_missing_dependency_raises():
     """NemenyiTest raises a clean error if scikit_posthocs is missing."""
     if _check_soft_dependencies("scikit_posthocs", severity="none"):
