@@ -18,7 +18,7 @@ class Macroeconomic(_ForecastingDatasetFromLoader):
     -----
     This dataset contains US Macroeconomic Data from 1959Q1 to 2009Q3.
 
-    Dimensionality:     multivariate, 14
+    Dimensionality:     multivariate, 12
     Series length:      203
     Frequency:          Quarterly
     Number of cases:    1
@@ -52,7 +52,7 @@ class Macroeconomic(_ForecastingDatasetFromLoader):
         "n_timepoints_train": 0,
         "n_timepoints_test": 0,
         "frequency": "Q",
-        "n_dimensions": 14,
+        "n_dimensions": 12,
         "n_panels": 1,
         "n_hierarchy_levels": 0,
     }

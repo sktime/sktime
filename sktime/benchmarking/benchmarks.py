@@ -90,7 +90,14 @@ def _coerce_estimator_and_id(estimators, estimator_id=None):
     if isinstance(estimators, dict):
         return estimators
     elif isinstance(estimators, list):
-        return {estimator.__class__.__name__: estimator for estimator in estimators}
+        # Build a dict with unique IDs so later estimators of the same class
+        # are not silently overwritten.
+        result = {}
+        for est in estimators:
+            base_id = est.__class__.__name__
+            unique_id = _make_strings_unique(list(result.keys()), base_id)
+            result[unique_id] = est
+        return result
     elif _is_initialised_estimator(estimators):
         estimator_id = estimator_id or estimators.__class__.__name__
         return {estimator_id: estimators}
@@ -382,6 +389,14 @@ class BaseBenchmark:
         estimator_id : str, optional (default=None)
             Identifier for estimator. If none given then uses estimator's class name.
         """
+        # Lists of estimators are registered one-by-one so that identical class
+        # names receive the usual unique suffix and warning. Using a dict keyed
+        # by class name would silently drop all but the last estimator.
+        if isinstance(estimator, list):
+            for est in estimator:
+                self._add_estimator(est, estimator_id)
+            return
+
         estimators = _coerce_estimator_and_id(estimator, estimator_id)
         for estimator_id, estimator in estimators.items():
             self._add_estimator(estimator, estimator_id)

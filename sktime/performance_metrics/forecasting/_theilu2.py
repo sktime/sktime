@@ -202,9 +202,13 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
         if eps is None:
             eps = np.finfo(np.float64).eps
 
-        y_true_vals = y_true.values
-        y_pred_vals = y_pred.values
+        # Cast to float64 to avoid integer overflow when squaring large errors
+        # (e.g. int32 inputs with |error| > ~46340).
+        y_true_vals = y_true.values.astype(np.float64, copy=False)
+        y_pred_vals = y_pred.values.astype(np.float64, copy=False)
         y_naive = self._build_naive_pred(y_true, y_train)
+        if y_naive is not None:
+            y_naive = np.asarray(y_naive, dtype=np.float64)
 
         # MSE of forecast
         sqe_forecast = (y_true_vals - y_pred_vals) ** 2
@@ -256,9 +260,13 @@ class TheilU2(_ScaledMetricTags, BaseForecastingErrorMetric):
             eps = np.finfo(np.float64).eps
 
         n = y_true.shape[0]
-        y_true_vals = y_true.values
-        y_pred_vals = y_pred.values
+        # Cast to float64 to avoid integer overflow when squaring large errors
+        # (e.g. int32 inputs with |error| > ~46340).
+        y_true_vals = y_true.values.astype(np.float64, copy=False)
+        y_pred_vals = y_pred.values.astype(np.float64, copy=False)
         y_naive = self._build_naive_pred(y_true, y_train)
+        if y_naive is not None:
+            y_naive = np.asarray(y_naive, dtype=np.float64)
 
         sqe_forecast = (y_true_vals - y_pred_vals) ** 2
         sqe_forecast_df = pd.DataFrame(
