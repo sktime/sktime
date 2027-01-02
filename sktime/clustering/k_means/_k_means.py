@@ -186,16 +186,9 @@ class TimeSeriesKMeans(BaseTimeSeriesLloyds):
             curr_indexes = np.where(assignment_indexes == i)[0]
 
             if self.averaging_method == "dba":
-                distance_matrix = np.zeros((len(curr_indexes), len(curr_indexes)))
-                for j in range(len(curr_indexes)):
-                    curr_j = curr_indexes[j]
-                    for k in range(len(curr_indexes)):
-                        distance_matrix[j, k] = self._precomputed_pairwise[
-                            curr_j, curr_indexes[k]
-                        ]
-
+                # Select both axes in the same order as the series passed to DBA.
                 self._average_params["precomputed_medoids_pairwise_distance"] = (
-                    distance_matrix
+                    self._precomputed_pairwise[np.ix_(curr_indexes, curr_indexes)]
                 )
 
             result = self._averaging_method(X[curr_indexes], **self._average_params)
