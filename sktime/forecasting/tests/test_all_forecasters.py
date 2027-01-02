@@ -789,13 +789,13 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         f.fit(y_train, fh=FH0)
         assert len(f._y) > 0
 
-        # check data pointers
-        np.testing.assert_array_equal(f._y.index, y_train.index)
+        # check data pointers (use time level when y was coerced to higher scitype)
+        np.testing.assert_array_equal(f._y.index.get_level_values(-1), y_train.index)
 
         # check that _y and cutoff is updated during update
         f.update(y_test, update_params=False)
         np.testing.assert_array_equal(
-            f._y.index, np.append(y_train.index, y_test.index)
+            f._y.index.get_level_values(-1), np.append(y_train.index, y_test.index)
         )
 
     def test_update_with_exogenous_variables(
@@ -850,8 +850,10 @@ class TestAllForecasters(ForecasterFixtureGenerator, QuickTester):
         object_instance.fit(y_train, fh=FH0)
         object_instance.fit(y_train[3:], fh=FH0)
         # using np.squeeze to make the test flexible to shape differences like
-        # (50,) and (50, 1)
-        assert np.all(np.squeeze(object_instance._y) == np.squeeze(y_train[3:]))
+        # (50,) and (50, 1), and values when y was coerced to a higher scitype
+        np.testing.assert_array_equal(
+            np.squeeze(object_instance._y), np.squeeze(y_train[3:])
+        )
 
     def test_cur_y_when_refitting(self, object_instance, n_columns):
         """Test that ``_cur_y`` is replaced when forecaster is refitted."""

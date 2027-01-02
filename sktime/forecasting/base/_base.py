@@ -65,6 +65,7 @@ from sktime.datatypes import (
     update_data,
 )
 from sktime.datatypes._dtypekind import DtypeKind
+from sktime.datatypes._series_as_panel import convert_to_scitype
 from sktime.forecasting.base._fh import ForecastingHorizon
 from sktime.utils.datetime import _shift
 from sktime.utils.validation.forecasting import check_alpha, check_cv, check_fh, check_X
@@ -80,6 +81,26 @@ def _coerce_to_list(obj):
         return [obj]
     else:
         return obj
+
+
+def _scitype_A_higher_B(scitype_a, scitype_b):
+    """Compare two time series scitypes regarding complexity."""
+    if scitype_a == "Series":
+        return False
+    if scitype_a == "Panel" and scitype_b == "Series":
+        return True
+    if scitype_a == "Hierarchical" and scitype_b != "Hierarchical":
+        return True
+    return False
+
+
+def _get_higher_scitype(input_scitype, inner_scitypes):
+    """Return lowest scitype in inner_scitypes higher than input_scitype, or None."""
+    if not any(_scitype_A_higher_B(s, input_scitype) for s in inner_scitypes):
+        return None
+    if input_scitype == "Series" and "Panel" in inner_scitypes:
+        return "Panel"
+    return "Hierarchical"
 
 
 class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
@@ -548,14 +569,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             y_pred = self._vectorize("predict", X=(X_inner, X_schema), fh=fh)
 
         # convert to output mtype, identical with last y mtype seen
-        y_out = convert_to(
-            y_pred,
-            self._y_metadata["mtype"],
-            store=self._converter_store_y,
-            store_behaviour="freeze",
-        )
-
-        return y_out
+        return self._convert_output_y(y_pred)
 
     def fit_predict(self, y, X=None, fh=None, X_pred=None):
         """Fit and forecast time series at future horizon.
@@ -776,7 +790,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 alpha=alpha,
             )
 
-        return quantiles
+        return self._convert_proba_output_index(quantiles)
 
     def predict_interval(self, fh=None, X=None, coverage=0.90):
         """Compute/return prediction interval forecasts.
@@ -877,7 +891,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 coverage=coverage,
             )
 
-        return pred_int
+        return self._convert_proba_output_index(pred_int)
 
     def predict_var(self, fh=None, X=None, cov=False):
         """Compute/return variance forecasts.
@@ -967,7 +981,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 "predict_var", fh=fh, X=(X_inner, X_schema), cov=cov
             )
 
-        return pred_var
+        return self._convert_proba_output_index(pred_var)
 
     def predict_proba(self, fh=None, X=None, marginal=True):
         """Compute/return fully probabilistic forecasts.
@@ -1077,7 +1091,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             else:
                 raise e
 
-        return pred_dist
+        return self._convert_proba_output_index(pred_dist)
 
     def pretrain(self, y, X=None, fh=None):
         """Pre-train forecaster on panel (global) data.
@@ -1544,14 +1558,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             )
 
         # convert to output mtype, identical with last y mtype seen
-        y_pred = convert_to(
-            y_pred,
-            self._y_metadata["mtype"],
-            store=self._converter_store_y,
-            store_behaviour="freeze",
-        )
-
-        return y_pred
+        return self._convert_output_y(y_pred)
 
     def predict_residuals(self, y=None, X=None):
         """Return residuals of time series forecasts.
@@ -1791,23 +1798,28 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 compatible with self.get_tag("X_inner_mtype") format
             Case 1: self.get_tag("X_inner_mtype") supports scitype of X, then
                 converted/coerced version of X, mtype determined by "X_inner_mtype" tag
-            Case 2: self.get_tag("X_inner_mtype") does not support scitype of X, then
-                pandas multiindex version of X. The VectorizedDF is ``X_schema``.
-            Case 3: None if X was None
+            Case 2: self.get_tag("X_inner_mtype") supports *higher* scitype than X, then
+                X converted to "one-Series" or "one-Panel" sub-case of that scitype
+            Case 3: self.get_tag("X_inner_mtype") supports only *simpler* scitype than
+                X, then pandas multiindex version of X. The VectorizedDF is
+                ``X_schema``.
+            Case 4: None if X was None
         y_inner : Series, Panel, or Hierarchical object
                 compatible with self.get_tag("y_inner_mtype") format
             Case 1: self.get_tag("y_inner_mtype") supports scitype of y, then
                 converted/coerced version of y, mtype determined by "y_inner_mtype" tag
-            Case 2: self.get_tag("y_inner_mtype") does not support scitype of y, then
-                pandas multiindex version of y, iterated as the most complex
+            Case 2: self.get_tag("y_inner_mtype") supports *higher* scitype than y, then
+                y converted to "one-Series" or "one-Panel" sub-case of that scitype
+            Case 3: self.get_tag("y_inner_mtype") supports only *simpler* scitype than
+                y, then pandas multiindex version of y, iterated as the most complex
                 supported scitype
                     (complexity order: Hierarchical > Panel > Series)
                 The VectorizedDF is ``y_schema``.
-            Case 3: None if y was None
+            Case 4: None if y was None
         X_schema : VectorizedDF or None
-            VectorizedDF of X in Case 2. None in Case 1 and Case 3.
+            VectorizedDF of X in Case 3. None in Case 1, Case 2, and Case 4.
         y_schema : VectorizedDF or None
-            VectorizedDF of y in Case 2. None in Case 1 and Case 3.
+            VectorizedDF of y in Case 3. None in Case 1, Case 2, and Case 4.
 
         Raises
         ------
@@ -1919,7 +1931,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             self._y_metadata = y_metadata
             self._y_mtype_last_seen = y_metadata["mtype"]
 
-            req_vec_because_rows = y_scitype not in y_inner_scitype
+            if y_scitype in y_inner_scitype:
+                y_promote_to_scitype = None
+                req_vec_because_rows = False
+            else:
+                y_promote_to_scitype = _get_higher_scitype(y_scitype, y_inner_scitype)
+                req_vec_because_rows = y_promote_to_scitype is None
+
             req_vec_because_cols = not multivariate and not y_metadata["is_univariate"]
             requires_vectorization = req_vec_because_rows or req_vec_because_cols
 
@@ -1928,6 +1946,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         else:
             # y_scitype is used below - set to None if y is None
             y_scitype = None
+            y_promote_to_scitype = None
+            req_vec_because_rows = False
+            req_vec_because_cols = False
             requires_vectorization = False
         # end checking y
 
@@ -1976,7 +1997,12 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 )
 
             X_scitype = X_metadata["scitype"]
-            X_requires_vectorization = X_scitype not in X_inner_scitype
+            if X_scitype in X_inner_scitype:
+                X_promote_to_scitype = None
+                X_requires_vectorization = False
+            else:
+                X_promote_to_scitype = _get_higher_scitype(X_scitype, X_inner_scitype)
+                X_requires_vectorization = X_promote_to_scitype is None
             requires_vectorization = requires_vectorization or X_requires_vectorization
 
             _check_missing(X_metadata, "X")
@@ -1984,11 +2010,16 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         else:
             # X_scitype is used below - set to None if X is None
             X_scitype = None
+            X_promote_to_scitype = None
+            X_requires_vectorization = False
 
         # extra check: if X is ignored by inner methods, pass None to them
         if not self.get_tag("capability:exogenous"):
             X = None
             X_scitype = None
+            X_promote_to_scitype = None
+            X_requires_vectorization = False
+            requires_vectorization = req_vec_because_rows or req_vec_because_cols
         # end checking X
 
         # compatibility checks between X and y
@@ -2016,6 +2047,21 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         #  if vectorization is required, we wrap in Vect
 
         if not requires_vectorization:
+            # Case 2: promote y/X when inner mtypes only support a higher scitype
+            y_orig_name = y.name if isinstance(y, pd.Series) else None
+            y_orig_cols = y.columns if isinstance(y, pd.DataFrame) else None
+            if y is not None and y_promote_to_scitype is not None:
+                y = convert_to_scitype(
+                    y, to_scitype=y_promote_to_scitype, from_scitype=y_scitype
+                )
+                y_scitype = y_promote_to_scitype
+
+            if X is not None and X_promote_to_scitype is not None:
+                X = convert_to_scitype(
+                    X, to_scitype=X_promote_to_scitype, from_scitype=X_scitype
+                )
+                X_scitype = X_promote_to_scitype
+
             # converts y, skips conversion if already of right type
             y_inner = convert_to(
                 y,
@@ -2024,6 +2070,13 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
                 store=self._converter_store_y,
                 store_behaviour="reset",
             )
+            if y_promote_to_scitype is not None:
+                if self._y_metadata["mtype"] == "pd.Series":
+                    self._converter_store_y["name"] = y_orig_name
+                elif (
+                    y_orig_cols is not None and "columns" not in self._converter_store_y
+                ):
+                    self._converter_store_y["columns"] = y_orig_cols
 
             # converts X, converts None to None if X is None
             X_inner = convert_to(
@@ -2033,9 +2086,12 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             )
             X_schema = y_schema = None
         else:
-            iterate_as = _most_complex_scitype(
-                y_inner_scitype, smaller_equal_than=y_scitype
-            )
+            if not req_vec_because_rows and not X_requires_vectorization:
+                iterate_as = y_scitype
+            else:
+                iterate_as = _most_complex_scitype(
+                    y_inner_scitype, smaller_equal_than=y_scitype
+                )
             # vectorized: both frames are pandas multiindex; schemas are separate
             if y is not None:
                 y_schema, y_inner = prepare_VectorizedDF(
@@ -2071,6 +2127,83 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         """
         X_inner, _, X_schema, _ = self._check_X_y(X=X)
         return X_inner, X_schema
+
+    def _is_higher_scitype_promoted(self):
+        """Return True if y was promoted to a higher scitype in _check_X_y."""
+        if getattr(self, "_is_vectorized", False):
+            return False
+        y_input_scitype = self._y_metadata["scitype"]
+        y_inner_mtype = _coerce_to_list(self.get_tag("y_inner_mtype"))
+        y_inner_scitype = mtype_to_scitype(y_inner_mtype, return_unique=True)
+        return y_input_scitype not in y_inner_scitype
+
+    def _convert_output_y(self, y_pred):
+        """Convert inner point forecast back to the last seen input y mtype."""
+        y_input_mtype = self._y_metadata["mtype"]
+        y_input_scitype = self._y_metadata["scitype"]
+
+        if self._is_higher_scitype_promoted() and not check_is_scitype(
+            y_pred, scitype=y_input_scitype
+        ):
+            y_pred = convert_to(
+                y_pred,
+                to_type=[
+                    "pd-multiindex",
+                    "numpy3D",
+                    "df-list",
+                    "pd_multiindex_hier",
+                ],
+            )
+            if isinstance(y_pred, pd.DataFrame):
+                y_pred = y_pred.copy()
+            y_pred = convert_to_scitype(y_pred, to_scitype=y_input_scitype)
+
+        return convert_to(
+            y_pred,
+            y_input_mtype,
+            store=self._converter_store_y,
+            store_behaviour="freeze",
+        )
+
+    def _drop_promoted_index_levels(self, idx):
+        """Drop dummy MultiIndex levels added by higher-scitype coercion."""
+        if not isinstance(idx, pd.MultiIndex):
+            return idx
+        y_input_scitype = self._y_metadata["scitype"]
+        if y_input_scitype == "Series":
+            return idx.get_level_values(-1)
+        if y_input_scitype == "Panel" and idx.nlevels > 2:
+            n_drop = idx.nlevels - 2
+            return idx.droplevel(list(range(n_drop)))
+        return idx
+
+    def _convert_proba_output_index(self, y_pred):
+        """Drop dummy index levels added by higher-scitype coercion."""
+        if not self._is_higher_scitype_promoted():
+            return y_pred
+        if isinstance(y_pred, pd.DataFrame):
+            new_index = self._drop_promoted_index_levels(y_pred.index)
+            if new_index is not y_pred.index:
+                y_pred = y_pred.copy()
+                y_pred.index = new_index
+        elif isinstance(getattr(y_pred, "index", None), pd.MultiIndex):
+            new_index = self._drop_promoted_index_levels(y_pred.index)
+            if new_index is not y_pred.index:
+                if hasattr(y_pred, "set_params"):
+                    # sample-based distributions, e.g., Empirical, have parameters with
+                    # a sample level in front of the index levels, relabel these too
+                    n_levels = y_pred.index.nlevels
+                    dummy_levels = list(range(1, n_levels - new_index.nlevels + 1))
+                    sample_params = {
+                        name: value.droplevel(dummy_levels)
+                        for name, value in y_pred.get_params(deep=False).items()
+                        if isinstance(value, (pd.DataFrame, pd.Series))
+                        and value.index.nlevels == n_levels + 1
+                    }
+                    y_pred = y_pred.set_params(index=new_index, **sample_params)
+                else:
+                    y_pred.index = new_index
+        return y_pred
 
     def _update_X(self, X, enforce_index_type=None):
         if X is not None and self.get_config()["remember_data"]:
@@ -2534,7 +2667,7 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             # since the _y may have been converted
             mtype_last_seen = self._y_mtype_last_seen
             y_metadata = self._y_metadata
-            _converter_store_y = self._converter_store_y
+            _converter_store_y = self._converter_store_y.copy()
             # refit with updated data, not only passed data
             self.fit(y=self._y, X=self._X, fh=self._fh)
             # todo: should probably be self._fit, not self.fit
@@ -2590,8 +2723,19 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         be overwritten by subclasses to implement more efficient updating algorithms
         when available.
         """
-        self.update(y=y, X=X, update_params=update_params)
-        return self.predict(fh=fh, X=X)
+        # preserve outer input metadata/store; call private _update/_predict directly
+        # so already-converted (y_inner, X_inner) are not revalidated as outer inputs
+        mtype_last_seen = self._y_mtype_last_seen
+        y_metadata = self._y_metadata
+        converter_store_y = self._converter_store_y.copy()
+        try:
+            self._update(y=y, X=X, update_params=update_params)
+            y_pred = self._predict(fh=fh, X=X)
+        finally:
+            self._y_mtype_last_seen = mtype_last_seen
+            self._y_metadata = y_metadata
+            self._converter_store_y = converter_store_y
+        return y_pred
 
     def _predict_moving_cutoff(
         self, y, cv, X=None, update_params=True, reset_forecaster=True
@@ -2651,28 +2795,37 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         y_first_index = get_cutoff(y, return_index=True, reverse_order=True)
         self_copy._set_cutoff(_shift(y_first_index, by=-1, return_index=True))
 
+        # preserve outer input metadata/store for in-place reset_forecaster=False
+        mtype_last_seen = self._y_mtype_last_seen
+        y_metadata = self._y_metadata
+        converter_store_y = self._converter_store_y.copy()
+
         # iterate over data
-        for new_window, _ in cv.split(y):
-            y_new = y.iloc[new_window]
+        try:
+            for new_window, _ in cv.split(y):
+                y_new = y.iloc[new_window]
 
-            # we use `update_predict_single` here
-            #  this updates the forecasting horizon
-            y_pred = self_copy.update_predict_single(
-                y=y_new,
-                fh=fh,
-                X=X,
-                update_params=update_params,
-            )
-            y_preds.append(y_pred)
-            cutoffs.append(self_copy.cutoff)
-
-            for i in range(len(y_preds)):
-                y_preds[i] = convert_to(
-                    y_preds[i],
-                    self._y_metadata["mtype"],
-                    store=self._converter_store_y,
-                    store_behaviour="freeze",
+                # we use `update_predict_single` here
+                #  this updates the forecasting horizon
+                y_pred = self_copy.update_predict_single(
+                    y=y_new,
+                    fh=fh,
+                    X=X,
+                    update_params=update_params,
                 )
+                self._y_mtype_last_seen = mtype_last_seen
+                self._y_metadata = y_metadata
+                self._converter_store_y = converter_store_y.copy()
+
+                y_preds.append(y_pred)
+                cutoffs.append(self_copy.cutoff)
+
+                for i in range(len(y_preds)):
+                    y_preds[i] = self._convert_output_y(y_preds[i])
+        finally:
+            self._y_mtype_last_seen = mtype_last_seen
+            self._y_metadata = y_metadata
+            self._converter_store_y = converter_store_y
         return _format_moving_cutoff_predictions(y_preds, cutoffs)
 
     def _get_varnames(self):
