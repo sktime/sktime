@@ -113,6 +113,12 @@ class SubsequenceExtractionTransformer(BaseTransformer):
         -------
         self : reference to self
         """
+        if self.subseq_len < 1:
+            raise ValueError(
+                f"Subsequence length parameter ({self.subseq_len}) must be a "
+                "positive integer >= 1."
+            )
+
         if self.subseq_len > len(X):
             raise ValueError(
                 f"Subsequence length parameter ({self.subseq_len}) is not less \
