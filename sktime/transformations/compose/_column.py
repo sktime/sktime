@@ -39,10 +39,12 @@ class ColumnEnsembleTransformer(
 
     Parameters
     ----------
-    transformers : sktime trafo, or list of tuples (str, estimator, int or pd.index)
-        if tuples, with name = str, estimator is transformer, index as int or index
-        if last element is index, it must be int, str, or pd.Index coercible
+    transformers : sktime trafo, or list of tuples
+        tuples of ``(name, estimator, index)``, where ``name`` is str,
+        ``estimator`` is a transformer, and ``index`` is int, str, pd.Index
+        coercible, or callable
         if last element is int x, and is not in columns, is interpreted as x-th column
+        if last element is callable, it is called with ``X`` to select columns
         all columns must be present in an index
 
         If transformer, clones of transformer are applied to all columns.
@@ -246,6 +248,8 @@ class ColumnEnsembleTransformer(
         coerced_trafo = []
         indices = []
         for name, transformer, index in transformers:
+            if callable(index):
+                index = index(X)
             c_index = self._coerce_to_pd_index(index, X)
             indices += [c_index]
             coerced_trafo += [(name, transformer, c_index)]
@@ -301,8 +305,8 @@ class ColumnEnsembleTransformer(
         self._cur_y = y
         for name, transformer, index in transformers:
             transformer_ = transformer.clone()
-
-            transformer_.fit(X.loc[:, index], y)
+            if len(index) > 0:
+                transformer_.fit(X.loc[:, index], y)
             self.transformers_.append((name, transformer_, index))
 
         return self
@@ -327,10 +331,41 @@ class ColumnEnsembleTransformer(
         Xts = []
         keys = []
         for name, est, index in getattr(self, self._steps_fitted_attr):
+            if len(index) == 0:
+                continue
             Xts += [est.transform(X.loc[:, index], y)]
             keys += [name]
 
-        Xt = pd.concat(Xts, axis=1, keys=keys)
+        if not Xts:
+            empty_level = pd.Index([], dtype=object)
+            output_type = self.get_tag("scitype:transform-output")
+            if output_type == "Panel":
+                from sktime.transformations.bootstrap import RepeatBootstrapTransformer
+
+                # Repeated panels have known instance labels even without data.
+                # Other panels may require data to determine their instances.
+                n_instances = max(
+                    (
+                        est.n_series
+                        for _, est, _ in self.transformers_
+                        if isinstance(est, RepeatBootstrapTransformer)
+                    ),
+                    default=0,
+                )
+                out_index = pd.MultiIndex.from_product([range(n_instances), X.index])
+            elif output_type == "Primitives":
+                if isinstance(X.index, pd.MultiIndex):
+                    out_index = X.index.droplevel(-1).unique()
+                else:
+                    out_index = pd.RangeIndex(1)
+            else:
+                out_index = X.index
+            Xt = pd.DataFrame(
+                index=out_index,
+                columns=pd.MultiIndex.from_arrays([empty_level, empty_level]),
+            )
+        else:
+            Xt = pd.concat(Xts, axis=1, keys=keys)
 
         # set output column names according to feature_names_out param
         feature_names_out = self.feature_names_out

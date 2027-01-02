@@ -438,3 +438,106 @@ def test_ixtox():
 
     ixtox = IxToX(level=-1)
     assert ixtox.fit_transform(X).columns.tolist() == ["level_2"]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_column_ensemble_callable_selector():
+    """Test ColumnEnsembleTransformer accepts callable column selectors (#3787)."""
+    from sklearn.compose import make_column_selector
+
+    from sktime.transformations.compose import ColumnEnsembleTransformer
+
+    X = pd.DataFrame(
+        {
+            "f_a": [1.0, 2.0, 3.0],
+            "f_b": [2.0, 4.0, 6.0],
+            "i_c": [1, 2, 3],
+        }
+    )
+
+    trafo = ColumnEnsembleTransformer(
+        [
+            (
+                "sq",
+                ExponentTransformer(power=2),
+                make_column_selector(dtype_include=float),
+            )
+        ],
+        remainder="passthrough",
+    )
+    Xt = trafo.fit_transform(X)
+    _assert_array_almost_equal(Xt["f_a"], X["f_a"] ** 2)
+    _assert_array_almost_equal(Xt["f_b"], X["f_b"] ** 2)
+    _assert_array_almost_equal(Xt["i_c"], X["i_c"])
+
+    trafo_fn = ColumnEnsembleTransformer(
+        [
+            (
+                "sq",
+                ExponentTransformer(power=2),
+                lambda df: [c for c in df.columns if c.startswith("f_")],
+            )
+        ]
+    )
+    Xt_fn = trafo_fn.fit_transform(X)
+    assert list(Xt_fn.columns) == ["f_a", "f_b"]
+    _assert_array_almost_equal(Xt_fn["f_a"], X["f_a"] ** 2)
+    _assert_array_almost_equal(Xt_fn["f_b"], X["f_b"] ** 2)
+
+    from sktime.transformations.boxcox import BoxCoxTransformer
+
+    X_int = pd.DataFrame({"i_a": [1, 2, 3], "i_b": [4, 5, 6]})
+    trafo_empty = ColumnEnsembleTransformer(
+        [("bc", BoxCoxTransformer(), make_column_selector(dtype_include=float))],
+        remainder="passthrough",
+    )
+    Xt_empty = trafo_empty.fit_transform(X_int)
+    assert not trafo_empty.transformers_[0][1].is_fitted
+    _assert_array_almost_equal(Xt_empty["i_a"], X_int["i_a"])
+    _assert_array_almost_equal(Xt_empty["i_b"], X_int["i_b"])
+
+    trafo_all_empty = ColumnEnsembleTransformer(
+        [("sq", ExponentTransformer(power=2), lambda df: [])],
+        feature_names_out="multiindex",
+    )
+    Xt_all_empty = trafo_all_empty.fit_transform(X_int)
+    assert not trafo_all_empty.transformers_[0][1].is_fitted
+    assert isinstance(Xt_all_empty.columns, pd.MultiIndex)
+    assert Xt_all_empty.columns.nlevels == 2
+    assert len(Xt_all_empty.columns.get_level_values(1)) == 0
+    assert len(Xt_all_empty) == len(X_int)
+
+    trafo_prim_empty = ColumnEnsembleTransformer(
+        [("s", SummaryTransformer(), lambda df: [])]
+    )
+    Xt_prim_empty = trafo_prim_empty.fit_transform(X_int)
+    assert not trafo_prim_empty.transformers_[0][1].is_fitted
+    assert Xt_prim_empty.shape == (1, 0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("selector", [[], lambda df: []], ids=["static", "callable"])
+def test_column_ensemble_empty_panel(selector):
+    """Empty selections retain the bootstrap instance and time levels."""
+    from sktime.transformations.bootstrap import RepeatBootstrapTransformer
+    from sktime.transformations.compose import ColumnEnsembleTransformer
+
+    X = pd.DataFrame(
+        {"a": [1.0, 2.0, 3.0]}, index=pd.date_range("2020-01-01", periods=3)
+    )
+    trafo = ColumnEnsembleTransformer(
+        [("repeat", RepeatBootstrapTransformer(n_series=2), selector)]
+    )
+    Xt = trafo.fit_transform(X)
+
+    assert not trafo.transformers_[0][1].is_fitted
+    assert Xt.shape == (6, 0)
+    pd.testing.assert_index_equal(
+        Xt.index, pd.MultiIndex.from_product([range(2), X.index])
+    )
