@@ -12,6 +12,7 @@ from sktime.forecasting.compose import ColumnEnsembleForecaster, YfromX
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.trend import PolynomialTrendForecaster
 from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
+from sktime.transformations.subset import ColumnSelect
 
 
 @pytest.mark.skipif(
@@ -116,3 +117,88 @@ def test_column_ensemble_hierarchical():
 
     f_hat = ColumnEnsembleForecaster(f)
     f_hat.fit(y=y_train, X=X_train, fh=1)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_predict_keeps_y_column_order():
+    """predict columns follow y in fit, not the order of the forecasters list."""
+    y = pd.DataFrame(
+        {"sales": np.arange(1000.0, 1020.0), "cost": np.arange(20.0)},
+        index=pd.period_range("2000-01", periods=20, freq="M"),
+    )
+    forecasters = [
+        ("fc", NaiveForecaster(), "cost"),
+        ("fs", NaiveForecaster(), "sales"),
+    ]
+    y_pred = ColumnEnsembleForecaster(forecasters).fit(y, fh=[1, 2]).predict()
+
+    assert list(y_pred.columns) == ["sales", "cost"]
+    np.testing.assert_array_equal(y_pred["sales"], [1019.0, 1019.0])
+    np.testing.assert_array_equal(y_pred["cost"], [19.0, 19.0])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_proba_keeps_y_column_order():
+    """Probabilistic outputs follow y in fit, and stay aligned with predict."""
+    y = pd.DataFrame({"sales": [0.0, 1.0, 2.0], "cost": [0.0, 10.0, 20.0]})
+
+    def _fit(columns):
+        fcs = [(col, NaiveForecaster(), col) for col in columns]
+        return ColumnEnsembleForecaster(fcs).fit(y, fh=[1, 2])
+
+    same_order = _fit(["sales", "cost"])
+    reversed_order = _fit(["cost", "sales"])
+
+    for method, kwargs in [
+        ("predict_var", {}),
+        ("predict_var", {"cov": True}),
+        ("predict_interval", {"coverage": [0.5, 0.9]}),
+        ("predict_quantiles", {"alpha": [0.1, 0.5]}),
+    ]:
+        expected = getattr(same_order, method)(**kwargs)
+        actual = getattr(reversed_order, method)(**kwargs)
+        pd.testing.assert_frame_equal(actual, expected)
+
+    # default predict_proba combines predict and predict_var by position
+    pred_dist = reversed_order.predict_proba(fh=[1])
+    assert list(pred_dist.mean().columns) == ["sales", "cost"]
+    np.testing.assert_allclose(pred_dist.mean().to_numpy(), [[2.0, 20.0]])
+    np.testing.assert_allclose(pred_dist.var().to_numpy(), [[1.0, 100.0]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "selectors",
+    [["c", "b", "a"], [2, 0, 1], [["c", "a"], ["b"]], [["c", "b", "a"]], [[2, 0], [1]]],
+)
+def test_column_ensemble_proba_aligned_for_selectors(selectors):
+    """Means and variances stay aligned for scalar, integer and list selectors."""
+    y = pd.DataFrame({"a": [0.0, 1, 2], "b": [0.0, 10, 20], "c": [0.0, 100, 200]})
+    fcs = [(str(i), NaiveForecaster(), sel) for i, sel in enumerate(selectors)]
+    pred_dist = ColumnEnsembleForecaster(fcs).fit(y, fh=[1]).predict_proba()
+
+    assert list(pred_dist.mean().columns) == ["a", "b", "c"]
+    np.testing.assert_allclose(pred_dist.mean().to_numpy(), [[2.0, 20.0, 200.0]])
+    np.testing.assert_allclose(pred_dist.var().to_numpy(), [[1.0, 100.0, 10000.0]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ColumnEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_column_ensemble_keeps_order_of_partial_output():
+    """Outputs that do not contain all variables of y are not reordered."""
+    y = pd.DataFrame({"a": [0.0, 1, 2], "b": [0.0, 10, 20], "c": [0.0, 100, 200]})
+    subset_fcst = NaiveForecaster() * ColumnSelect(["c", "b"])
+    fcst = ColumnEnsembleForecaster([("f", subset_fcst, ["a", "b", "c"])])
+
+    assert list(fcst.fit(y, fh=[1]).predict().columns) == ["c", "b"]
