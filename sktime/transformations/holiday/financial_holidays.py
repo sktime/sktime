@@ -152,7 +152,7 @@ class FinancialHolidaysTransformer(BaseTransformer):
         # but works correctly while using one at a time
         financial_holidays = [date in holidays_data for date in dates]
 
-        return pandas.Series(financial_holidays, name=self._name)
+        return pandas.Series(financial_holidays, index=X.index, name=self._name)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
