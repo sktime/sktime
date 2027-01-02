@@ -304,6 +304,7 @@ def plot_lags(series, lags=1, suptitle=None):
     if isinstance(lags, int):
         lags = [lags]
     elif isinstance(lags, (tuple, list, np.ndarray)):
+        pass
     else:
         raise ValueError("`lags should be an integer, tuple, list, or np.ndarray.")
 
