@@ -193,17 +193,17 @@ class HurstExponentTransformer(BaseTransformer):
     def _calculate_dfa(self, ts: pd.Series, lag: int) -> float:
         """Calculate DFA fluctuation for a given lag."""
         y = ts.cumsum() - ts.mean()
-        y_len = len(y)
-        n_segments = y_len // lag
-        fluctuations = []
-        for i in range(n_segments):
-            segment = y[i * lag : (i + 1) * lag]
-            x = np.arange(lag)
-            coef = np.polyfit(x, segment, 1)
-            trend = np.polyval(coef, x)
-            fluctuation = np.sqrt(np.mean((segment - trend) ** 2))
-            fluctuations.append(fluctuation)
-        return np.mean(fluctuations)
+        n_segments = len(y) // lag
+        if not n_segments:
+            return np.nan
+
+        # All segments have the same design matrix. Solve the linear fits
+        # together instead of factoring that matrix once for each segment.
+        segments = y.to_numpy()[: n_segments * lag].reshape(n_segments, lag)
+        x = np.arange(lag)
+        slopes, intercepts = np.polyfit(x, segments.T, 1)
+        trend = slopes[:, None] * x + intercepts[:, None]
+        return np.sqrt(np.mean((segments - trend) ** 2, axis=1)).mean()
 
     def _fit_hurst(self, lags: list[int] | range, tau: list[float]) -> float:
         """Fit Hurst exponent from log-log plot."""
