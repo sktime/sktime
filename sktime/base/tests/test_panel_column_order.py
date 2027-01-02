@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from sktime.classification.distance_based import KNeighborsTimeSeriesClassifier
+from sktime.classification.early_classification.base import BaseEarlyClassifier
 from sktime.regression.distance_based import KNeighborsTimeSeriesRegressor
 
 
@@ -33,3 +34,23 @@ def test_predict_X_column_order(estimator_class):
     y_pred_reordered = estimator.predict(X[["b", "a"]])
 
     np.testing.assert_array_equal(y_pred, y_pred_reordered)
+
+def test_predict_X_column_order_nan_label():
+    """Columns are also aligned if one of the column names is NaN."""
+    X, y = _make_data()
+    X.columns = [np.nan, 1.0]
+    classifier = KNeighborsTimeSeriesClassifier(distance="euclidean").fit(X, y)
+
+    y_pred = classifier.predict(X)
+    y_pred_reordered = classifier.predict(X.iloc[:, ::-1])
+
+    np.testing.assert_array_equal(y_pred, y_pred_reordered)
+
+
+def test_early_classifier_predict_input_check():
+    """BaseEarlyClassifier borrows the predict input check of BaseClassifier."""
+    X = np.zeros((2, 1, 5))
+
+    X_inner = BaseEarlyClassifier()._check_convert_X_for_predict(X)
+
+    assert X_inner.shape == X.shape

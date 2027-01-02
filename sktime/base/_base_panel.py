@@ -461,7 +461,12 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
         cols = getattr(self, "_X_columns", None)
         if cols is None or not isinstance(X, pd.DataFrame):
             return X
-        same_names = X.columns.is_unique and set(X.columns) == set(cols)
+        # match labels with pandas, as set equality fails for NaN labels
+        same_names = (
+            X.columns.is_unique
+            and len(X.columns) == len(cols)
+            and (cols.get_indexer(X.columns) >= 0).all()
+        )
         if same_names and not X.columns.equals(cols):
             X = X.reindex(columns=cols)
         return X
