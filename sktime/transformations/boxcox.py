@@ -5,6 +5,10 @@
 __author__ = ["mloning", "aiwalter", "fkiraly"]
 __all__ = ["BoxCoxTransformer", "LogTransformer"]
 
+import numbers
+import operator
+import warnings
+
 import numpy as np
 from skbase.utils.dependencies import _check_soft_dependencies
 
@@ -355,10 +359,16 @@ class LogTransformer(BaseTransformer):
 
     Parameters
     ----------
-    offset : float , default = 0
-             Additive constant applied to all the data.
-    scale  : float , default = 1
-             Multiplicative scaling constant applied to all the data.
+    offset : float, default=0
+        Finite additive constant applied to all the data.
+    scale : float, default=1
+        Non-zero, finite multiplicative scaling constant applied to all the data.
+
+    Raises
+    ------
+    ValueError
+        If ``offset`` is not a finite real number, or ``scale`` is zero,
+        non-finite, or not a real number (including booleans).
 
     See Also
     --------
@@ -403,6 +413,12 @@ class LogTransformer(BaseTransformer):
         self.offset = offset
         self.scale = scale
         super().__init__()
+        self._check_params()
+
+    def _check_params(self):
+        """Validate offset and scale parameters."""
+        _check_finite_real(self.offset, "offset")
+        _check_finite_real(self.scale, "scale", allow_zero=False)
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
@@ -421,9 +437,10 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             transformed version of X
         """
-        offset = self.offset
-        scale = self.scale
-        Xt = np.log(scale * (X + offset))
+        self._check_params()
+        shifted = _apply_param_op(X, self.offset, operator.add)
+        scaled = _apply_param_op(shifted, self.scale, operator.mul, allow_zero=False)
+        Xt = np.log(scaled)
         return Xt
 
     def _inverse_transform(self, X, y=None):
@@ -443,9 +460,11 @@ class LogTransformer(BaseTransformer):
         Xt : 2D np.ndarray
             inverse transformed version of X
         """
-        offset = self.offset
-        scale = self.scale
-        Xt = (np.exp(X) / scale) - offset
+        self._check_params()
+        scaled = _apply_param_op(
+            np.exp(X), self.scale, operator.truediv, allow_zero=False
+        )
+        Xt = _apply_param_op(scaled, self.offset, operator.sub)
         return Xt
 
     @classmethod
@@ -475,6 +494,75 @@ class LogTransformer(BaseTransformer):
             {"offset": 1, "scale": 2},
             {"offset": 10, "scale": 10},
         ]
+
+
+def _safe_repr(value):
+    """Return `repr(value)` without failing on >4300-digit integers."""
+    try:
+        return repr(value)
+    except ValueError:
+        return f"<{type(value).__name__}>"
+
+
+def _check_finite_real(value, name, allow_zero=True):
+    """Validate that a hyperparameter is a finite real number (not bool)."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
+        raise ValueError(
+            f"`{name}` must be a finite real number, but found {_safe_repr(value)} "
+            f"of type {type(value).__name__}."
+        )
+    if isinstance(value, numbers.Rational):
+        if not allow_zero and (
+            value == 0 or (0 < abs(value) < 1 and np.longdouble(value) == 0)
+        ):
+            raise ValueError(
+                f"`{name}` must be non-zero, but found {_safe_repr(value)}."
+            )
+        return
+    if not np.isfinite(value):
+        raise ValueError(f"`{name}` must be finite, but found {value!r}.")
+    if not allow_zero and value == 0:
+        raise ValueError(f"`{name}` must be non-zero, but found {value!r}.")
+
+
+def _coerce_rational_for_array(value, arr, allow_zero=True):
+    """Convert a Rational parameter to a floating scalar compatible with `arr`."""
+    candidates = [np.float64, np.longdouble]
+    if np.issubdtype(arr.dtype, np.floating):
+        float_order = [np.float16, np.float32, np.float64, np.longdouble]
+        if arr.dtype.type in float_order:
+            candidates = float_order[float_order.index(arr.dtype.type) :]
+        else:
+            candidates = [arr.dtype.type, np.float64, np.longdouble]
+
+    for target in candidates:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                converted = target(value)
+        except (OverflowError, ValueError):
+            continue
+        if np.isfinite(converted) and (value == 0 or converted != 0):
+            return converted
+
+    name = "scale" if not allow_zero else "offset"
+    raise ValueError(
+        f"`{name}` cannot be represented without overflow or underflow for dtype "
+        f"{arr.dtype}, but found {_safe_repr(value)}."
+    )
+
+
+def _apply_param_op(arr, param, op, allow_zero=True):
+    """Apply `op(arr, param)`, converting Rational `param` only when needed."""
+    if isinstance(param, numbers.Rational):
+        try:
+            res = op(arr, param)
+        except (TypeError, OverflowError):
+            res = None
+        if res is not None and res.dtype != object:
+            return res
+        param = _coerce_rational_for_array(param, arr, allow_zero=allow_zero)
+    return op(arr, param)
 
 
 def _make_boxcox_optimizer(bounds=None, brack=(-2.0, 2.0)):
