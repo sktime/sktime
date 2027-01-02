@@ -9,7 +9,8 @@ from string import digits
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.frequencies import get_period_alias
+from pandas.tseries.frequencies import get_period_alias, to_offset
+from pandas.tseries.offsets import Tick
 
 from sktime.transformations.base import BaseTransformer
 
@@ -48,6 +49,10 @@ class TimeSince(BaseTransformer):
         match a pandas offset alias:
 
         https://pandas.pydata.org/pandas-docs/stable/user_guide/timeseries.html#offset-aliases
+
+        If not given, the frequency is inferred from the index. For panel and
+        hierarchical data, this is the coarsest frequency of the individual series
+        that fits the time stamps of all series. An error is raised if there is none.
     keep_original_columns :  boolean, optional, default=False
         Keep original columns in X passed to ``.transform()``.
     positive_only :  boolean, optional, default=False
@@ -157,6 +162,8 @@ class TimeSince(BaseTransformer):
         elif isinstance(time_index, (pd.DatetimeIndex, pd.PeriodIndex)):
             # Chooses first non None value
             self.freq_ = time_index.freqstr or self.freq or pd.infer_freq(time_index)
+            if self.freq_ is None and isinstance(X.index, pd.MultiIndex):
+                self.freq_ = _infer_common_freq(X.index)
             if self.freq_ is None:
                 raise ValueError("X has no known frequency and none is supplied")
             if (
@@ -345,6 +352,52 @@ def _get_period_diff_as_int(x: pd.PeriodIndex, y: pd.PeriodIndex) -> pd.Index:
 
 def _remove_digits_from_str(x: str) -> str:
     return x.translate({ord(k): None for k in digits})
+
+
+def _infer_common_freq(index: pd.MultiIndex) -> str | None:
+    """Infer the frequency shared by all series of a panel or hierarchical index.
+
+    Returns the coarsest frequency of the individual series, without multiplier, for
+    which all time stamps are a whole number of periods apart. Series that are too
+    short or too irregular to infer a frequency are only used in that check.
+
+    Returns None if no series has a frequency, and raises a ValueError if none of the
+    frequencies fits all series, e.g., for weekly series on different weekdays.
+    """
+    time_index = index.get_level_values(-1)
+
+    freqs = []
+    for times in time_index.groupby(index.droplevel(-1)).values():
+        freq = pd.infer_freq(times.sort_values()) if len(times) >= 3 else None
+        freq = _remove_digits_from_str(freq) if freq is not None else None
+        # frequencies without a period equivalent, e.g., "WOM-1MON", cannot be used
+        if freq is not None and get_period_alias(freq) is not None:
+            freqs.append(freq)
+    if len(freqs) == 0:
+        return None
+    freqs = list(dict.fromkeys(freqs))
+
+    # local time, as `_transform` also drops the time zone when converting to period
+    times = time_index.unique().sort_values().tz_localize(None)
+    common_freqs = [freq for freq in freqs if _is_on_grid(times, freq)]
+    if len(common_freqs) == 0:
+        raise ValueError(
+            "X has no known frequency and none is supplied. The frequencies inferred "
+            f"from the individual series, {freqs}, do not fit the time stamps of all "
+            "series. Use `freq` to specify the frequency."
+        )
+    # multiple of 10, so that business days count as coarser than calendar days
+    # fixed date, as adding to times[0] could go past the last possible timestamp
+    start = pd.Timestamp("2000-01-01")
+    return max(common_freqs, key=lambda freq: start + 10 * to_offset(freq))
+
+
+def _is_on_grid(times: pd.DatetimeIndex, freq: str) -> bool:
+    """Check that sorted times are all whole multiples of freq after the first one."""
+    offset = to_offset(freq)
+    if isinstance(offset, Tick):
+        return not ((times - times[0]) % pd.Timedelta(offset)).any()
+    return times.isin(pd.date_range(times[0], times[-1], freq=offset)).all()
 
 
 def _get_time_index(X: pd.DataFrame) -> pd.PeriodIndex | pd.DatetimeIndex:
