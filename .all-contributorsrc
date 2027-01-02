@@ -4605,6 +4605,16 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "doramanu",
+      "name": "doramanu",
+      "avatar_url": "https://avatars.githubusercontent.com/u/206596350?v=4",
+      "profile": "https://github.com/doramanu",
+      "contributions": [
+        "bug",
+        "code"
+      ]
     }
   ]
 }
