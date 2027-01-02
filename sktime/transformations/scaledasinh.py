@@ -62,6 +62,7 @@ class ScaledAsinhTransformer(BaseTransformer):
     | where "a" is the shift parameter and "b" is the scale parameter [1]_.
     | a = median(sample data)
     | b = median_abs_deviation(sample data) :math:`\times` mad_normalization_factor
+    | A column with zero MAD uses a scale of 1, so the transform remains invertible.
 
     References
     ----------
@@ -124,9 +125,11 @@ class ScaledAsinhTransformer(BaseTransformer):
         """
         self.shift_parameter_asinh_ = np.median(X)
 
-        self.scale_parameter_asinh_ = (
-            stats.median_abs_deviation(X) * self.mad_normalization_factor
-        )
+        mad = stats.median_abs_deviation(X)
+        # Keep a scalar scale for one-dimensional inputs.
+        self.scale_parameter_asinh_ = np.where(
+            mad == 0, 1.0, mad * self.mad_normalization_factor
+        )[()]
 
         return self
 
