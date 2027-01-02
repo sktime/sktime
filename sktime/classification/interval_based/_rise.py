@@ -173,6 +173,23 @@ class RandomIntervalSpectralEnsemble(BaseClassifier):
     .. [1] Jason Lines, Sarah Taylor and Anthony Bagnall, "Time Series Classification
        with HIVE-COTE: The Hierarchical Vote Collective of Transformation-Based
        Ensembles", ACM Transactions on Knowledge and Data Engineering, 12(5): 2018
+
+    Examples
+    --------
+    Fit a small RISE ensemble and predict labels for three held-out series.
+
+    >>> from sktime.classification.interval_based import RandomIntervalSpectralEnsemble
+    >>> from sktime.datasets import load_unit_test
+    >>> X_train, y_train = load_unit_test(split="train")
+    >>> X_test, _ = load_unit_test(split="test")
+    >>> clf = RandomIntervalSpectralEnsemble(  # doctest: +SKIP
+    ...     n_estimators=3, min_interval=8, random_state=0
+    ... )
+    >>> _ = clf.fit(X_train, y_train)  # doctest: +SKIP
+    >>> y_pred = clf.predict(X_test.iloc[:3])  # doctest: +SKIP
+    >>> y_pred.shape  # doctest: +SKIP
+    (3,)
+
     """
 
     _tags = {
