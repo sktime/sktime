@@ -60,8 +60,12 @@ def makeinds(indlist):
 
 def cumsum_shift_mult(array, dims):
     """Apply cumsum and shift to all axes in dims."""
+    dims = _coerce_to_list_or_tuple(dims)
     array = cumsum_mult(array, dims)
     array = roll_mult(array, 1, dims)
+
+    if array.size == 0:
+        return array
 
     arrayshape = array.shape
     indarr = []
@@ -168,6 +172,8 @@ def sqize_kernel(K, L, theta=1.0, normalize=False):
     # returns R_ij=(1+\sum_i2>i,j2>j A_i2,j2(1+\sum A_iLjL)...)
     if normalize:
         normfac = np.prod(K.shape)
+        if normfac == 0:
+            return 1.0 / (1.0 + theta)
         Id = np.ones(K.shape)
         R = np.ones(K.shape)
         for _ in range(L - 1):
@@ -177,15 +183,19 @@ def sqize_kernel(K, L, theta=1.0, normalize=False):
         Id = np.ones(K.shape)
         R = np.ones(K.shape)
         for _ in range(L - 1):
-            R = Id + cumsum_rev(K * R)  # A*R is componentwise
+            R = Id + theta * cumsum_rev(K * R)  # A*R is componentwise
         # outermost bracket: since i1>=1 and not i1>1 we do it outside of loop
-        return 1 + np.sum(K * R)
+        return 1 + theta * np.sum(K * R)
 
 
 def sqize_kernel_ho(K, L, D=1, theta=1.0, normalize=False):
     """Compute the higher-order sequential kernel from a pairwise kernel matrix.
 
-    aka compute "sequentialization of the kernel K", higher-order approximation
+    aka compute "sequentialization of the kernel K", higher-order approximation.
+
+    Implements the higher-order sequentialization of Kiraly and Oberhauser (2019):
+    each increment contributes a truncated exponential of tensor powers of order
+    at most D, and the tensor product is truncated at total level L.
 
     Parameters
     ----------
@@ -200,33 +210,66 @@ def sqize_kernel_ho(K, L, D=1, theta=1.0, normalize=False):
         a positive scaling factor for the levels, i-th level is scaled by theta^i
     normalize : bool, optional, default = False
         whether the output kernel matrix is normalized
-        if True, sums and cumsums are divided by prod(K.shape)
+        if True, level-r terms are divided by prod(K.shape)**r and by
+        (1 + theta)**min(r + 1, L), matching ``sqize_kernel``
 
     Returns
     -------
     a real number, the sequential kernel between path 1 (rows of K) and path 2 (cols)
     """
-    A = np.zeros(np.concatenate(([L, D, D], K.shape)))
-    Id = np.ones(K.shape)
+    K = np.asarray(K, dtype=float)
+    n_rows, n_cols = K.shape
+    L = int(L)
+    D = int(min(D, L)) if L > 0 else 0
 
-    for ell in range(1, L):
-        Dprime = min(D, ell)
-        Acs = cumsum_shift_mult(np.sum(A[ell - 1, :, :, :, :], (0, 1)), (0, 1))
-        A[ell, 0, 0, :, :] = K * (Id + Acs)
-        for d1 in range(1, Dprime):
-            Acs1 = cumsum_shift_mult(np.sum(A[ell - 1, d1 - 1, :, :, :], 0), 1)
-            Acs2 = cumsum_shift_mult(np.sum(A[ell - 1, :, d1 - 1, :, :], 0), 0)
-            A[ell, d1, 0, :, :] = A[ell, d1, 0, :, :] + (1 / d1) * K * Acs1
-            A[ell, :, d1, :, :] = A[ell, 0, d1, :, :] + (1 / d1) * K * Acs2
+    level_sums = []
 
-            for d2 in range(1, Dprime):
-                Acs12 = cumsum_shift_mult(
-                    np.sum(A[ell - 1, d1 - 1, d2 - 1, :, :], 0), 0
-                )
-                A[ell, d1, d2, :, :] = (
-                    A[ell, d1, d2, :, :] + (1 / (d1 * d2)) * K * Acs12
-                )
-    return 1 + np.sum(A[L - 1, :, :, :, :])
+    if n_rows > 0 and n_cols > 0 and D >= 1 and L >= 1:
+        normfac = float(K.size) if normalize else 1.0
+        # each paired factor contributes theta once, so the level-r term is
+        # weighted by theta**r (and divided by prod(K.shape)**r if normalize)
+        K_eff = K * (theta / normfac)
+
+        # A_prev[d, d', i, j] sums contributions of sequences of length `ell`
+        # ending at increments (i, j), whose final run has length d + 1 on
+        # path 1 and d' + 1 on path 2
+        A_prev = np.zeros((D, D, n_rows, n_cols))
+        A_prev[0, 0] = K_eff
+        level_sums.append(np.sum(A_prev))
+
+        for ell in range(2, L + 1):
+            A_new = np.zeros_like(A_prev)
+
+            # both paths start a new run: previous indices are strictly smaller
+            prev = np.sum(A_prev, axis=(0, 1))
+            A_new[0, 0] = K_eff * cumsum_shift_mult(prev, (0, 1))
+
+            dmax = min(D, ell)
+            for d in range(2, dmax + 1):
+                # path 1 continues its run at i, path 2 starts a new run at j
+                prev = np.sum(A_prev[d - 2], axis=0)
+                A_new[d - 1, 0] = K_eff * cumsum_shift_mult(prev, 1) / d
+
+            for d in range(2, dmax + 1):
+                # path 1 starts a new run at i, path 2 continues its run at j
+                prev = np.sum(A_prev[:, d - 2], axis=0)
+                A_new[0, d - 1] = K_eff * cumsum_shift_mult(prev, 0) / d
+
+            for d in range(2, dmax + 1):
+                for d2 in range(2, dmax + 1):
+                    # both paths continue their runs at the same (i, j)
+                    A_new[d - 1, d2 - 1] = K_eff * A_prev[d - 2, d2 - 2] / (d * d2)
+
+            level_sums.append(np.sum(A_new))
+            A_prev = A_new
+
+    if normalize:
+        result = 1.0 / (1.0 + theta)
+        for level, level_sum in enumerate(level_sums, start=1):
+            result += level_sum / (1.0 + theta) ** min(level + 1, L)
+        return result
+
+    return 1.0 + sum(level_sums)
 
 
 # low-rank decomposition
@@ -448,57 +491,68 @@ def sqize_kernel_low_rank_fast(
         a positive scaling factor for the levels, i-th level is scaled by theta^i
     normalize : bool, optional, default = False
         whether the output kernel matrix is normalized
-        if True, sums and cumsums are divided by prod(K.shape)
+        if True, each sequence's degree-r features are scaled by its increment
+        count to the power -r, and level r is weighted as in ``sqize_kernel``
     rankbound : int, optional, default = infinity
         a hard threshold for the rank of the level matrices
 
     Returns
     -------
-    np.ndarray of shape (m, r), where r = min(rankbound, K.shape[2])
+    np.ndarray of shape (m, r)
         a matrix R such that R*R^t is the sequential kernel matrix
         R*R^t[i,j] is sequential kernel (low-rank) between i-th and j-th sequence in K
     """
+    K = np.asarray(K, dtype=float)
+    n_instances, n_times, _ = K.shape
+
     if normalize:
-        Ksize = K.shape[0]
-        B = np.ones([Ksize, 1, 1])
-        R = np.ones([Ksize, 1])
-
-        for _ in range(L):
-            P = np.sqrt(theta) * hadamard_low_rank_batch(K, B) / Ksize
-            B = cumsum_shift_mult(P, [1])
-
-            if rankbound < B.shape[2]:
-                # B = rankreduce_batch(B, rankbound)
-                permut = np.sort(
-                    np.random.permutation(range(B.shape[2]))[range(rankbound)]
-                )
-                B = B[:, :, permut]
-
-            R = np.concatenate((R, np.sum(B, axis=1)), axis=1) / (np.sqrt(1 + theta))
-
-        return R
-
+        # each sequence's factors are weighted by its increment count, so the
+        # degree-r term is divided by (n_times_i * n_times_j)**r
+        time_scale = 1.0 / n_times if n_times > 0 else 1.0
+        R = np.full((n_instances, 1), 1.0 / np.sqrt(1.0 + theta))
     else:
-        Ksize = K.shape[0]
-        B = np.ones([Ksize, 1, 1])
-        R = np.ones([Ksize, 1])
+        time_scale = 1.0
+        R = np.ones((n_instances, 1))
 
-        for _ in range(L):
-            # todo: execute only if rank is lower than rankbound
-            #       reduce to rank
-            P = np.sqrt(theta) * hadamard_low_rank_batch(K, B)
-            B = cumsum_shift_mult(P, [1])
+    factor_scale = np.sqrt(theta) * time_scale
+    B = np.ones((n_instances, 1, 1))
 
-            if rankbound < B.shape[2]:
-                # B = rankreduce_batch(B, rankbound)
-                permut = np.sort(
-                    np.random.permutation(range(B.shape[2]))[range(rankbound)]
-                )
-                B = B[:, :, permut]
+    for level in range(1, L + 1):
+        P = factor_scale * hadamard_low_rank_batch(K, B)
 
-            R = np.concatenate((R, np.sum(B, axis=1)), axis=1)
+        # select the same feature coordinates for all sequences and operands
+        columns = _low_rank_column_selection(P.shape[2], rankbound, level)
+        if columns is not None:
+            P = P[:, :, columns]
 
-        return R
+        level_sum = np.sum(P, axis=1)
+        if normalize:
+            level_sum = level_sum * (1.0 + theta) ** (-min(level + 1, L) / 2.0)
+
+        R = np.concatenate((R, level_sum), axis=1)
+        B = cumsum_shift_mult(P, [1])
+
+    return R
+
+
+def _low_rank_column_selection(n_features, rankbound, level):
+    """Select deterministic feature columns shared by all calls for a level."""
+    if n_features == 0 or rankbound >= n_features:
+        return None
+    rng = np.random.RandomState(level)
+    return np.sort(rng.permutation(n_features)[: int(rankbound)])
+
+
+def _low_rank_linear_scale(kernelfun):
+    """Return the scale of a linear kernel, or None for other kernels."""
+    func = kernelfun
+    keywords = {}
+    if isinstance(kernelfun, partial):
+        func = kernelfun.func
+        keywords = kernelfun.keywords
+    if func is k_euclid:
+        return keywords.get("scale", 1.0)
+    return None
 
 
 # sequential kernel - wraps all versions
@@ -577,8 +631,15 @@ def seq_kernel(
                         normalize=normalize,
                     )
     else:
+        linear_scale = _low_rank_linear_scale(kernelfun)
+        if linear_scale is None:
+            raise ValueError(
+                "lowrank=True is only supported for the linear kernel; "
+                f"got kernelfun={kernelfun!r}"
+            )
+        K_factors = X.transpose([0, 2, 1]) * np.sqrt(linear_scale)
         R = sqize_kernel_low_rank_fast(
-            K=X.transpose([0, 2, 1]),
+            K=K_factors,
             L=L,
             theta=theta,
             normalize=normalize,
@@ -680,11 +741,22 @@ def seq_kernel_XY(
                         K=kernelfun(X[row1ind].T, Y[row2ind].T), D=D, **kwargs
                     )
     else:
+        linear_scale = _low_rank_linear_scale(kernelfun)
+        if linear_scale is None:
+            raise ValueError(
+                "lowrank=True is only supported for the linear kernel; "
+                f"got kernelfun={kernelfun!r}"
+            )
+        scale_factor = np.sqrt(linear_scale)
         U = sqize_kernel_low_rank_fast(
-            K=X.transpose([0, 2, 1]), rankbound=rankbound, **kwargs
+            K=X.transpose([0, 2, 1]) * scale_factor,
+            rankbound=rankbound,
+            **kwargs,
         )
         V = sqize_kernel_low_rank_fast(
-            K=Y.transpose([0, 2, 1]), rankbound=rankbound, **kwargs
+            K=Y.transpose([0, 2, 1]) * scale_factor,
+            rankbound=rankbound,
+            **kwargs,
         )
         KSeq = np.inner(U, V)
         # KSeq = np.inner(sqize_kernel_low_rank_fast(X, L, theta, normalize),
@@ -722,7 +794,7 @@ def time_series_reshaper(Xflat, numfeatures, subsample=1, differences=True):
         differencing is applied (after subsampling) if differences=True
     """
     flatXshape = np.shape(Xflat)
-    Xshape = (flatXshape[0], numfeatures, flatXshape[1] / numfeatures)
+    Xshape = (flatXshape[0], numfeatures, flatXshape[1] // numfeatures)
     X = np.reshape(Xflat, Xshape)[:, :, ::subsample]
 
     if differences:
@@ -825,18 +897,25 @@ class SeqKernelizer(BaseEstimator, TransformerMixin):
         self.lowrank = lowrank
         self.rankbound = rankbound
 
-        self._reshape_kwargs = {
-            "numfeatures": numfeatures,
-            "subsample": subsample,
-            "differences": differences,
+    @property
+    def _reshape_kwargs(self):
+        """Keyword arguments for time_series_reshaper, read from current params."""
+        return {
+            "numfeatures": self.numfeatures,
+            "subsample": self.subsample,
+            "differences": self.differences,
         }
-        self._kern_kwargs = {
-            "level": level,
-            "degree": degree,
-            "theta": theta,
-            "normalize": normalize,
-            "lowrank": lowrank,
-            "rankbound": rankbound,
+
+    @property
+    def _kern_kwargs(self):
+        """Keyword arguments for seq_kernel_XY, read from current params."""
+        return {
+            "L": self.level,
+            "D": self.degree,
+            "theta": self.theta,
+            "normalize": self.normalize,
+            "lowrank": self.lowrank,
+            "rankbound": self.rankbound,
         }
 
     def fit(self, X, y=None):
