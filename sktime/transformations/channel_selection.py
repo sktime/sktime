@@ -48,7 +48,7 @@ def _detect_knee_point(values, indices):
     knee = values[knee_idx]
     best_dims = [idx for (elem, idx) in zip(values, indices) if elem > knee]
     if len(best_dims) == 0:
-        return [knee_idx], knee_idx
+        return [indices[knee_idx]], knee_idx
 
     return (best_dims,)
 
