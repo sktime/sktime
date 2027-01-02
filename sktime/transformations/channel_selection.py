@@ -248,7 +248,7 @@ class ElbowClassSum(BaseTransformer):
         centroids_no_y = centroids.drop("class_vals", axis=1)
         centroids_no_y.columns = X.columns
 
-        dists = [t(X[[c]]).sum() for c in X.columns]
+        dists = [t(centroids_no_y[[c]]).sum() for c in X.columns]
         dists = pd.Series(dists)
         self.distance_frame_ = dists
 
