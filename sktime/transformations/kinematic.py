@@ -154,13 +154,32 @@ class KinematicFeatures(BaseTransformer):
                 res = pd.concat([res, aabs_frame], axis=1)
 
         if feature_query(["curv"]):
-            vsq_frame = absq_rows(v_frame)
-            curv_frame = vsq_frame * absq_rows(a_frame)
-            curv_arr = curv_frame.values
-            cross_term = (v_frame.values * a_frame.values).sum(axis=1) ** 2
-            cross_term = cross_term.reshape(-1, 1)
-            curv_arr = (curv_arr - cross_term) / (vsq_frame.values**3)
-            curv_arr = np.abs(curv_arr) ** 0.5
+            vsq = absq_rows(v_frame).values
+            asq = absq_rows(a_frame).values
+            dot = (v_frame.values * a_frame.values).sum(axis=1, keepdims=True)
+
+            def curvature(v2, a2, va):
+                return np.sqrt(np.abs((v2 * a2 - va**2) / v2**3))
+
+            unsafe = None
+            if vsq.dtype == np.float32:
+                # The denominator is speed to the sixth power. Widen only
+                # rows where cubing squared speed leaves the normal range.
+                limits = np.finfo(np.float32)
+                unsafe = (vsq > 0) & (
+                    (vsq <= np.cbrt(limits.tiny)) | (vsq >= np.cbrt(limits.max))
+                )
+
+            if unsafe is not None and unsafe.any():
+                curv_arr = np.empty_like(vsq)
+                curv_arr[~unsafe] = curvature(vsq[~unsafe], asq[~unsafe], dot[~unsafe])
+                curv_arr[unsafe] = curvature(
+                    vsq[unsafe].astype(np.float64),
+                    asq[unsafe].astype(np.float64),
+                    dot[unsafe].astype(np.float64),
+                )
+            else:
+                curv_arr = curvature(vsq, asq, dot)
             curv_frame = pd.DataFrame(curv_arr, columns=["curv"], index=X.index)
             res = pd.concat([res, curv_frame], axis=1)
 
