@@ -1,5 +1,6 @@
 """Test the Padder transformer."""
 
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_basic_motions
@@ -24,6 +25,23 @@ def test_padding_transformer():
     # and we've padded them to there normal length of 100
     data = from_nested_to_2d_array(Xt)
     assert len(data.columns) == 100 * 6
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(PaddingTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_padding_preserves_instance_index():
+    """Padding unequal series keeps each series attached to its instance label."""
+    X = pd.DataFrame(
+        {"value": [pd.Series([1, 2]), pd.Series([3])]},
+        index=pd.Index(["west", "east"], name="station"),
+    )
+
+    Xt = PaddingTransformer().fit_transform(X)
+
+    pd.testing.assert_index_equal(Xt.index, X.index)
+    assert Xt.at["east", "value"].tolist() == [3, 0]
 
 
 @pytest.mark.skipif(
