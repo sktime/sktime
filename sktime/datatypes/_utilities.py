@@ -17,6 +17,20 @@ def _get_index(x):
         return pd.RangeIndex(x.shape[-1])
 
 
+def _is_monotonic_time_index(index):
+    """Check that time points are ordered within each instance."""
+    is_monotonic = index.is_monotonic_increasing
+    if is_monotonic or not isinstance(index, pd.MultiIndex):
+        return is_monotonic
+
+    # Use level positions even when level names repeat or are integers.
+    index = index.set_names([None] * index.nlevels)
+    times = pd.Series(index.get_level_values(-1))
+    # Group by codes so pandas 1.5 keeps missing categorical labels (code -1).
+    grouped_times = times.groupby(list(index.codes[:-1]), sort=False)
+    return bool(grouped_times.is_monotonic_increasing.all())
+
+
 def get_time_index(X):
     """Get index of time series data, helper function.
 
