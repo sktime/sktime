@@ -451,6 +451,21 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
                 y_pred[ix] = y_preds_i
         return y_pred
 
+    def _remember_X_columns(self, X):
+        """Store names of the columns of X seen in fit, None if X has no names."""
+        is_named = isinstance(X, pd.DataFrame) and X.columns.is_unique
+        self._X_columns = X.columns if is_named else None
+
+    def _align_X_columns(self, X):
+        """Order the columns of X as in fit, if X has the same column names."""
+        cols = getattr(self, "_X_columns", None)
+        if cols is None or not isinstance(X, pd.DataFrame):
+            return X
+        same_names = X.columns.is_unique and set(X.columns) == set(cols)
+        if same_names and not X.columns.equals(cols):
+            X = X.reindex(columns=cols)
+        return X
+
     def _check_convert_X_for_predict(self, X):
         """Input checks, capability checks, repeated in all predict/score methods.
 
@@ -468,6 +483,7 @@ class BasePanelMixin(_PretrainMixin, BaseEstimator):
         ValueError if X is of invalid input data type, or there is not enough data
         ValueError if the capabilities in self._tags do not handle the data.
         """
+        X = self._align_X_columns(X)
         X = self._internal_convert(X)
         X_metadata = self._check_input(X, return_metadata=self.METADATA_REQ_IN_CHECKS)
         X_mtype = X_metadata["mtype"]

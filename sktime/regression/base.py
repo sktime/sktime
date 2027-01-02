@@ -256,6 +256,7 @@ class BaseRegressor(BasePanelMixin):
 
         # convenience conversions to allow user flexibility:
         # if X is 2D array, convert to 3D, if y is Series, convert to numpy
+        self._remember_X_columns(X)
         X, y = self._internal_convert(X, y_inner)
 
         # y float coercion
