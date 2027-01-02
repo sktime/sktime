@@ -35,8 +35,8 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
 
     The Naive-2 benchmark is defined as:
 
-    * Detect seasonality using ``SeasonalityACF``
-    * If seasonal (sp != 1), apply additive deseasonalization
+    * For ``sp > 1``, test for seasonality using ``SeasonalityACF``
+    * If seasonality is detected, apply additive deseasonalization
     * Forecast using ``NaiveForecaster(strategy="last")``
 
     Parameters
@@ -121,13 +121,18 @@ class OverallWeightedAverage(BaseForecastingErrorMetric):
 
     def _make_naive2_forecaster(self):
         """Construct the Naive-2 benchmark forecaster."""
-        return TransformIf(
+        naive = NaiveForecaster(strategy="last")
+        if self.sp == 1:
+            return naive
+
+        deseasonalize = TransformIf(
             SeasonalityACF(candidate_sp=self.sp),
             "sp",
             "!=",
             1,
             Deseasonalizer(sp=self.sp, model="additive"),
-        ) * NaiveForecaster(strategy="last")
+        )
+        return deseasonalize * naive
 
     def _predict_naive2(self, y_train, y_true):
         """Fit Naive-2 on training data and predict for the test horizon."""
