@@ -1,5 +1,6 @@
 #!/usr/bin/env python3 -u
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
+from fractions import Fraction
 from logging import warning
 
 import numpy as np
@@ -135,7 +136,7 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         else:  # is np.array with weights
             if self.score_average:
                 out_raw = out.T.groupby(level=0).mean().T
-                out = out_raw.dot(multioutput)[0]
+                out = _weighted_dot(out_raw, multioutput).iloc[0]
             else:
                 out = _groupby_dot(out, multioutput)
 
@@ -231,7 +232,7 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         else:  # numpy array
             if self.score_average:
                 out_raw = out.T.groupby(level=0).mean().T
-                out = out_raw.dot(multioutput)
+                out = _weighted_dot(out_raw, multioutput)
             else:
                 out = _groupby_dot(out, multioutput)
 
@@ -305,6 +306,19 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
                 raise ValueError(
                     "There must be equally many custom weights (%d) as outputs (%d)."
                     % (len(multioutput), n_outputs)
+                )
+
+            multioutput = np.asarray(multioutput, dtype=float)
+            max_weight = np.max(np.abs(multioutput))
+            if max_weight == 0:
+                raise ZeroDivisionError(
+                    "Multioutput weights must sum to a nonzero value."
+                )
+            if not np.isfinite(max_weight):
+                raise ValueError("Multioutput weights must be finite.")
+            if sum(Fraction(float(w)) for w in multioutput) == 0:
+                raise ZeroDivisionError(
+                    "Multioutput weights must sum to a nonzero value."
                 )
 
         return y_true, y_pred, multioutput
@@ -412,6 +426,55 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
         return out
 
 
+def _weighted_dot(df, weights):
+    """Compute weighted dot product along columns without overflow or cancellation."""
+    weights_arr = np.asarray(weights, dtype=float)
+    max_weight = float(np.max(np.abs(weights_arr)))
+    scaled_weights = weights_arr / max_weight
+    no_underflow = np.all((weights_arr == 0) | (scaled_weights != 0))
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        weight_sum = float(scaled_weights.sum(dtype=float))
+        abs_sum = float(np.sum(np.abs(scaled_weights), dtype=float))
+        norm_weights = (
+            scaled_weights / weight_sum
+            if weight_sum != 0
+            else np.full_like(scaled_weights, np.nan)
+        )
+    well_conditioned = (
+        no_underflow
+        and weight_sum != 0
+        and np.isfinite(abs_sum)
+        and abs(weight_sum) >= 1e-12 * abs_sum
+        and np.all(np.isfinite(norm_weights))
+    )
+    vals = df.to_numpy(dtype=float, copy=False)
+    finite_rows = np.all(np.isfinite(vals), axis=1)
+    if well_conditioned:
+        with np.errstate(over="ignore", invalid="ignore"):
+            res = df.dot(norm_weights)
+        res_vals = res.to_numpy(dtype=float, copy=False)
+        if np.all(np.isfinite(res_vals[finite_rows])):
+            return res
+
+    frac_weights = [Fraction(float(w)) for w in weights_arr]
+    total_frac_weight = sum(frac_weights)
+    results = []
+    for row_vals, is_finite in zip(vals, finite_rows):
+        if is_finite:
+            weighted_sum = sum(
+                Fraction(float(v)) * fw for v, fw in zip(row_vals, frac_weights)
+            )
+            quotient = weighted_sum / total_frac_weight
+            try:
+                results.append(float(quotient))
+            except OverflowError:
+                results.append(float("inf") if quotient > 0 else float("-inf"))
+        else:
+            with np.errstate(over="ignore", invalid="ignore"):
+                results.append(float(np.dot(row_vals, norm_weights)))
+    return pd.Series(results, index=df.index, dtype=float)
+
+
 def _groupby_dot(df, weights):
     """Groupby dot product.
 
@@ -429,7 +492,7 @@ def _groupby_dot(df, weights):
     out : pd.DataFrame
         dataframe with weighted groupby dot product
     """
-    out = df.T.groupby(level=1).apply(lambda x: x.T.dot(weights)).T
+    out = df.T.groupby(level=1).apply(lambda x: _weighted_dot(x.T, weights)).T
     # formerly
     # out = df.groupby(axis=1, level=1).apply(lambda x: x.dot(weights))
     # but groupby(axis=1) is deprecated
