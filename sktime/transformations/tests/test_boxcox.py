@@ -77,3 +77,18 @@ def test_guerrero_against_r_implementation(bounds, r_lambda):
     t = BoxCoxTransformer(bounds=bounds, method="guerrero", sp=20)
     t.fit(y)
     np.testing.assert_almost_equal(t.lambda_, r_lambda, decimal=4)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(BoxCoxTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32, np.int64])
+@pytest.mark.parametrize("method", ["fixed", "mle"])
+def test_boxcox_signed_minimum(dtype, method):
+    """Taking the magnitude of the smallest signed integer must not overflow."""
+    X = np.array([np.iinfo(dtype).min, -30, 10, 12, 35], dtype=dtype)
+    transformer = BoxCoxTransformer(method=method, lambda_fixed=0)
+    expected = transformer.fit_transform(X.astype(np.float64))
+    actual = transformer.fit_transform(X)
+    np.testing.assert_allclose(actual, expected, equal_nan=False)
