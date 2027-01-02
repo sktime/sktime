@@ -32,6 +32,29 @@ class GAKernel(_TslearnPwTrafoAdapter, BasePairwiseTransformerPanel):
     References
     ----------
     .. [1] M. Cuturi, "Fast global alignment kernels," ICML 2011.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from sktime.dists_kernels.gak import GAKernel
+    >>> X = np.array([
+    ...     [[0.0, 1.0, 2.0, 3.0]],
+    ...     [[0.0, 1.0, 2.5, 4.0]],
+    ...     [[3.0, 2.0, 1.0, 0.0]],
+    ... ])
+    >>> kernel = GAKernel(sigma=2.0)  # doctest: +SKIP
+    >>> kernel.transform(X).round(3)  # doctest: +SKIP
+    array([[1.   , 0.768, 0.017],
+           [0.768, 1.   , 0.004],
+           [0.017, 0.004, 1.   ]])
+    >>> X2 = np.array([
+    ...     [[0.0, 1.0, 2.0, 3.0]],
+    ...     [[3.0, 3.0, 1.0, 0.0]],
+    ... ])
+    >>> kernel.transform(X, X2).round(3)  # doctest: +SKIP
+    array([[1.   , 0.01 ],
+           [0.768, 0.003],
+           [0.017, 0.874]])
     """
 
     _tags = {
