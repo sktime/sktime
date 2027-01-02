@@ -9,6 +9,7 @@ from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.classification.base import BaseClassifier
 from sktime.utils.singleton import _multiton
+from sktime.utils.warnings import warn
 
 
 class MantisClassifier(BaseClassifier):
@@ -301,6 +302,24 @@ default="full"
         except ImportError:
             return "cpu"
 
+    def _check_restore_device(self):
+        """Resolve the device for a deserialized model on the current machine.
+
+        ``_device_`` is pickled with the estimator, so a model fitted on a GPU
+        still points to ``"cuda"`` when it is loaded on a CPU-only machine.
+        """
+        import torch
+
+        device = self._check_device()
+        if str(device).startswith("cuda") and not torch.cuda.is_available():
+            warn(
+                f"{type(self).__name__} was set to device={self.device!r}, but CUDA "
+                "is not available. The model is loaded on the CPU instead.",
+                obj=self,
+            )
+            return "cpu"
+        return device
+
     def _get_network_kwargs(self):
         """Return kwargs used to build the Mantis backbone."""
         return {
@@ -361,7 +380,9 @@ default="full"
             buf = io.BytesIO()
             torch.save(network.state_dict(), buf)
             buf.seek(0)
-            network_copy.load_state_dict(torch.load(buf, weights_only=True))
+            network_copy.load_state_dict(
+                torch.load(buf, map_location=self._device_, weights_only=True)
+            )
             network = network_copy
 
         return MantisTrainer(device=self._device_, network=network)
@@ -381,12 +402,18 @@ default="full"
 
             import torch
 
+            # The device chosen during fit may not exist on this machine.
+            self._device_ = self._check_restore_device()
             trainer = self._build_trainer()
 
             # Restore backbone weights if we serialised them
             network_bytes = getattr(self, "_network_state_bytes_", None)
             if network_bytes is not None:
-                state = torch.load(io.BytesIO(network_bytes), weights_only=True)
+                state = torch.load(
+                    io.BytesIO(network_bytes),
+                    map_location=self._device_,
+                    weights_only=True,
+                )
                 trainer.network.load_state_dict(state)
 
             # Restore the fine-tuned model weights.
@@ -414,7 +441,11 @@ default="full"
                     batch_size=n_classes,
                     learning_rate_adjusting=False,
                 )
-                state = torch.load(io.BytesIO(model_bytes), weights_only=True)
+                state = torch.load(
+                    io.BytesIO(model_bytes),
+                    map_location=self._device_,
+                    weights_only=True,
+                )
                 trainer.fine_tuned_model.load_state_dict(state)
 
             self._trainer_ = trainer
