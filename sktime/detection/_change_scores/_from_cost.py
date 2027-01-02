@@ -19,6 +19,33 @@ class ChangeScore(BaseIntervalScorer):
     ----------
     cost : BaseCost
         An interval scorer with ``task="cost"``.
+
+    Examples
+    --------
+    Score a split in a series that jumps from 0 to 4. Each row of
+    ``cuts`` contains the start, split, and exclusive end of an interval.
+    Splitting at index 3 gives two constant segments, reducing the sum
+    of squared errors from 24 to 0.
+
+    >>> import numpy as np
+    >>> from sktime.detection._change_scores import ChangeScore
+    >>> from sktime.detection.costs import L2Cost
+    >>> scorer = ChangeScore(cost=L2Cost())
+    >>> X = np.array([0.0, 0.0, 0.0, 4.0, 4.0, 4.0])
+    >>> cuts = np.array([[0, 3, 6]])
+    >>> scorer.evaluate(X, cuts)
+    array([[24.]])
+
+    To find the best split, evaluate several candidates in one call.
+    For this univariate series, the first column contains one score
+    per candidate. Use the largest score to select the split index.
+
+    >>> cuts = np.array([[0, 2, 6], [0, 3, 6], [0, 4, 6]])
+    >>> scores = scorer.evaluate(X, cuts)[:, 0]
+    >>> scores
+    array([12., 24., 12.])
+    >>> int(cuts[scores.argmax(), 1])
+    3
     """
 
     _tags = {
