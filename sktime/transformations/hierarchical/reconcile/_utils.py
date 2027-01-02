@@ -7,8 +7,8 @@ __all__ = [
     "_is_ancestor",
     "_filter_descendants",
     "_get_index_level_aggregators",
+    "_get_parent_index",
     "_promote_hierarchical_indexes",
-    "_promote_hierarchical_indexes_and_keep_timeindex",
     "_recursively_propagate_topdown",
 ]
 
@@ -145,14 +145,36 @@ def _promote_hierarchical_indexes(idx_tuple: tuple):
     return tuple(idx_as_list)
 
 
-def _promote_hierarchical_indexes_and_keep_timeindex(idx_tuple: tuple):
+def _get_parent_index(idx):
     """
-    Promote series to its parent series in the hierarchy.
+    Map each entry of a hierarchical index to its closest ancestor in the index.
 
-    This function maps an index to its parent index in the hierarchy,
-    while keeping the last index level constant (the time index).
+    The direct parent is missing from the index if it has only one child,
+    since totals of single children are dropped by ``Aggregator``.
+    In this case, the next higher ancestor present in the index is the parent,
+    or the total of all series, if there is no such ancestor.
+
+    Parameters
+    ----------
+    idx : pd.MultiIndex
+        Hierarchical index, last level is the time index.
+
+    Returns
+    -------
+    pd.MultiIndex
+        Index of same length as ``idx``, with the parent of each entry of ``idx``.
+        The total of all series is mapped to itself.
     """
-    return (*_promote_hierarchical_indexes(idx_tuple[:-1]), idx_tuple[-1])
+    nodes = {x[:-1] for x in idx}
+    parents = {}
+    for node in nodes:
+        parent = _promote_hierarchical_indexes(node)
+        while parent not in nodes and parent[0] != "__total":
+            parent = _promote_hierarchical_indexes(parent)
+        parents[node] = parent
+    return pd.MultiIndex.from_tuples(
+        [(*parents[x[:-1]], x[-1]) for x in idx], names=idx.names
+    )
 
 
 def _recursively_propagate_topdown(X):
@@ -165,13 +187,13 @@ def _recursively_propagate_topdown(X):
     # Initialize the transformed data
     _X = X.copy()
 
+    parent_index = _get_parent_index(X.index)
+
     # Recursively apply the ratios from top levels to bottom levels
     for level in range(0, X.index.nlevels - 1):
         # Filter series at the current level
         # Get the ratio for the level above
-        parent_ratio = _X.loc[
-            X.index.map(_promote_hierarchical_indexes_and_keep_timeindex)
-        ]
+        parent_ratio = _X.loc[parent_index]
         parent_ratio.index = _X.index
 
         # Apply the ratio to the current level

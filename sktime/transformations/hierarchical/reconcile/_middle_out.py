@@ -16,6 +16,7 @@ from sktime.transformations.hierarchical.reconcile._utils import (
     _filter_descendants,
     _get_series_for_each_hierarchical_level,
     _loc_series_idxs,
+    _promote_hierarchical_indexes,
 )
 
 __all__ = ["MiddleOutReconciler"]
@@ -175,6 +176,8 @@ class MiddleOutReconciler(_ReconcilerTransformer):
                 f" The provided value was {self.middle_level}."
             ) from e
 
+        self._split_middle_level_series(series_ids)
+
         # Notice that the topdown strategy needs to be fitted for each
         # middle-level note, separately.
         self.middle_bottom_subtrees_ = self._get_middle_bottom_subtrees(X)
@@ -199,6 +202,39 @@ class MiddleOutReconciler(_ReconcilerTransformer):
             self.middle_botttom_reconcilers_[middle_node] = _middle_bottom_reconciler
 
         return self
+
+    def _split_middle_level_series(self, series_ids):
+        """
+        Add nodes that take the place of missing middle-level nodes.
+
+        A middle-level node with a single child is not in ``series_ids``, since totals
+        of single children are dropped. Its closest descendant is used instead.
+
+        Writes to self:
+
+        * ``middle_level_series_``: nodes with a subtree below them
+        * ``_middle_level_leaves``: bottom nodes, no reconciliation is needed for these
+        """
+        nodes = {x if isinstance(x, tuple) else (x,) for x in series_ids}
+
+        def _depth(node):
+            return node.index("__total") if "__total" in node else len(node)
+
+        def _parent_depth(node):
+            parent = _promote_hierarchical_indexes(node)
+            while parent not in nodes:
+                parent = _promote_hierarchical_indexes(parent)
+            return _depth(parent)
+
+        middle_depth = _depth(self.middle_level_series_[0])
+        is_middle = [
+            _depth(x) >= middle_depth and _parent_depth(x) < middle_depth
+            for x in series_ids
+        ]
+        middle_nodes = series_ids[is_middle]
+        is_leaf = middle_nodes.get_level_values(-1) != "__total"
+        self.middle_level_series_ = middle_nodes[~is_leaf]
+        self._middle_level_leaves = middle_nodes[is_leaf]
 
     def _get_middle_bottom_subtrees(self, X):
         """
@@ -266,6 +302,10 @@ class MiddleOutReconciler(_ReconcilerTransformer):
 
             bottom_subtrees.append(X_subtree_trans)
 
+        X_leaves = _loc_series_idxs(X, self._middle_level_leaves)
+        if len(X_leaves) > 0:
+            bottom_subtrees.append(X_leaves)
+
         if bottom_subtrees:
             X_middle_bottom = pd.concat(bottom_subtrees, axis=0)
             Xt = X_middle_bottom.sort_index()
@@ -303,6 +343,10 @@ class MiddleOutReconciler(_ReconcilerTransformer):
             X_subtree_inv.index = _idx.join(X_subtree_inv.index, how="right")
             X_subtree_inv = X_subtree_inv.reorder_levels(_idx.names)
             bottom_subtrees.append(X_subtree_inv)
+
+        X_leaves = _loc_series_idxs(X, self._middle_level_leaves)
+        if len(X_leaves) > 0:
+            bottom_subtrees.append(X_leaves)
 
         _X = pd.concat(bottom_subtrees, axis=0)
         return _X

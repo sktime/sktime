@@ -4,9 +4,9 @@ import pandas as pd
 
 from sktime.transformations.hierarchical.reconcile._base import _ReconcilerTransformer
 from sktime.transformations.hierarchical.reconcile._utils import (
+    _get_parent_index,
     _get_total_level_idxs,
     _loc_series_idxs,
-    _promote_hierarchical_indexes_and_keep_timeindex,
     _recursively_propagate_topdown,
 )
 from sktime.transformations.hierarchical.squeeze_hierarchy import (  # noqa: E501
@@ -101,6 +101,9 @@ class TopdownReconciler(_ReconcilerTransformer):
         return X
 
     def _inverse_transform_reconciler(self, X, y=None):
+        # MiddleOutReconciler passes forecasts with the redundant levels restored
+        X = self._drop_redundant_levels.transform(X)
+
         if self.method == "td_share":
             _X = self._reconcile_td_share(X)
         else:
@@ -195,9 +198,7 @@ class TopdownReconciler(_ReconcilerTransformer):
             The transformed data with the ratios.
         """
         X_total, X_not_total = self._split_total_and_non_total(X)
-        idx_map_parents = X_not_total.index.map(
-            _promote_hierarchical_indexes_and_keep_timeindex
-        )
+        idx_map_parents = self._get_parents(X, X_not_total.index)
         X_parents = X.reindex(idx_map_parents)
         X_parents.index = X_not_total.index
         X_ratios = X.loc[X_not_total.index] / X_parents
@@ -215,12 +216,9 @@ class TopdownReconciler(_ReconcilerTransformer):
         """
         X_total, X_not_total = self._split_total_and_non_total(X)
         idx = X_not_total.index
-        idx_map_parents = idx.map(_promote_hierarchical_indexes_and_keep_timeindex)
+        idx_map_parents = self._get_parents(X, idx)
 
-        X_parents_bu = X_not_total.groupby(
-            _promote_hierarchical_indexes_and_keep_timeindex
-        ).sum()
-        X_parents_bu.index = pd.MultiIndex.from_tuples(X_parents_bu.index.tolist())
+        X_parents_bu = self._sum_by_parent(X_not_total, idx_map_parents)
         X_parents_bu = X_parents_bu.reindex(idx_map_parents)
         X_parents_bu.index = idx
         X_not_total = X_not_total / X_parents_bu
@@ -245,14 +243,10 @@ class TopdownReconciler(_ReconcilerTransformer):
 
         idx = X_not_total.index
         # Idx that maps each series to its total series.
-        idx_map_parents = idx.map(_promote_hierarchical_indexes_and_keep_timeindex)
+        idx_map_parents = self._get_parents(X, idx)
 
         # Compute the bottom-up sum for each parent
-        X_children_bu = X_not_total.groupby(
-            _promote_hierarchical_indexes_and_keep_timeindex
-        ).sum()
-        # We need to unnest the index
-        X_children_bu.index = pd.MultiIndex.from_tuples(X_children_bu.index.tolist())
+        X_children_bu = self._sum_by_parent(X_not_total, idx_map_parents)
 
         # The parent according to the original forecast
         X_ratios = X.loc[X_children_bu.index] / X_children_bu
@@ -263,6 +257,18 @@ class TopdownReconciler(_ReconcilerTransformer):
         X_ratios = pd.concat([X_total * 0 + 1, X_ratios], axis=0).sort_index()
 
         return X_ratios
+
+    @staticmethod
+    def _get_parents(X, idx):
+        """Get the parent in X of each entry of idx, a subset of the index of X."""
+        parents = pd.Series(list(_get_parent_index(X.index)), index=X.index)
+        return pd.MultiIndex.from_tuples(parents.loc[idx], names=idx.names)
+
+    @staticmethod
+    def _sum_by_parent(X, parents):
+        """Sum the rows of X that have the same entry in parents."""
+        X = X.set_axis(parents, axis=0)
+        return X.groupby(level=list(range(parents.nlevels))).sum()
 
     def _split_total_and_non_total(self, X):
         """
