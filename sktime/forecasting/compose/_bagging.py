@@ -139,6 +139,18 @@ class BaggingForecaster(BaseForecaster):
         if self.forecaster is not None:
             self.clone_tags(self.forecaster, tags_to_clone)
 
+        if self.bootstrap_transformer is None:
+            self.set_tags(**{"capability:missing_values": False})
+        else:
+            estimators = [self.bootstrap_transformer]
+            if self.forecaster is not None:
+                estimators.append(self.forecaster)
+            handles_missing = all(
+                est.get_tag("capability:missing_values", raise_error=False)
+                for est in estimators
+            )
+            self.set_tags(**{"capability:missing_values": handles_missing})
+
     def __post_init__(self):
         """Post-init constructor logic, can be used by inheriting classes.
 
