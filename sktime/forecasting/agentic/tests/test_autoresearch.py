@@ -134,3 +134,45 @@ def test_nan_score_is_reported_as_failed():
     summary = forecaster.summary()
     assert summary["name"].iloc[0] == "good_blueprint"
     assert summary.loc[summary["name"] == "nan_blueprint", "score"].isna().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoResearchForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_prompt_example_is_a_valid_response():
+    """The example response in the system prompt must be accepted by the parser.
+
+    An LLM that answers in the format shown in the prompt must not fail parsing.
+    """
+    from sktime.forecasting.agentic._autoresearch import (
+        _SYSTEM_PROMPT,
+        _parse_blueprints,
+    )
+
+    prompt = _SYSTEM_PROMPT.format(
+        n_blueprints=3, forecaster_names="", transformer_names=""
+    )
+    start = prompt.index("{", prompt.index("Few-shot example"))
+    example, _ = json.JSONDecoder().raw_decode(prompt, start)
+
+    blueprints = _parse_blueprints(json.dumps(example))
+    assert len(blueprints) > 0
+    for blueprint in blueprints:
+        assert set(blueprint) == {"reason", "name", "spec"}
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoResearchForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "prompt_name", ["_SYSTEM_PROMPT", "_FIX_BLUEPRINT_PROMPT", "_REFINEMENT_PROMPT"]
+)
+def test_prompts_ask_for_the_parsed_format(prompt_name):
+    """Each default prompt must ask for the object that the parser reads."""
+    from sktime.forecasting.agentic import _autoresearch
+
+    prompt = getattr(_autoresearch, prompt_name)
+    assert '"blueprints"' in prompt
+    assert "JSON array" not in prompt
