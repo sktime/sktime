@@ -37,11 +37,11 @@ class PyODDetector(BaseDetector):
     >>> model.fit_transform(X)
        labels
     0       0
-    1       1
+    1       0
     2       0
     3       0
     4       0
-    5       0
+    5       1
     6       0
     """
 
@@ -106,7 +106,9 @@ class PyODDetector(BaseDetector):
 
         Returns
         -------
-        Y : pd.Series - annotations for sequence X
+        Y : pd.Series
+            if ``labels="indicator"``, iloc indices of the anomalies in ``X``
+            if ``labels="score"``, outlier scores of the anomalies in ``X``
         """
         labels = self.labels
 
@@ -116,16 +118,14 @@ class PyODDetector(BaseDetector):
             X_np = X_np.reshape(-1, 1)
 
         Y_np = self.estimator_.predict(X_np)
+        Y_loc = np.where(Y_np)[0]
 
         if labels == "score":
-            Y_val_np = self.estimator_.decision_function(X_np)
+            Y = self.estimator_.decision_function(X_np)[Y_loc]
         elif labels == "indicator":
-            Y_val_np = Y_np
+            Y = Y_loc
 
-        Y_loc = np.where(Y_np)
-        Y = pd.Series(Y_val_np[Y_loc])
-
-        return Y
+        return pd.Series(Y)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
