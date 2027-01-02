@@ -150,6 +150,8 @@ Libraries
      - Calculate technical indicators for financial time series (python wrapper around TA-Lib)
    * - `ta <https://github.com/bukosabino/ta>`_
      - Calculate technical indicators for financial time series
+   * - `ts-detection <https://github.com/KereMath/ts-detection>`_
+     - Pretrained detector of anomalies, change points, base type and stationarity in a univariate time series
    * - `tseries <https://github.com/mhamilton723/tseries>`_
      - scikit-learn compatible time series regressor as a meta-estimator for forecasting
    * - `tsfresh <https://github.com/blue-yonder/tsfresh>`_
