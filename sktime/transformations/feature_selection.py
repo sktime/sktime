@@ -45,7 +45,13 @@ class FeatureSelection(BaseTransformer):
         Used to set random_state of the default regressor and to
         set random.seed() if method="random".
     columns : list of str
-        A list of columns to select. If columns is given.
+        A list of columns to select for method="columns".
+    feature_groups : list of lists or tuples, optional, default=None
+        Disjoint groups of column names to keep together. If any member is
+        selected, append the remaining members in input column order. Groups
+        with no selected members remain excluded. This applies to DataFrame
+        input with "feature-importances", "random" or "columns". The final
+        selection can exceed n_columns, which controls the initial selection.
 
     Attributes
     ----------
@@ -69,6 +75,16 @@ class FeatureSelection(BaseTransformer):
     >>> y, X = load_longley()
     >>> transformer = FeatureSelection(method="feature-importances", n_columns=3)
     >>> Xt = transformer.fit_transform(X, y)
+
+    Keep the cosine term whenever its matching sine term is selected:
+
+    >>> selector = FeatureSelection(
+    ...     method="columns", columns=["sin"], feature_groups=[["sin", "cos"]]
+    ... )
+    >>> import pandas as pd
+    >>> X = pd.DataFrame({"sin": [0, 1, 0], "cos": [1, 0, -1]})
+    >>> selector.fit_transform(X).columns.tolist()
+    ['sin', 'cos']
     """
 
     _tags = {
@@ -96,12 +112,14 @@ class FeatureSelection(BaseTransformer):
         regressor=None,
         random_state=None,
         columns=None,
+        feature_groups=None,
     ):
         self.n_columns = n_columns
         self.method = method
         self.regressor = regressor
         self.random_state = random_state
         self.columns = columns
+        self.feature_groups = feature_groups
 
         super().__init__()
 
@@ -161,7 +179,28 @@ class FeatureSelection(BaseTransformer):
                 self.columns_ = list(X.columns)
             else:
                 raise ValueError("Incorrect method given. Try another method.")
+            if self.feature_groups is not None and self.method not in ("none", "all"):
+                self._expand_groups(X.columns)
         return self
+
+    def _expand_groups(self, columns):
+        """Complete selected groups without changing the initial feature ranking."""
+        selected = set(self.columns_)
+        seen = set()
+        extras = set()
+        for group in self.feature_groups:
+            if not isinstance(group, (list, tuple)):
+                raise ValueError("Each feature group must be a list or tuple.")
+            for col in group:
+                if col not in columns:
+                    raise ValueError(f"Unknown column in feature_groups: {col!r}")
+                if col in seen:
+                    raise ValueError(f"Column {col!r} occurs more than once in groups.")
+                seen.add(col)
+            if not selected.isdisjoint(group):
+                extras.update(group)
+        extras.difference_update(selected)
+        self.columns_ = list(self.columns_) + [col for col in columns if col in extras]
 
     def _transform(self, X, y=None):
         """Transform X and return a transformed version.
