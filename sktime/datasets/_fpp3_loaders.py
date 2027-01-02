@@ -2,6 +2,7 @@
 
 __author__ = [
     "ericjb",
+    "shubham5080",
 ]
 
 __all__ = [
@@ -70,6 +71,30 @@ tsibbledata = [
 DATASET_NAMES_FPP3 = fpp3 + tsibble + tsibbledata
 
 
+_DOWNLOAD_TIMEOUT = (10, 60)  # (connect, read) timeout in seconds
+
+
+def _safe_extractall(tar, path):
+    """Extract all members of ``tar`` to ``path``, refusing unsafe members.
+
+    Uses the ``data`` extraction filter where available (Python >= 3.11.4),
+    otherwise validates that every member resolves to a path within ``path``
+    and is not a link.
+    """
+    if hasattr(tarfile, "data_filter"):
+        tar.extractall(path=path, filter="data")
+        return
+
+    root = os.path.realpath(path)
+    for member in tar.getmembers():
+        target = os.path.realpath(os.path.join(root, member.name))
+        if os.path.commonpath([root, target]) != root:
+            raise RuntimeError(f"Unsafe path in archive: {member.name!r}")
+        if member.issym() or member.islnk():
+            raise RuntimeError(f"Unsafe link in archive: {member.name!r}")
+    tar.extractall(path=path)
+
+
 def _decompress_file_to_temp(
     datafile=None, archivedir=None, temp_folder=None, robust=True
 ):
@@ -79,27 +104,35 @@ def _decompress_file_to_temp(
         temp_folder = tempfile.gettempdir()
     temp_dir = tempfile.mkdtemp(dir=temp_folder)
     try:
-        response = requests.get("https://cran.r-project.org/src/contrib/" + datafile)
-        response.raise_for_status()
-    except requests.exceptions.RequestException:
-        if not robust:
-            return None
         try:
             response = requests.get(
-                "https://cran.r-project.org/src/contrib/00Archive/"
-                + archivedir
-                + "/"
-                + datafile
+                "https://cran.r-project.org/src/contrib/" + datafile,
+                timeout=_DOWNLOAD_TIMEOUT,
             )
             response.raise_for_status()
-        except requests.exceptions.RequestException as e:
-            raise RuntimeError(f"Failed to download dataset from both URLs: {e}")
-    temp_file = os.path.join(temp_dir, "foo.tar.gz")
-    with open(temp_file, "wb") as f:
-        f.write(response.content)
-    tar = tarfile.open(temp_file)
-    tar.extractall(path=temp_dir)
-    tar.close()
+        except requests.exceptions.RequestException:
+            if not robust:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                return None
+            try:
+                response = requests.get(
+                    "https://cran.r-project.org/src/contrib/00Archive/"
+                    + archivedir
+                    + "/"
+                    + datafile,
+                    timeout=_DOWNLOAD_TIMEOUT,
+                )
+                response.raise_for_status()
+            except requests.exceptions.RequestException as e:
+                raise RuntimeError(f"Failed to download dataset from both URLs: {e}")
+        temp_file = os.path.join(temp_dir, "foo.tar.gz")
+        with open(temp_file, "wb") as f:
+            f.write(response.content)
+        with tarfile.open(temp_file) as tar:
+            _safe_extractall(tar, temp_dir)
+    except BaseException:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
     return temp_dir
 
 
