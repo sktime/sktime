@@ -27,6 +27,7 @@ from sktime.datasets import load_airline, load_longley
 # commented out until bugs are resolved, see test_evaluate_error_score
 from sktime.forecasting.arima import ARIMA, AutoARIMA
 from sktime.forecasting.base._base import BaseForecaster
+from sktime.forecasting.compose import YfromX
 from sktime.forecasting.compose._reduce import DirectReductionForecaster
 from sktime.forecasting.dummy_global import DummyGlobalForecaster
 from sktime.forecasting.exp_smoothing import ExponentialSmoothing
@@ -34,6 +35,7 @@ from sktime.forecasting.model_evaluation import evaluate
 from sktime.forecasting.model_evaluation._functions import (
     _check_scores,
     _get_column_order_and_datatype,
+    gen_y_X_train_test_global,
 )
 from sktime.forecasting.naive import NaiveForecaster
 from sktime.forecasting.tests._config import TEST_FHS, TEST_STEP_LENGTHS_INT
@@ -272,6 +274,54 @@ def test_evaluate_global_mode(scoring, strategy, backend):
     # check scoring
     actual = out.loc[:, f"test_{scoring.name}"]
     assert np.all(np.abs(actual) < 1e-3)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(evaluate),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_evaluate_global_randomized_folds():
+    """Randomized instance splits keep exogenous data aligned with the target."""
+    y = _make_hierarchical(hierarchy_levels=(8,), random_state=0)
+    cv_global = KFold(2, shuffle=True, random_state=np.random.RandomState(42))
+    out = evaluate(
+        YfromX(LinearRegression(), pooling="global"),
+        SingleWindowSplitter(fh=2),
+        y,
+        X=2 * y,
+        cv_global=cv_global,
+        return_data=True,
+        error_score="raise",
+    )
+
+    expected = InstanceSplitter(KFold(2, shuffle=True, random_state=42)).split_series(y)
+    for row, (pretrain, _) in zip(out.itertuples(), expected, strict=True):
+        pd.testing.assert_frame_equal(row.y_pretrain, pretrain)
+        pd.testing.assert_frame_equal(row.y_pred, row.y_test)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(evaluate),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_global_randomized_folds_with_cv_X():
+    """A custom temporal splitter for X must still use the same instance folds."""
+    from sktime.split import TestPlusTrainSplitter
+
+    data = _make_hierarchical(n_columns=2, random_state=0)
+    y = data[["c0"]].groupby(level=[0, 1]).head(10)
+    X = data[["c1"]]
+    cv = SingleWindowSplitter(fh=2)
+    cv_global = KFold(2, shuffle=True, random_state=np.random.RandomState(42))
+    folds = list(
+        gen_y_X_train_test_global(y, X, cv, TestPlusTrainSplitter(cv), cv_global, None)
+    )
+
+    assert len(folds) == 2
+    for _, (y_pretrain, y_train, y_test, X_pretrain, X_train, X_test) in folds:
+        pd.testing.assert_frame_equal(X_pretrain, X.loc[y_pretrain.index])
+        pd.testing.assert_frame_equal(X_train, X.loc[y_train.index])
+        pd.testing.assert_frame_equal(X_test, X.loc[y_train.index.union(y_test.index)])
 
 
 @pytest.mark.skipif(
