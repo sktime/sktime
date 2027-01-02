@@ -394,7 +394,8 @@ class Pipeline(BaseEstimator):
         self._assembled = False
         self._initiate_call(X, y, kwargs)
 
-        assert (X is not None) or (y is not None), "Either X or y must be provided."
+        if X is None and y is None:
+            raise ValueError("Either X or y must be provided.")
         self._y = y
         self._X = X
 

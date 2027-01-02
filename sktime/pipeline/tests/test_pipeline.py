@@ -179,3 +179,20 @@ def test_get_params():
     assert len(params) == 1 + len(exponent.get_params(deep=True)) * 2
     assert len(params["steps"]) == 2
     assert pipe2 == pipe
+
+
+def test_fit_neither_X_nor_y_raises_value_error():
+    """Test that fit() with neither X nor y raises a clear ValueError.
+
+    Previously this was a bare assert (X is not None) or (y is not None) in
+    Pipeline.fit, so calling pipe.fit() with no arguments raised a bare
+    AssertionError, and the check was silently skipped entirely under
+    python -O, letting the call proceed and crash later with a confusing,
+    unrelated AttributeError instead.
+    """
+    exponent = ExponentTransformer()
+    pipe = Pipeline()
+    pipe = pipe.add_step(exponent, "exponent", {"X": "X"})
+
+    with pytest.raises(ValueError, match="Either X or y must be provided"):
+        pipe.fit()
