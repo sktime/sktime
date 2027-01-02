@@ -887,3 +887,122 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.transformations"]),
+    reason="run test only if forecasting or transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "forecaster",
+    [
+        DirectReductionForecaster(LinearRegression(), window_length=3),
+        DirectReductionForecaster(
+            LinearRegression(),
+            window_length=1,
+            impute_method=None,
+            X_treatment="shifted",
+            windows_identical=True,
+        ),
+        DirectReductionForecaster(
+            LinearRegression(), window_length=3, windows_identical=False
+        ),
+        RecursiveReductionForecaster(LinearRegression(), window_length=3),
+        RecursiveReductionForecaster(
+            LinearRegression(), window_length=1, impute_method=None
+        ),
+    ],
+)
+def test_reduction_integer_index_with_step(forecaster):
+    """Reduction lags by time points, not labels, on an index 0, 2, 4, ..."""
+    y = pd.Series(np.arange(10.0) * 3 + 1, index=pd.RangeIndex(0, 20, 2))
+    fh = [2, 4]
+
+    y_pred = forecaster.clone().fit(y, fh=fh).predict(fh=fh)
+
+    # y is linear in the time point, so the next two time points are exact
+    assert list(y_pred.index) == [20, 22]
+    np.testing.assert_allclose(y_pred.to_numpy(), [31.0, 34.0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.transformations"]),
+    reason="run test only if forecasting or transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "forecaster_class", [DirectReductionForecaster, RecursiveReductionForecaster]
+)
+def test_reduction_integer_index_with_step_rejects_horizon_between_points(
+    forecaster_class,
+):
+    """A horizon between two time points of an index 0, 2, 4, ... is rejected."""
+    y = pd.Series(np.arange(10.0) * 3 + 1, index=pd.RangeIndex(0, 20, 2))
+    fh = [1, 2]
+
+    with pytest.raises(ValueError, match="lies between time points"):
+        forecaster_class(LinearRegression(), window_length=3).fit(y, fh=fh).predict(
+            fh=fh
+        )
+
+
+def _series_with_steps_2_and_3():
+    """Return series A on 0, 2, ..., 18 and B on -9, -6, ..., 18, valued by label."""
+    idx = pd.MultiIndex.from_tuples(
+        [("A", t) for t in range(0, 20, 2)] + [("B", t) for t in range(-9, 21, 3)]
+    )
+    return pd.DataFrame({"y": idx.get_level_values(-1).astype(float)}, index=idx)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.transformations"]),
+    reason="run test only if forecasting or transformations module has changed",
+)
+@pytest.mark.parametrize("windows_identical", [True, False])
+def test_direct_reduction_pooled_series_with_different_steps(windows_identical):
+    """The horizon is a distance in labels in each series, whatever its step."""
+    y = _series_with_steps_2_and_3()
+    forecaster = DirectReductionForecaster(
+        LinearRegression(),
+        window_length=1,
+        pooling="global",
+        windows_identical=windows_identical,
+    )
+
+    y_pred = forecaster.fit(y, fh=[6]).predict()
+
+    # the value is the label, so the label 18 + 6 = 24 has the value 24
+    assert list(y_pred.index) == [("A", 24), ("B", 24)]
+    np.testing.assert_allclose(y_pred["y"].to_numpy(), [24.0, 24.0])
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.transformations"]),
+    reason="run test only if forecasting or transformations module has changed",
+)
+@pytest.mark.parametrize("windows_identical", [True, False])
+def test_direct_reduction_update_to_uneven_integer_index(windows_identical):
+    """An update that makes an index 0, 2, 4, ... uneven keeps the fitted models."""
+    y = pd.Series(np.arange(10.0) * 3 + 1, index=pd.RangeIndex(0, 20, 2))
+    forecaster = DirectReductionForecaster(
+        LinearRegression(), window_length=1, windows_identical=windows_identical
+    )
+    forecaster.fit(y, fh=[4])
+
+    forecaster.update(pd.Series([32.0], index=[21]), update_params=False)
+    y_pred = forecaster.predict()
+
+    assert list(y_pred.index) == [25]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.forecasting", "sktime.transformations"]),
+    reason="run test only if forecasting or transformations module has changed",
+)
+def test_recursive_reduction_rejects_series_with_different_steps():
+    """Recursion steps by time points, so pooled series need the same step."""
+    forecaster = RecursiveReductionForecaster(
+        LinearRegression(), window_length=1, pooling="global"
+    )
+
+    with pytest.raises(ValueError, match="different steps"):
+        forecaster.fit(_series_with_steps_2_and_3(), fh=[6]).predict()

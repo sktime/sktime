@@ -144,6 +144,10 @@ class Lag(BaseTransformer):
         "tests:core": True,  # should tests be triggered by framework changes?
     }
 
+    # on an integer index, a lag counts time points; _LabelLag sets this to True
+    # to move labels by the lag instead
+    _shift_by_label = False
+
     # todo: add any hyper-parameters and components to constructor
     def __init__(
         self,
@@ -245,9 +249,19 @@ class Lag(BaseTransformer):
             # need to deal separately with RangeIndex
             # because shift always cuts off the end values
             if isinstance(lag, int) and pd.api.types.is_integer_dtype(X.index):
+                # a lag counts time points, so on an index 0, 2, 4, ... it moves
+                # labels by lag * 2. The step comes from the index passed in, so
+                # a gap to the remembered data cannot change it; only a single
+                # new label without a RangeIndex step falls back to the step of
+                # the index merged with the remembered data
+                step = _integer_index_step(X_orig_idx, default=None)
+                if step is None:
+                    step = _integer_index_step(X.index)
+                if self._shift_by_label:
+                    step = 1
                 Xt = X.copy()
-                Xt.index = X.index + lag
-                X_orig_idx_shifted = X_orig_idx + lag
+                Xt.index = _widen_integer_index(X.index) + lag * step
+                X_orig_idx_shifted = _widen_integer_index(X_orig_idx) + lag * step
             else:
                 if hasattr(X.index, "freq") and X.index.freq is None and freq is None:
                     freq = pd.infer_freq(X.index)
@@ -551,7 +565,9 @@ class ReducerTransform(BaseTransformer):
             if self.shifted_vars_lag != 0:
                 lag = self.shifted_vars_lag
                 freq = self.shifted_vars_freq
-                exog_t = exog_t * Lag(
+                # the shift of exogenous data is a forecasting horizon, a distance
+                # in labels, so on an integer index it does not depend on the step
+                exog_t = exog_t * _LabelLag(
                     lags=lag, freq=freq, index_out="original", keep_column_names=True
                 )
             transformers += [("exog", exog_t)]
@@ -648,3 +664,54 @@ class ReducerTransform(BaseTransformer):
         params2 = {"lags": [1, 3, 5, 7], "impute_method": "ffill"}
 
         return [params1, params2]
+
+
+def _widen_integer_index(index):
+    """Return an integer index with a dtype smaller than 64 bit as int64.
+
+    Shifting an int8 index 0, 50, 100 by 50 would wrap around to -106, or raise an
+    OverflowError for a shift that does not fit into int8.
+    """
+    if index.dtype.itemsize < 8:
+        return index.astype("int64")
+    return index
+
+
+class _LabelLag(Lag):
+    """Lag that moves the labels of an integer index by the lag.
+
+    ``Lag`` counts time points, so on an integer index 0, 2, 4, ... a lag of 1 moves
+    labels by 2. A forecasting horizon is a distance in labels instead: the relative
+    horizon ``h`` is the label ``cutoff + h``. Reduction forecasters use this class
+    to align targets and exogenous data with the horizon. On other index types, it
+    is the same as ``Lag``.
+    """
+
+    _shift_by_label = True
+
+
+def _integer_index_step(index, default=1):
+    """Return the spacing of an evenly spaced integer index, else 1.
+
+    Parameters
+    ----------
+    index : pd.Index with integer dtype
+    default : int or None, optional (default=1)
+        returned if the spacing cannot be read, i.e., for fewer than two labels
+        in an index that is not a ``pd.RangeIndex``
+
+    Returns
+    -------
+    int, step of a ``pd.RangeIndex``, or the common difference of consecutive
+    labels if they are all equal; ``default`` for fewer than two labels, 1 for
+    uneven spacing
+    """
+    if isinstance(index, pd.RangeIndex):
+        return index.step
+    if len(index) < 2:
+        return default
+    # in int64, so a small integer dtype such as int8 cannot wrap around
+    steps = np.diff(np.sort(index.to_numpy(dtype="int64")))
+    if steps[0] > 0 and (steps == steps[0]).all():
+        return int(steps[0])
+    return 1

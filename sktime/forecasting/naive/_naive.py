@@ -388,6 +388,12 @@ class NaiveForecaster(_BaseWindowForecaster):
             y_pred = y_filled.loc["b"]
             # convert to pd.Series from pd.DataFrame
             y_pred = y_pred.iloc[:, 0]
+            # out of sample, the forecast is the last value; on an integer index
+            # with a step other than 1, a label between the cutoff and the next
+            # time point would otherwise be filled with the value before it
+            is_future = y_pred.index > cutoff[0]
+            if is_future.any():
+                y_pred[is_future] = _y.ffill().iloc[-1]
 
         elif strategy == "last" and sp > 1:
             y_old = _pivot_sp(_y, sp, anchor_side="end")
