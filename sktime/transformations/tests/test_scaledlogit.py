@@ -62,3 +62,23 @@ def test_scaledlogit_bound_errors(lower, upper, message):
     with pytest.warns(RuntimeWarning):
         ScaledLogitTransformer(lower, upper).fit_transform(y)
         warn(message, RuntimeWarning)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(ScaledLogitTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32])
+@pytest.mark.parametrize("sides", ["both", "lower", "upper"])
+def test_scaledlogit_integer_distances(dtype, sides):
+    """Distances to bounds can exceed the input dtype even for valid values."""
+    limit = np.iinfo(dtype).max
+    lower = -limit if sides != "upper" else None
+    upper = limit if sides != "lower" else None
+    X = np.array([1 - limit, 0, limit - 1], dtype=dtype)
+    expected = ScaledLogitTransformer(lower, upper).fit_transform(X.astype(float))
+
+    with np.errstate(invalid="raise"):
+        actual = ScaledLogitTransformer(lower, upper).fit_transform(X)
+
+    np.testing.assert_allclose(actual, expected)

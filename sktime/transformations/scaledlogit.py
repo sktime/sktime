@@ -151,6 +151,15 @@ class ScaledLogitTransformer(BaseTransformer):
                 obj=self,
             )
 
+        # Distances to the bounds can exceed the input integer range.
+        # Float64 represents every integer up to 32 bits exactly.
+        if (
+            (self.lower_bound is not None or self.upper_bound is not None)
+            and np.issubdtype(X.dtype, np.integer)
+            and X.dtype.itemsize < 8
+        ):
+            X = X.astype(np.float64)
+
         if self.upper_bound and self.lower_bound:
             X_transformed = np.log((X - self.lower_bound) / (self.upper_bound - X))
         elif self.upper_bound is not None:
