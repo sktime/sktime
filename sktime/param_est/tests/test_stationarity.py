@@ -2,6 +2,7 @@
 """Tests for stationarity parameter estimators."""
 
 __author__ = ["fkiraly"]
+import warnings
 
 import pytest
 from skbase.utils.dependencies import _check_estimator_deps
@@ -41,6 +42,29 @@ def test_stationarity_kpss():
     sty_est = StationarityKPSS()
     sty_est.fit(X)
     assert not sty_est.get_fitted_params()["stationary"]
+
+
+@pytest.mark.skipif(
+    not _check_estimator_deps(StationarityADF, severity="none"),
+    reason="skip test if required soft dependencies not available",
+)
+@pytest.mark.parametrize("estimator", [StationarityADF, StationarityKPSS])
+def test_stationarity_no_future_warning(estimator):
+    """Test that statsmodels tests are called without FutureWarning."""
+    X = load_airline()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        estimator().fit(X)
+
+
+def test_run_stationarity_test_tuple_fallback():
+    """Test that tuple returns of older statsmodels versions are supported."""
+    from sktime.param_est.stationarity._statsmodels import _run_stationarity_test
+
+    def old_style_test(x):
+        return 1.5, 0.03, 4, "ignored"
+
+    assert _run_stationarity_test(old_style_test, x=None) == (1.5, 0.03, 4)
 
 
 ARCH_ESTIMATORS = [
