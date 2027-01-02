@@ -47,6 +47,8 @@ def _numba_euclidean_distance(x: np.ndarray, y: np.ndarray) -> float:
     distance: float
         Euclidean distance between x and y.
     """
+    if x.shape != y.shape:
+        raise ValueError("x and y must have the same shape")
     distance = 0.0
     for i in range(x.shape[0]):
         for j in range(x.shape[1]):
