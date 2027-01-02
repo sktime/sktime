@@ -11,7 +11,12 @@ import pytest
 from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.forecasting.base import ForecastingHorizon
-from sktime.forecasting.statsforecast import StatsForecastAutoCES, StatsForecastMSTL
+from sktime.forecasting.statsforecast import (
+    StatsForecastAutoCES,
+    StatsForecastAutoETS,
+    StatsForecastAutoTheta,
+    StatsForecastMSTL,
+)
 from sktime.tests.test_switch import run_test_for_class
 
 
@@ -125,3 +130,43 @@ def test_constant_series_prediction_with_ces() -> None:
 
     # StatsForecast switches from CES to Naive if the series is constant
     assert np.all(dummy_future_predictions == 2)
+
+
+# check dependencies per estimator: the three classes do not share the same
+# statsforecast version bound (e.g. AutoETS requires statsforecast>=1.3.2
+# while AutoCES accepts older versions), so a single guard on one class
+# would let another case fail in fit instead of being skipped
+@pytest.mark.parametrize(
+    "forecaster",
+    [
+        pytest.param(
+            forecaster_cls(season_length=12),
+            marks=pytest.mark.skipif(
+                not run_test_for_class(forecaster_cls),
+                reason="run test only if softdeps are present and incrementally "
+                "(if requested)",
+            ),
+            id=forecaster_cls.__name__,
+        )
+        for forecaster_cls in (
+            StatsForecastAutoCES,
+            StatsForecastAutoETS,
+            StatsForecastAutoTheta,
+        )
+    ],
+)
+def test_statsforecast_get_fitted_params_not_empty(forecaster):
+    """Fitted params should be exposed even if a hyperparameter shares the stem.
+
+    Regression test for #8010: these estimators have a ``model``
+    hyperparameter, which previously prevented the fitted ``model_``
+    attribute from being cloned, so ``get_fitted_params`` returned ``{}``.
+    """
+    y = pd.Series(
+        np.arange(36, dtype=float) + 10 * np.sin(np.arange(36) * 2 * np.pi / 12),
+        index=pd.period_range("2020-01", periods=36, freq="M"),
+    )
+    forecaster.fit(y)
+    fitted_params = forecaster.get_fitted_params()
+    assert "model" in fitted_params
+    assert fitted_params["model"] is forecaster.model_

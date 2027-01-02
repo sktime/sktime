@@ -26,7 +26,7 @@ def _clone_fitted_params(to_obj, from_obj, overwrite=False):
     """
     fitted_params = _get_fitted_params_safe(from_obj)
     for key, value in fitted_params.items():
-        if overwrite or not hasattr(to_obj, key):
+        if overwrite or not hasattr(to_obj, f"{key}_"):
             setattr(to_obj, f"{key}_", value)
     return to_obj
 
