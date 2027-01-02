@@ -40,6 +40,18 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
         if True, columns of return DataFrame are flat, by "transformer__variablename"
         if False, columns are MultiIndex (transformer, variablename)
         has no effect if return mtype is one without column names
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.transformations.compose import FeatureUnion
+    >>> from sktime.transformations.series.exponent import ExponentTransformer
+    >>> y = load_airline()
+    >>> union = FeatureUnion([
+    ...     ("exp1", ExponentTransformer(power=1)),
+    ...     ("exp2", ExponentTransformer(power=2)),
+    ... ])
+    >>> yt = union.fit_transform(y)
     """
 
     _tags = {
@@ -65,7 +77,6 @@ class FeatureUnion(_HeterogenousMetaEstimator, BaseTransformer):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     # for default get_params/set_params from _HeterogenousMetaEstimator
