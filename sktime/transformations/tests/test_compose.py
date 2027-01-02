@@ -203,6 +203,60 @@ def test_featureunion_transform_cols():
     not run_test_module_changed("sktime.transformations"),
     reason="run test only if anything in sktime.transformations module has changed",
 )
+@pytest.mark.parametrize("weight", [0, -0.5])
+def test_featureunion_transformer_weights(weight):
+    """Scale only the named transformer's output, including zero weights."""
+    X = pd.DataFrame({"value": [2, 3]}, index=pd.RangeIndex(10, 12, name="time"))
+    union = FeatureUnion(
+        [
+            ("original", ExponentTransformer(power=1, offset=0)),
+            ("squared", ExponentTransformer(power=2, offset=0)),
+        ],
+        transformer_weights={"squared": weight},
+    )
+
+    expected = pd.DataFrame(
+        {"original__value": [2, 3], "squared__value": [4 * weight, 9 * weight]},
+        index=X.index,
+    )
+
+    pd.testing.assert_frame_equal(union.fit_transform(X), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize(
+    "weights, expected_columns",
+    [
+        ({"shared": 2}, {"shared_1__value": [4, 6], "shared_2__value": [8, 18]}),
+        (
+            {"shared": 2, "shared_2": 0},
+            {"shared_1__value": [4, 6], "shared_2__value": [0, 0]},
+        ),
+    ],
+)
+def test_featureunion_weights_with_repeated_names(weights, expected_columns):
+    """Apply a shared weight with optional per-transformer overrides."""
+    X = pd.DataFrame({"value": [2, 3]})
+    union = FeatureUnion(
+        [
+            ("shared", ExponentTransformer(power=1, offset=0)),
+            ("shared", ExponentTransformer(power=2, offset=0)),
+        ],
+        transformer_weights=weights,
+    )
+
+    pd.testing.assert_frame_equal(
+        union.fit_transform(X), pd.DataFrame(expected_columns)
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
 def test_featureunion_primitives():
     """Test that FeatureUnion is correctly applied to primitives.
 
