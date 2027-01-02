@@ -181,9 +181,9 @@ def sqize_kernel(K, L, theta=1.0, normalize=False):
         Id = np.ones(K.shape)
         R = np.ones(K.shape)
         for _ in range(L - 1):
-            R = Id + cumsum_rev(K * R)  # A*R is componentwise
+            R = Id + theta * cumsum_rev(K * R)  # A*R is componentwise
         # outermost bracket: since i1>=1 and not i1>1 we do it outside of loop
-        return 1 + np.sum(K * R)
+        return 1 + theta * np.sum(K * R)
 
 
 def sqize_kernel_ho(K, L, D=1, theta=1.0, normalize=False):
@@ -489,57 +489,56 @@ def sqize_kernel_low_rank_fast(
         a positive scaling factor for the levels, i-th level is scaled by theta^i
     normalize : bool, optional, default = False
         whether the output kernel matrix is normalized
-        if True, sums and cumsums are divided by prod(K.shape)
+        if True, each sequence's degree-r features are scaled by its increment
+        count to the power -r, and level r is weighted as in ``sqize_kernel``
     rankbound : int, optional, default = infinity
         a hard threshold for the rank of the level matrices
 
     Returns
     -------
-    np.ndarray of shape (m, r), where r = min(rankbound, K.shape[2])
+    np.ndarray of shape (m, r)
         a matrix R such that R*R^t is the sequential kernel matrix
         R*R^t[i,j] is sequential kernel (low-rank) between i-th and j-th sequence in K
     """
+    K = np.asarray(K, dtype=float)
+    n_instances, n_times, _ = K.shape
+
     if normalize:
-        Ksize = K.shape[0]
-        B = np.ones([Ksize, 1, 1])
-        R = np.ones([Ksize, 1])
-
-        for _ in range(L):
-            P = np.sqrt(theta) * hadamard_low_rank_batch(K, B) / Ksize
-            B = cumsum_shift_mult(P, [1])
-
-            if rankbound < B.shape[2]:
-                # B = rankreduce_batch(B, rankbound)
-                permut = np.sort(
-                    np.random.permutation(range(B.shape[2]))[range(rankbound)]
-                )
-                B = B[:, :, permut]
-
-            R = np.concatenate((R, np.sum(B, axis=1)), axis=1) / (np.sqrt(1 + theta))
-
-        return R
-
+        # each sequence's factors are weighted by its increment count, so the
+        # degree-r term is divided by (n_times_i * n_times_j)**r
+        time_scale = 1.0 / n_times if n_times > 0 else 1.0
+        R = np.full((n_instances, 1), 1.0 / np.sqrt(1.0 + theta))
     else:
-        Ksize = K.shape[0]
-        B = np.ones([Ksize, 1, 1])
-        R = np.ones([Ksize, 1])
+        time_scale = 1.0
+        R = np.ones((n_instances, 1))
 
-        for _ in range(L):
-            # todo: execute only if rank is lower than rankbound
-            #       reduce to rank
-            P = np.sqrt(theta) * hadamard_low_rank_batch(K, B)
-            B = cumsum_shift_mult(P, [1])
+    factor_scale = np.sqrt(theta) * time_scale
+    B = np.ones((n_instances, 1, 1))
 
-            if rankbound < B.shape[2]:
-                # B = rankreduce_batch(B, rankbound)
-                permut = np.sort(
-                    np.random.permutation(range(B.shape[2]))[range(rankbound)]
-                )
-                B = B[:, :, permut]
+    for level in range(1, L + 1):
+        P = factor_scale * hadamard_low_rank_batch(K, B)
 
-            R = np.concatenate((R, np.sum(B, axis=1)), axis=1)
+        # select the same feature coordinates for all sequences and operands
+        columns = _low_rank_column_selection(P.shape[2], rankbound, level)
+        if columns is not None:
+            P = P[:, :, columns]
 
-        return R
+        level_sum = np.sum(P, axis=1)
+        if normalize:
+            level_sum = level_sum * (1.0 + theta) ** (-min(level + 1, L) / 2.0)
+
+        R = np.concatenate((R, level_sum), axis=1)
+        B = cumsum_shift_mult(P, [1])
+
+    return R
+
+
+def _low_rank_column_selection(n_features, rankbound, level):
+    """Select deterministic feature columns shared by all calls for a level."""
+    if n_features == 0 or rankbound >= n_features:
+        return None
+    rng = np.random.RandomState(level)
+    return np.sort(rng.permutation(n_features)[: int(rankbound)])
 
 
 # sequential kernel - wraps all versions

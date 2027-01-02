@@ -186,10 +186,11 @@ def test_sqize_kernel_ho_d1_matches_sqize_kernel():
     """Order-1 higher-order kernel is consistent with sqize_kernel."""
     K = np.array([[0.5, -1.0, 2.0], [1.5, 0.3, -0.7]])
     for level in (1, 2, 3):
-        np.testing.assert_allclose(
-            sqize_kernel_ho(K, level, D=1), sqize_kernel(K, level)
-        )
         for theta in (0.5, 1.0, 2.0):
+            np.testing.assert_allclose(
+                sqize_kernel_ho(K, level, D=1, theta=theta),
+                sqize_kernel(K, level, theta=theta),
+            )
             np.testing.assert_allclose(
                 sqize_kernel_ho(K, level, D=1, theta=theta, normalize=True),
                 sqize_kernel(K, level, theta=theta, normalize=True),
@@ -306,3 +307,150 @@ def test_seqkernelizer_lowrank_empty_time_axis():
             X_UNIVARIATE
         )
         np.testing.assert_allclose(K_two, np.ones((2, 2)))
+
+
+def test_theta_unnormalized_level_one_degree_paths():
+    """Unnormalized theta semantics coincide for degree one and higher order."""
+    K = np.array([[1.0]])
+    np.testing.assert_allclose(sqize_kernel(K, L=1, theta=0.5), 1.5)
+    np.testing.assert_allclose(sqize_kernel_ho(K, L=1, D=1, theta=0.5), 1.5)
+
+    X = np.array([[0.0, 1.0]])
+    degree_one = SeqKernelizer(
+        numfeatures=1, subsample=1, level=1, degree=1, theta=0.5
+    ).fit_transform(X)
+    degree_two = SeqKernelizer(
+        numfeatures=1, subsample=1, level=1, degree=2, theta=0.5
+    ).fit_transform(X)
+    np.testing.assert_allclose(degree_one, [[1.5]])
+    np.testing.assert_allclose(degree_two, degree_one)
+
+    X_diff = np.array([[[1.0]]])
+    sig_one = SignatureKernel(level=1, degree=1, theta=0.5).transform(X_diff)
+    sig_two = SignatureKernel(level=1, degree=2, theta=0.5).transform(X_diff)
+    np.testing.assert_allclose(sig_one, [[1.5]])
+    np.testing.assert_allclose(sig_two, sig_one)
+
+
+def test_seqkernelizer_lowrank_matches_full():
+    """Low-rank path without rank cap matches the full sequential kernel."""
+    X = X_NONCONSTANT
+    for level in (1, 2, 3):
+        for theta in (1.0, 0.5):
+            for normalize in (False, True):
+                params = {
+                    "numfeatures": 1,
+                    "subsample": 1,
+                    "level": level,
+                    "theta": theta,
+                    "normalize": normalize,
+                }
+                full = SeqKernelizer(lowrank=False, **params).fit_transform(X)
+                fast = SeqKernelizer(lowrank=True, **params).fit_transform(X)
+                np.testing.assert_allclose(fast, full)
+
+    X_diff = time_series_reshaper(
+        X_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    Y_diff = time_series_reshaper(
+        Y_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    for level in (1, 2, 3):
+        for normalize in (False, True):
+            params = {
+                "level": level,
+                "theta": 0.5,
+                "normalize": normalize,
+            }
+            full = SignatureKernel(lowrank=False, **params).transform(X_diff, Y_diff)
+            fast = SignatureKernel(lowrank=True, **params).transform(X_diff, Y_diff)
+            np.testing.assert_allclose(fast, full)
+
+
+def test_seqkernelizer_lowrank_batch_and_normalized_constant():
+    """Low-rank normalization is batch-independent and keeps constant weight."""
+    X = np.array([[0.0, 1.0, 2.0, 3.0]])
+    model = SeqKernelizer(
+        numfeatures=1,
+        subsample=1,
+        level=1,
+        lowrank=True,
+        normalize=True,
+    ).fit(X)
+    single = model.transform(X)
+    batched = model.transform(np.repeat(X, 2, axis=0))
+    np.testing.assert_allclose(single, [[1.0]])
+    np.testing.assert_allclose(batched, [[1.0], [1.0]])
+
+    X_zero = np.array([[0.0, 0.0]])
+    for lowrank in (False, True):
+        K_zero = SeqKernelizer(
+            numfeatures=1,
+            subsample=1,
+            level=2,
+            lowrank=lowrank,
+            normalize=True,
+        ).fit_transform(X_zero)
+        np.testing.assert_allclose(K_zero, [[0.5]])
+
+
+def test_seqkernelizer_lowrank_rankbound_shared_coordinates():
+    """Capped low-rank path shares feature coordinates across operands."""
+    X = np.array(
+        [
+            [0.0, 1.0, 2.0, 0.0, 2.0, 4.0],
+            [0.0, 3.0, 6.0, 0.0, 4.0, 8.0],
+        ]
+    )
+    params = {
+        "numfeatures": 2,
+        "subsample": 1,
+        "level": 1,
+        "lowrank": True,
+        "rankbound": 1,
+    }
+    np.random.seed(0)
+    K_seed_0 = SeqKernelizer(**params).fit_transform(X)
+    np.random.seed(1)
+    K_seed_1 = SeqKernelizer(**params).fit_transform(X)
+    np.testing.assert_allclose(K_seed_0, K_seed_1)
+    np.testing.assert_allclose(K_seed_0, K_seed_0.T)
+
+    X_diff = time_series_reshaper(
+        X_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    Y_diff = time_series_reshaper(
+        Y_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    sig_params = {
+        "level": 2,
+        "lowrank": True,
+        "rankbound": 1,
+        "normalize": True,
+    }
+    self_kernel = SignatureKernel(**sig_params).transform(X_diff)
+    np.testing.assert_allclose(self_kernel, self_kernel.T)
+    forward = SignatureKernel(**sig_params).transform(X_diff, Y_diff)
+    backward = SignatureKernel(**sig_params).transform(Y_diff, X_diff)
+    np.testing.assert_allclose(forward, backward.T)
+
+    model_x = SeqKernelizer(
+        numfeatures=1,
+        subsample=1,
+        level=2,
+        lowrank=True,
+        rankbound=1,
+        normalize=True,
+    ).fit(X_NONCONSTANT)
+    model_y = SeqKernelizer(
+        numfeatures=1,
+        subsample=1,
+        level=2,
+        lowrank=True,
+        rankbound=1,
+        normalize=True,
+    ).fit(Y_NONCONSTANT)
+    np.testing.assert_allclose(
+        model_x.transform(Y_NONCONSTANT),
+        model_y.transform(X_NONCONSTANT).T,
+    )
