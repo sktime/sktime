@@ -38,7 +38,7 @@ def _make_chi2_penalty(score, n, p):
 
 def _make_linear_chi2_penalty(score, n, p):
     """Create a linear chi-square penalty from scorer and data dimensions."""
-    return make_linear_chi2_penalty(score.get_model_size(p), n, p)
+    return make_linear_chi2_penalty(score.get_model_size(1), n, p)
 
 
 def _resolve_penalty(penalised_score, n, p):
@@ -212,7 +212,7 @@ def _make_nonlinear_chi2_penalty(score, n, p):
     """Nonlinear chi-square penalty callback for CAPA testing."""
     from sktime.detection._penalties import make_nonlinear_chi2_penalty
 
-    return make_nonlinear_chi2_penalty(score.get_model_size(p), n, p)
+    return make_nonlinear_chi2_penalty(score.get_model_size(1), n, p)
 
 
 # ---------------------------------------------------------------------------
