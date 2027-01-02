@@ -428,8 +428,8 @@ class STLBootstrapTransformer(BaseTransformer):
 class MovingBlockBootstrapTransformer(BaseTransformer):
     """Moving Block Bootstrapping method for synthetic time series generation.
 
-    The Moving Block Bootstrapping (MBB) method introduced in [1]_ is  can be used to
-    create synthetic time series that mimic the autocorelation patterns of an observed
+    The Moving Block Bootstrapping (MBB) method introduced in [1]_ can be used to
+    create synthetic time series that mimic the autocorrelation patterns of an observed
     stationary series. This method is frequently combined with other transformations
     e.g. BoxCox and STL to produce synthetic time series similar to the observed time
     series [2]_, [3]_.
@@ -444,10 +444,8 @@ class MovingBlockBootstrapTransformer(BaseTransformer):
     ----------
     n_series : int, optional, default=10
         The number of bootstrapped time series that will be generated
-    block_length : int, optional, default = min(2*sp, len(X) - sp)
-        The length of the block in the MBB method, by default None.
-        If not provided, the following heuristic is used, the block length will the
-        minimum between 2*sp and len(X) - sp.
+    block_length : int, optional, default=10
+        Number of consecutive observations in each sampled block.
     sampling_replacement : bool, optional, default=False
         Whether the MBB sample is with or without replacement
     return_actual : bool, optional, default=True
@@ -455,8 +453,9 @@ class MovingBlockBootstrapTransformer(BaseTransformer):
         The actual time series will be labelled as "actual".
     random_state : int, np.random.RandomState or None, by default None
         Controls the randomness of the estimator
-    return_indices : bool, optional, default=False.
-        If True, the output will contain the resampled indices as extra column.
+    return_indices : bool, optional, default=False
+        If True, the ``resampled_index`` column gives the zero-based position
+        of each value in the original series.
 
     See Also
     --------
@@ -485,7 +484,7 @@ class MovingBlockBootstrapTransformer(BaseTransformer):
     >>> y_hat = transformer.fit_transform(y)
     >>> series_list = []
     >>> names = []
-    >>> for group, series in y_hat.groupby(level=[0], as_index=False):
+    >>> for group, series in y_hat.groupby(level="series_id"):
     ...     series.index = series.index.droplevel(0)
     ...     series_list.append(series)
     ...     names.append(group)
@@ -561,9 +560,6 @@ class MovingBlockBootstrapTransformer(BaseTransformer):
         -------
         transformed version of X
         """
-        Xcol = list(X.columns)
-        if self.return_indices:
-            Xcol.append("resampled_index")
         X = X[X.columns[0]]
 
         if len(X) <= self.block_length:
@@ -572,54 +568,33 @@ class MovingBlockBootstrapTransformer(BaseTransformer):
                 " greater than the length of X"
             )
 
-        X_index = X.index
-
-        # time series name
-        col_name = _get_series_name(X)
-
-        # initialize the dataframe that will store the bootstrapped series
+        series_ids = [f"synthetic_{i}" for i in range(self.n_series)]
         if self.return_actual:
-            df = pd.DataFrame(
-                X.values,
-                index=pd.MultiIndex.from_product(
-                    iterables=[["actual"], X_index],
-                    names=["series_id", "time_index"],
-                ),
-                columns=[col_name],
-            )
-            if self.return_indices:
-                df["resampled_index"] = range(len(X))
-            df_list = [df]
-        else:
-            df_list = []
+            series_ids.insert(0, "actual")
+        elif not series_ids:
+            raise ValueError("At least one series is required when return_actual=False")
 
-        # set the random state
+        # Keep the original draw order, but build a single panel. Including
+        # the actual series previously promoted the range positions to int64.
+        dtype = np.int64 if self.return_actual else int
+        positions = np.empty((len(series_ids), len(X)), dtype=dtype)
+        samples = positions
+        if self.return_actual:
+            positions[0] = np.arange(len(X))
+            samples = positions[1:]
         rng = check_random_state(self.random_state)
-        # create multiple series
-        for i in range(self.n_series):
-            new_series, indices = _moving_block_bootstrap(
-                ts=X,
-                block_length=self.block_length,
-                replacement=self.sampling_replacement,
-                random_state=rng,
-                return_indices=True,
+        for row in samples:
+            row[:] = _moving_block_indices(
+                X.index, self.block_length, self.sampling_replacement, rng
             )
 
-            new_series_id = f"synthetic_{i}"
-            new_df_index = pd.MultiIndex.from_product(
-                iterables=[[new_series_id], new_series.index],
-                names=["series_id", "time_index"],
-            )
-            df = pd.DataFrame(
-                data=new_series.values, index=new_df_index, columns=[col_name]
-            )
-            if self.return_indices:
-                df["resampled_index"] = indices
-            df_list.append(df)
-
-        Xt = pd.concat(df_list)
-        Xt.columns = Xcol
-
+        index = pd.MultiIndex.from_product(
+            [series_ids, X.index], names=["series_id", "time_index"]
+        )
+        indices = positions.ravel()
+        Xt = pd.DataFrame(X.values[indices], index=index, columns=[X.name], copy=False)
+        if self.return_indices:
+            Xt.insert(1, "resampled_index", indices)
         return Xt
 
     @classmethod
@@ -677,11 +652,17 @@ def _moving_block_bootstrap(
     pd.Series
         synthetic time series
     """
-    ts_length = len(ts)
-    ts_index = ts.index
-    ts_values = ts.values
     rng = check_random_state(random_state)
+    mbb_indices = _moving_block_indices(ts.index, block_length, replacement, rng)
+    mbb_series = pd.Series(data=ts.values[mbb_indices], index=ts.index)
+    if return_indices:
+        return mbb_series, mbb_indices
+    return mbb_series
 
+
+def _moving_block_indices(ts_index, block_length, replacement, rng):
+    """Draw source positions for one moving block bootstrap series."""
+    ts_length = len(ts_index)
     if ts_length <= block_length:
         raise ValueError(
             "X length in moving block bootstrapping should be greater than block_length"
@@ -708,11 +689,7 @@ def _moving_block_bootstrap(
         remove_first = rng.choice(block_length - 1)
         mbb_indices = mbb_indices[remove_first : remove_first + ts_length]
 
-    mbb_series = pd.Series(data=ts_values[mbb_indices], index=ts_index)
-    if not return_indices:
-        return mbb_series
-    else:
-        return mbb_series, mbb_indices
+    return mbb_indices
 
 
 def _get_series_name(ts: pd.Series | pd.DataFrame) -> str:

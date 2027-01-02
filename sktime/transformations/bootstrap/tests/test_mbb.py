@@ -4,6 +4,7 @@
 
 __author__ = ["ltsaprounis"]
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -114,6 +115,71 @@ def test_bootstrap_transformers_panel_format(
     transformer = transformer_class(n_series=2, return_actual=return_actual)
     y_hat = transformer.fit_transform(y)
     assert expected_index.equals(y_hat.index) and (y_hat.columns[0] == y.name)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MovingBlockBootstrapTransformer),
+    reason="run only if the bootstrap transformer has changed",
+)
+@pytest.mark.parametrize("block_length", [1, 5])
+@pytest.mark.parametrize("replacement", [False, True])
+@pytest.mark.parametrize("return_actual", [False, True])
+@pytest.mark.parametrize("return_indices", [False, True])
+def test_moving_block_panel_matches_samples(
+    block_length, replacement, return_actual, return_indices
+):
+    """Rows, positions and subsequent random draws match individual samples."""
+    series = pd.Series(
+        np.arange(29, dtype=np.float32) / 2,
+        index=pd.period_range("2020-01", periods=29, freq="M"),
+        name="sales",
+    )
+    rng = np.random.RandomState(42)
+    transformer = MovingBlockBootstrapTransformer(
+        n_series=12,
+        block_length=block_length,
+        sampling_replacement=replacement,
+        return_actual=return_actual,
+        return_indices=return_indices,
+        random_state=rng,
+    )
+    actual = transformer.fit_transform(series)
+
+    reference_rng = np.random.RandomState(42)
+    frames = {}
+    if return_actual:
+        frames["actual"] = series.to_frame()
+        if return_indices:
+            frames["actual"]["resampled_index"] = range(len(series))
+    for i in range(12):
+        sample, indices = _moving_block_bootstrap(
+            series, block_length, replacement, reference_rng, return_indices=True
+        )
+        frame = sample.to_frame(name=series.name)
+        if return_indices:
+            frame["resampled_index"] = indices
+        frames[f"synthetic_{i}"] = frame
+    expected = pd.concat(frames, names=["series_id", "time_index"])
+    pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+    assert rng.randint(1_000_000) == reference_rng.randint(1_000_000)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MovingBlockBootstrapTransformer),
+    reason="run only if the bootstrap transformer has changed",
+)
+def test_moving_block_actual_only():
+    """An empty set of draws can still return the original observations."""
+    transformer = MovingBlockBootstrapTransformer(n_series=0, return_indices=True)
+    actual = transformer.fit_transform(y)
+    expected = y.to_frame().assign(resampled_index=range(len(y)))
+    pd.testing.assert_frame_equal(
+        actual.loc["actual"], expected.rename_axis("time_index")
+    )
+
+    transformer.set_params(return_actual=False)
+    with pytest.raises(ValueError):
+        transformer.fit_transform(y)
 
 
 @pytest.mark.skipif(
