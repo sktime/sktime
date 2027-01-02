@@ -247,10 +247,6 @@ jobs:
           # Split into chunks
           chunks = [obj_list[i:i+CHUNK_SIZE] for i in range(0, len(obj_list), CHUNK_SIZE)]
 
-          # Fallback to avoid empty matrix error
-          if not chunks:
-              chunks = [[]]
-
           print(f"Number of chunks: {len(chunks)}", file=os.sys.stderr)
           print(f"Chunks: {chunks}")
 
@@ -274,10 +270,6 @@ jobs:
 
           # Split into chunks
           chunks = [obj_list[i:i+CHUNK_SIZE] for i in range(0, len(obj_list), CHUNK_SIZE)]
-
-          # Fallback to avoid empty matrix error
-          if not chunks:
-              chunks = [[]]
 
           print(f"Number of chunks: {len(chunks)}", file=os.sys.stderr)
           print(f"Chunks: {chunks}")
