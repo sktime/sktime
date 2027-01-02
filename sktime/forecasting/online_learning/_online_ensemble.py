@@ -7,6 +7,7 @@ __author__ = ["magittan", "mloning"]
 import numpy as np
 import pandas as pd
 
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.compose._ensemble import EnsembleForecaster
 
 
@@ -95,7 +96,11 @@ class OnlineEnsembleForecaster(EnsembleForecaster):
         X : pd.DataFrame, optional (default=None)
             Exogenous variables are ignored
         """
-        fh = np.arange(len(y)) + 1
+        # Components still have their pre-update cutoff at this point.
+        cutoff = self._get_forecaster_list()[0].cutoff
+        fh = ForecastingHorizon(
+            y.index, is_relative=False, freq=self._cur_y.index
+        ).to_relative(cutoff)
         estimator_predictions = np.column_stack(self._predict_forecasters(fh, X))
         y = np.array(y)
 
