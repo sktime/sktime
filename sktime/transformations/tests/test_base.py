@@ -896,3 +896,16 @@ def test_functrafo_and_default_capability_categorical_in_X():
     transformer = TabularToSeriesAdaptor(OneHotEncoder(), input_type="pandas")
     X = pd.DataFrame([["A", "B"], ["A", "B"]])
     transformer.fit_transform(X)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="Test only if sktime.transformations has been changed",
+)
+@pytest.mark.parametrize("name", ["passengers", 0, None])
+def test_padding_preserves_series_name(name):
+    """A Series upcast to a one-instance panel keeps its name after padding (#6679)."""
+    X = pd.Series([1.0, 2.0], name=name)
+    Xt = PaddingTransformer(pad_length=3).fit_transform(X)
+
+    pd.testing.assert_series_equal(Xt, pd.Series([1.0, 2.0, 0.0], name=name))

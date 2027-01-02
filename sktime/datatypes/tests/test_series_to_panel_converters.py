@@ -98,3 +98,16 @@ def test_convert_hierarchical_to_panel(hierarchy_levels):
         X_hier.index.droplevel(list(range(X_hier.index.nlevels - 2)))
     )
     assert (X_panel.values == X_hier.values).all()
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.datatypes"),
+    reason="Test only if sktime.datatypes or utils.parallel has been changed",
+)
+@pytest.mark.parametrize("to_scitype", ["Panel", "Hierarchical"])
+def test_series_upcast_stores_name(to_scitype):
+    """Remember the original Series name for conversion back to a Series."""
+    X = pd.Series([1.0, 2.0], name="passengers")
+    store = {}
+    convert_to_scitype(X, to_scitype=to_scitype, from_scitype="Series", store=store)
+    assert store["name"] == X.name
