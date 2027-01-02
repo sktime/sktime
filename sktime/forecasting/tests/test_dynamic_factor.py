@@ -158,3 +158,34 @@ def test_DynamicFactor_with_integer_index():
 
     assert y_pred.shape == (3, 2)
     pd.testing.assert_index_equal(y_pred.index, pd.Index([35, 36, 37]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DynamicFactor),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_DynamicFactor_default_full_output_no_futurewarning():
+    """Regression test for default full_output causing FutureWarning.
+
+    statsmodels 0.15 deprecates full_output=False. The sktime default was False
+    while the docstring claimed True. Changing the default to True removes the
+    warning without changing predictions.
+    """
+    import warnings
+
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    y = pd.DataFrame(rng.normal(size=(60, 2)), columns=["a", "b"])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        DynamicFactor().fit(y, fh=[1, 2, 3])
+
+    future_warnings = [
+        w
+        for w in caught
+        if issubclass(w.category, FutureWarning) and "full_output" in str(w.message)
+    ]
+    assert len(future_warnings) == 0
