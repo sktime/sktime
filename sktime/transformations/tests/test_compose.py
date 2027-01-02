@@ -15,6 +15,7 @@ from sktime.tests.test_switch import run_test_module_changed
 from sktime.transformations.bootstrap import STLBootstrapTransformer
 from sktime.transformations.boxcox import LogTransformer
 from sktime.transformations.compose import (
+    ColumnEnsembleTransformer,
     FeatureUnion,
     InvertTransform,
     IxToX,
@@ -438,3 +439,38 @@ def test_ixtox():
 
     ixtox = IxToX(level=-1)
     assert ixtox.fit_transform(X).columns.tolist() == ["level_2"]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+@pytest.mark.parametrize("remainder", ["passthrough", ExponentTransformer(power=2)])
+def test_column_ensemble_remainder_keeps_column_order(remainder):
+    """Remaining columns are output in the order of X, not in the order of a set."""
+    # with 20 columns, the order of a set matches by chance in 1 of 19! cases
+    cols = [f"col_{i}" for i in range(20)]
+    X = pd.DataFrame([range(1, 21), range(2, 22)], columns=cols, dtype=float)
+
+    trafo = ColumnEnsembleTransformer([("log", LogTransformer(), "col_5")], remainder)
+    Xt = trafo.fit_transform(X)
+
+    assert list(Xt.columns) == ["col_5"] + [col for col in cols if col != "col_5"]
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.transformations"),
+    reason="run test only if anything in sktime.transformations module has changed",
+)
+def test_column_ensemble_remainder_multiindex_columns():
+    """Tuple labels of remaining columns are kept intact."""
+    cols = pd.MultiIndex.from_tuples([("a", "x"), ("b", "x"), ("a", "y")])
+    X = pd.DataFrame([[1.0, 2, 3], [4, 5, 6]], columns=cols)
+
+    trafo = ColumnEnsembleTransformer(
+        [("log", LogTransformer(), cols[:1])], remainder="passthrough"
+    )
+    Xt = trafo.fit_transform(X)
+
+    assert list(trafo.transformers_[1][2]) == [("b", "x"), ("a", "y")]
+    assert Xt.iloc[:, 1:].to_numpy().tolist() == [[2.0, 3.0], [5.0, 6.0]]

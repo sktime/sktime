@@ -266,11 +266,11 @@ class ColumnEnsembleTransformer(
 
             rem_t = Id()
 
-        remain_idx = set()
+        used = set()
         for idx in indices:
-            remain_idx = remain_idx.union(set(idx))
-        remain_idx = set(X.columns).difference(remain_idx)
-        remain_idx = self._coerce_to_pd_index(remain_idx, X)
+            used = used.union(idx)
+        # keep the order of X, iterating over a set of str differs between processes
+        remain_idx = X.columns[[col not in used for col in X.columns]]
 
         transformers.append(("remainder", rem_t, remain_idx))
 
