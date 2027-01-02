@@ -235,7 +235,18 @@ class TimeSince(BaseTransformer):
 
         Xt = pd.DataFrame(index=X.index)
         for start_ in self.start_:
-            if self.to_numeric:
+            if not time_index.empty and pd.api.types.is_unsigned_integer_dtype(
+                time_index.dtype
+            ):
+                # Subtract in signed units before clipping. An unsigned counter
+                # can exceed int64 even when the elapsed time fits in it.
+                start_int = int(start_)
+                limit = np.iinfo(np.int64).max
+                if 0 <= start_int <= limit and int(time_index.max()) <= limit:
+                    time_deltas = time_index.astype("int64") - start_int
+                else:
+                    time_deltas = [int(t) - start_int for t in time_index]
+            elif self.to_numeric:
                 if isinstance(time_index, pd.DatetimeIndex):
                     # To support calculating integer time differences when `freq`
                     # is not compatible with timedelta type (e.g., "M", "MS", "Y")

@@ -84,6 +84,29 @@ def test_fit_transform_int_idx_output(df_int_idx):
     not run_test_for_class(TimeSince),
     reason="run test only if softdeps are present and incrementally (if requested)",
 )
+@pytest.mark.parametrize("origin", [0, 2**63 - 2])
+@pytest.mark.parametrize(
+    "to_numeric, positive_only, expected",
+    [(True, False, [-1, 0, 2]), (True, True, [0, 0, 2]), (False, False, [-1, 0, 2])],
+)
+def test_unsigned_index_before_start(origin, to_numeric, positive_only, expected):
+    """Elapsed steps can be negative even when index values are unsigned."""
+    index = pd.Index([origin + 1, origin + 2, origin + 4], dtype="uint64")
+    X = pd.DataFrame({"y": [1, 2, 3]}, index=index)
+    transformer = TimeSince(
+        start=[origin + 2], to_numeric=to_numeric, positive_only=positive_only
+    )
+
+    Xt = transformer.fit_transform(X)
+
+    expected_frame = pd.DataFrame({f"time_since_{origin + 2}": expected}, index=index)
+    assert_frame_equal(Xt, expected_frame)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeSince),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
 def test_fit_transform_datetime_15mins_idx_numeric_output(df_datetime_15mins_idx):
     """Tests that we get the expected outputs."""
     transformer = TimeSince(
