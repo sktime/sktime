@@ -11,7 +11,7 @@ from copy import deepcopy
 import numpy as np
 import pandas as pd
 
-from sktime.forecasting.base import BaseForecaster
+from sktime.forecasting.base import BaseForecaster, ForecastingHorizon
 from sktime.utils.singleton import _multiton
 
 
@@ -77,6 +77,10 @@ class KronosForecaster(BaseForecaster):
     deterministic : bool, default=False
         Whether predictions should reset the PyTorch random seed before
         autoregressive sampling.
+    use_absolute_calendar : bool, default=False
+        If True, an absolute datetime horizon supplies the complete sequence
+        of future bars, one per timestamp. Use this for trading sessions with
+        gaps. Relative horizons always use the regular training grid.
 
     Notes
     -----
@@ -84,7 +88,13 @@ class KronosForecaster(BaseForecaster):
     should contain OHLC columns, and may optionally contain volume and amount.
     For relative forecasting horizons with datetime-like indices, provide a
     sensible regular index/frequency so future timestamps line up with the data.
-    If the calendar is irregular, pass an absolute forecasting horizon.
+    For a sparse future horizon on a regular grid, Kronos generates every
+    intermediate bar up to the last requested step, then selects the requested
+    rows. The furthest future bar must fit in the fitted context because
+    Kronos decodes only the last context window. To skip an overnight gap,
+    set ``use_absolute_calendar=True`` and supply every future timestamp in
+    order. Without a known frequency, absolute datetime horizons already
+    define the complete calendar.
 
     References
     ----------
@@ -193,6 +203,7 @@ class KronosForecaster(BaseForecaster):
         clip=5.0,
         predict_kwargs=None,
         deterministic=False,
+        use_absolute_calendar=False,
     ):
         self.model_path = model_path
         self.tokenizer_path = tokenizer_path
@@ -203,6 +214,7 @@ class KronosForecaster(BaseForecaster):
         self.clip = clip
         self.predict_kwargs = predict_kwargs
         self.deterministic = deterministic
+        self.use_absolute_calendar = use_absolute_calendar
 
         super().__init__()
 
@@ -290,8 +302,9 @@ class KronosForecaster(BaseForecaster):
 
         x_index = self.context_.index
         y_index = fh.to_absolute_index(self.cutoff)
+        prediction_index, positions = self._prediction_grid(fh, y_index)
         x_timestamp = self._to_timestamps(x_index)
-        y_timestamp = self._to_timestamps(y_index)
+        y_timestamp = self._to_timestamps(prediction_index)
 
         import torch
 
@@ -326,10 +339,64 @@ class KronosForecaster(BaseForecaster):
                 and original not in out.columns
                 and internal in pred_df.columns
             ):
-                out[original] = pred_df[internal].to_numpy()
+                out[original] = pred_df[internal].to_numpy()[positions]
         out = out[self.output_columns_]
 
         return out
+
+    def _prediction_grid(self, fh, y_index):
+        """Return all future bars needed for generation and the requested rows."""
+        x_index = self.context_.index
+        # Keep the existing path outside the regular, future-only case.
+        if y_index[0] <= x_index[-1]:
+            return y_index, slice(None)
+
+        limit = self.max_context_
+        if len(y_index) > limit:
+            raise ValueError(f"Kronos can decode at most {limit} future bars.")
+        # Use the horizon's own offset arithmetic for integer steps below.
+        # Rolling a weekend cutoff to the next opening time can give a
+        # different timestamp from advancing it by one business hour.
+        relative_steps = fh.is_relative and pd.api.types.is_integer_dtype(
+            fh.to_pandas().dtype
+        )
+        if isinstance(x_index, pd.DatetimeIndex) and not relative_steps:
+            if self.use_absolute_calendar and not fh.is_relative:
+                return y_index, slice(None)
+            freq = x_index.freq or fh.freq
+            if freq is None:
+                return y_index, slice(None)
+            # Match timestamps directly. Business hours cannot be converted to
+            # periods, and a relative timedelta is not an integer indexer.
+            grid = pd.date_range(x_index[-1], periods=limit + 1, freq=freq)
+            # An anchored offset can roll the start forward to the first bar.
+            grid = grid[1:] if grid[0] == x_index[-1] else grid[:-1]
+            positions = grid.get_indexer(y_index)
+            if (positions < 0).any():
+                raise ValueError(
+                    "Kronos requires future timestamps on the training grid "
+                    f"within the next {limit} bars. For a complete absolute "
+                    "trading calendar, set use_absolute_calendar=True."
+                )
+            return grid[: positions[-1] + 1], positions
+
+        if (
+            isinstance(x_index, pd.PeriodIndex)
+            and fh.is_relative
+            and not relative_steps
+        ):
+            # Timedeltas have no integer indexer. Use the resolved periods.
+            fh = ForecastingHorizon(y_index, is_relative=False)
+        positions = fh.to_indexer(self.cutoff)
+        n_steps = positions[-1] + 1
+        if n_steps > limit:
+            raise ValueError(f"Kronos can decode at most {limit} future bars.")
+        if n_steps == len(y_index):
+            return y_index, slice(None)
+        dense = ForecastingHorizon(
+            np.arange(1, n_steps + 1), is_relative=True, freq=fh.freq
+        )
+        return dense.to_absolute_index(self.cutoff), positions
 
     def _to_timestamps(self, index):
         """Convert an sktime prediction index into timestamps for Kronos.

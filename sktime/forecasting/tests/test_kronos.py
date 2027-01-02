@@ -1,9 +1,11 @@
 """Golden-output regression tests for the KronosForecaster."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_airline
+from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.kronos import KronosForecaster
 from sktime.tests.test_switch import run_test_for_class
 
@@ -118,3 +120,120 @@ def test_kronos_airline_predictions_match_source_reference(
         rtol=1e-5,
         atol=1e-4,
     )
+
+
+@pytest.mark.parametrize(
+    "calendar",
+    ["integer", "datetime", "period", "timedelta", "period_timedelta", "business"],
+)
+def test_kronos_sparse_horizon(monkeypatch, calendar):
+    """The second and fifth bars must be drawn from five autoregressive steps."""
+    from sktime.libs.kronos import KronosPredictor
+
+    index = pd.RangeIndex(10, 22)
+    if calendar in ("datetime", "timedelta"):
+        index = pd.date_range("2025-01-06 09:15", periods=12, freq="5min")
+    elif calendar == "business":
+        index = pd.date_range(
+            "2025-01-09 09:00", periods=12, freq=pd.offsets.BusinessHour()
+        )
+    elif calendar == "period":
+        index = pd.period_range("2025-01-06", periods=12, freq="D")
+    elif calendar == "period_timedelta":
+        index = pd.period_range("2025-01-06", periods=12, freq="5min")
+    y = pd.DataFrame({"close": np.arange(12, dtype=float)}, index=index)
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    monkeypatch.setattr(KronosPredictor, "__init__", lambda self, *a, **kw: None)
+    calls = []
+
+    def predict(self, df, x_timestamp, y_timestamp, pred_len):
+        calls.append((pred_len, y_timestamp))
+        return pd.DataFrame({"open": np.arange(1, pred_len + 1)})
+
+    monkeypatch.setattr(KronosPredictor, "predict", predict)
+    model = KronosForecaster().fit(y)
+    dense_fh = [1, 2, 3, 4, 5]
+    if calendar == "business":
+        dense_fh = pd.date_range(index[-1], periods=6, freq=index.freq)[1:]
+    dense = model.predict(fh=dense_fh)
+    expected = dense.iloc[[1, 4]]
+    fh = [2, 5]
+    if calendar == "period":
+        fh = ForecastingHorizon(expected.index, is_relative=False)
+    elif calendar == "business":
+        fh = pd.DatetimeIndex(list(expected.index))
+    elif calendar in ("timedelta", "period_timedelta"):
+        fh = ForecastingHorizon(pd.to_timedelta(["10min", "25min"]), is_relative=True)
+    sparse = model.predict(fh=fh)
+    pd.testing.assert_frame_equal(sparse, expected, check_freq=False)
+    assert calls[1][0] == 5
+    pd.testing.assert_series_equal(calls[1][1], calls[0][1])
+    if calendar == "period_timedelta":
+        fh = ForecastingHorizon(pd.to_timedelta(["5min", "10min"]), is_relative=True)
+        pd.testing.assert_frame_equal(model.predict(fh=fh), dense.iloc[:2])
+
+
+def test_kronos_sparse_horizon_beyond_context(monkeypatch):
+    """Reject a horizon the tokenizer cannot decode before running inference."""
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    model = KronosForecaster().fit(pd.Series(np.arange(12, dtype=float)))
+    with pytest.raises(ValueError, match="at most 12"):
+        model.predict(fh=[2, 15])
+
+
+@pytest.mark.parametrize("steps", [[2, 15], [15], [14, 15]])
+def test_kronos_sparse_absolute_beyond_context(monkeypatch, steps):
+    """Absolute timestamps must respect the same decode limit as relative steps."""
+    index = pd.date_range("2025-01-06 09:00", periods=12, freq="5min")
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    model = KronosForecaster().fit(pd.Series(np.arange(12, dtype=float), index=index))
+    future = index[-1] + pd.to_timedelta(np.array(steps) * 5, unit="min")
+    with pytest.raises(ValueError, match="within the next 12 bars"):
+        model._prediction_grid(ForecastingHorizon(future, is_relative=False), future)
+
+
+@pytest.mark.parametrize("history", [12, 400])
+def test_kronos_sparse_horizon_session_break(monkeypatch, history):
+    """A supplied next-session calendar should not generate overnight bars."""
+    from sktime.libs.kronos import KronosPredictor
+
+    index = pd.date_range(end="2025-01-06 15:55", periods=history, freq="5min")
+    future = pd.date_range("2025-01-07 09:00", periods=2, freq="5min")
+    y = pd.DataFrame({"close": np.arange(history, dtype=float)}, index=index)
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    monkeypatch.setattr(KronosPredictor, "__init__", lambda self, *a, **kw: None)
+
+    def predict(self, df, x_timestamp, y_timestamp, pred_len):
+        assert pred_len == 2
+        pd.testing.assert_series_equal(y_timestamp, pd.Series(future))
+        return pd.DataFrame({"open": [101.0, 102.0]})
+
+    monkeypatch.setattr(KronosPredictor, "predict", predict)
+    model = KronosForecaster(use_absolute_calendar=True).fit(y)
+    result = model.predict(fh=future)
+    pd.testing.assert_index_equal(result.index, future)
+    np.testing.assert_array_equal(result["close"], [101.0, 102.0])
+    with pytest.raises(ValueError, match=f"at most {history}"):
+        model.predict(fh=[1, history + 1])
+
+
+@pytest.mark.parametrize(
+    "cutoff,freq,first",
+    [
+        ("2025-01-18", "B", "2025-01-20"),
+        ("2025-01-19 20:00", pd.offsets.BusinessHour(), "2025-01-20 10:00"),
+    ],
+)
+def test_kronos_sparse_horizon_off_anchor(monkeypatch, cutoff, freq, first):
+    """Step one from a weekend differs for business days and business hours."""
+    index = pd.DatetimeIndex(["2025-01-13", "2025-01-16", cutoff])
+    monkeypatch.setattr(KronosForecaster, "_load_kronos", lambda self: (None, None))
+    model = KronosForecaster().fit(pd.Series([1.0, 2.0, 3.0], index=index))
+    fh = ForecastingHorizon([1, 3], is_relative=True, freq=freq)
+    grid, positions = model._prediction_grid(fh, fh.to_absolute_index(model.cutoff))
+    expected = pd.date_range(first, periods=3, freq=freq)
+    pd.testing.assert_index_equal(grid, expected)
+    np.testing.assert_array_equal(positions, [0, 2])
+    too_far = ForecastingHorizon([4], is_relative=True, freq=freq)
+    with pytest.raises(ValueError, match="at most 3"):
+        model._prediction_grid(too_far, too_far.to_absolute_index(model.cutoff))
