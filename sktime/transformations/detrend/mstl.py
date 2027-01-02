@@ -81,6 +81,8 @@ class MSTL(BaseTransformer):
     stl_kwargs : dict, optional
         Arguments to pass to STL.
     return_components : bool, default=False
+        Whether to return components of the decomposition or only transformed series.
+
         * if False, will return only the MSTL transformed series, same
           as trend plus residual component. The resulting series has the same
           number of columns as the input.
@@ -199,6 +201,10 @@ class MSTL(BaseTransformer):
         "skip-inverse-transform": False,
         "fit_is_empty": False,
         "capability:categorical_in_X": False,
+        # CI and test flags
+        # -----------------
+        "tests:specific": ["sktime.transformations.detrend.tests.test_mstl"],
+        "tests:vm": True,
     }
 
     def __init__(
@@ -226,14 +232,18 @@ class MSTL(BaseTransformer):
 
         self._X = X
 
-        self.mstl_ = _MSTL(
+        mstl = _MSTL(
             X,
             periods=self.periods,
             windows=self.windows,
             lmbda=self.lmbda,
             iterate=self.iterate,
             stl_kwargs=self.stl_kwargs,
-        ).fit()
+        )
+        # the periods of the seasonal components, in the order of the components
+        # statsmodels sorts the periods, and drops those too long for the series
+        self._fitted_periods = mstl.periods
+        self.mstl_ = mstl.fit()
 
         self.seasonal_ = _coerce_to_df(self.mstl_.seasonal)
         self.resid_ = pd.Series(self.mstl_.resid, index=X.index)
@@ -293,14 +303,15 @@ class MSTL(BaseTransformer):
         from sktime.forecasting.base import ForecastingHorizon
         from sktime.forecasting.naive import NaiveForecaster
 
-        seasonal = self.seasonal_
+        # columns are not looked up by name, since statsmodels returns "seasonal"
+        # instead of "seasonal_<period>" if there is only one component
+        components = [component for _, component in self.seasonal_.items()]
 
         fcsts = []
-        for period in self.periods:
+        for period, component in zip(self._fitted_periods, components):
             nf = NaiveForecaster(strategy="last", sp=period)
             fh = ForecastingHorizon(X.index, is_relative=False)
-            sp_ix = f"seasonal_{period}"
-            nf_pred = nf.fit(seasonal[sp_ix], fh=fh).predict()
+            nf_pred = nf.fit(component, fh=fh).predict()
             fcsts.append(nf_pred)
         fcsts = pd.DataFrame(fcsts).T
         return X + fcsts.sum(axis=1)
