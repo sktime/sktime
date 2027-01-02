@@ -522,25 +522,23 @@ def _check_multiindex_group_monotonic(index):
     if index.nlevels != 2:
         return None
     c0 = np.asarray(index.codes[0])
+    c1 = np.asarray(index.codes[1])
     n = len(c0)
+    if (c0 < 0).any() or (c1 < 0).any():
+        return None
     if n <= 1:
         return True
-    if (c0 < 0).any():
-        return None
     lvl1 = index.levels[1]
     if len(lvl1) <= 1:
         return True
     if isinstance(lvl1, (pd.DatetimeIndex, pd.PeriodIndex, pd.TimedeltaIndex)):
         if lvl1.hasnans:
             return None
-        t = lvl1.asi8
+        t = lvl1.asi8[c1]
     elif lvl1.is_monotonic_increasing:
-        c1 = np.asarray(index.codes[1])
-        if (c1 < 0).any():
-            return None
         t = c1
     else:
-        t = lvl1.to_numpy()
+        t = lvl1.to_numpy()[c1]
         if t.dtype.kind in ("f", "O") and pd.isna(t).any():
             return None
 

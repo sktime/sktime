@@ -498,3 +498,134 @@ def test_panel_converters_and_checkers_edge_cases():
     assert _nested_dataframe_has_nans(df_nullable) is False
     df_nullable_na = pd.DataFrame({"a": [pd.Series([1, pd.NA, 3], dtype="Int64")]})
     assert _nested_dataframe_has_nans(df_nullable_na) is True
+
+    # 6. Missing time codes (NaT) and unsorted instances/dates in pd-multiindex check
+    mi_nat = pd.MultiIndex.from_arrays([[0, 0], [pd.Timestamp("2020-01-01"), pd.NaT]])
+    valid_nat, _, _ = check_is_mtype(
+        pd.DataFrame({"a": [1.0, 2.0]}, index=mi_nat),
+        "pd-multiindex",
+        "Panel",
+        return_metadata=True,
+    )
+    assert valid_nat is False
+
+    mi_unsorted_inst = pd.MultiIndex.from_product(
+        [[1, 0], pd.date_range("2020-01-01", periods=3)]
+    )
+    valid_u, _, meta_u = check_is_mtype(
+        pd.DataFrame({"a": np.arange(6, dtype=float)}, index=mi_unsorted_inst),
+        "pd-multiindex",
+        "Panel",
+        return_metadata=True,
+    )
+    assert valid_u is True
+    assert bool(meta_u["is_equally_spaced"]) is True
+
+    mi_unsorted_dt = pd.MultiIndex.from_arrays(
+        [[0, 0, 0], pd.DatetimeIndex(["2020-01-02", "2020-01-01", "2020-01-03"])]
+    )
+    valid_dt_bad, _, _ = check_is_mtype(
+        pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=mi_unsorted_dt),
+        "pd-multiindex",
+        "Panel",
+        return_metadata=True,
+    )
+    assert valid_dt_bad is False
+
+    # 7. Extension dtypes and mixed int/float cells in nested -> numpy3D & 2D array
+    from sktime.datatypes._panel._convert import (
+        from_multiindex_to_dflist,
+        from_nested_to_2d_array,
+    )
+
+    df_ext = pd.DataFrame({"a": [pd.Series([1, 2, 3], dtype="Int64")]})
+    np.testing.assert_array_equal(
+        from_nested_to_3d_numpy(df_ext), np.array([[[1, 2, 3]]], dtype=object)
+    )
+    wide_ext = from_nested_to_2d_array(df_ext)
+    assert wide_ext.shape == (1, 3)
+
+    df_mix = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([1, 2, 3]),
+                pd.Series([1.5, 2.5, 3.5]),
+                pd.Series([4, 5, 6]),
+            ]
+        }
+    )
+    arr_mix = from_nested_to_3d_numpy(df_mix)
+    assert arr_mix.dtype == np.float64
+    np.testing.assert_allclose(arr_mix[1, 0], [1.5, 2.5, 3.5])
+    wide_mix = from_nested_to_2d_array(df_mix)
+    np.testing.assert_allclose(wide_mix.iloc[1].to_numpy(), [1.5, 2.5, 3.5])
+
+    # 8. Returned panels from numpy3D do not alias caller's array
+    X_src = np.zeros((2, 1, 3))
+    mi_out = from_3d_numpy_to_multi_index(X_src)
+    mi_out.iloc[0, 0] = 9.0
+    assert X_src[0, 0, 0] == 0.0
+    nest_out = from_3d_numpy_to_nested(X_src)
+    nest_out.iloc[0, 0].iloc[0] = 9.0
+    assert X_src[0, 0, 0] == 0.0
+
+    # 9. Missing instance labels preserved in first-seen order
+    mi_na_inst = pd.DataFrame(
+        {"a": [1, 2, 3, 4]},
+        index=pd.MultiIndex.from_arrays(
+            [["case", np.nan, "case", np.nan], [0, 0, 1, 1]]
+        ),
+    )
+    nest_na = from_multi_index_to_nested(mi_na_inst)
+    assert nest_na.iloc[0, 0].tolist() == [1, 3]
+    assert nest_na.iloc[1, 0].tolist() == [2, 4]
+    dflist_na = from_multiindex_to_dflist(mi_na_inst)
+    assert [d["a"].tolist() for d in dflist_na] == [[1, 3], [2, 4]]
+
+    # 10. Empty nested Series, shared DatetimeIndex, nullable Int64 precision,
+    # differing time indexes, and array-valued non-nested column in nested -> mi
+    df_empty_cell = pd.DataFrame(
+        {"a": [pd.Series([], dtype=float), pd.Series([3.0, 4.0])]}
+    )
+    mi_empty = from_nested_to_multi_index(df_empty_cell)
+    assert len(mi_empty) == 3
+    assert pd.isna(mi_empty.iloc[0, 0])
+    np.testing.assert_array_equal(mi_empty.iloc[1:, 0].to_numpy(), [3.0, 4.0])
+
+    dti_shared = pd.date_range("2020-01-01", periods=2)
+    df_shared = pd.DataFrame(
+        {
+            "a": [
+                pd.Series([1, 2], index=dti_shared),
+                pd.Series([3, 4], index=dti_shared),
+            ]
+        }
+    )
+    mi_shared = from_nested_to_multi_index(df_shared)
+    assert mi_shared["a"].tolist() == [1, 2, 3, 4]
+    assert list(mi_shared.index.get_level_values(1)) == [
+        pd.Timestamp("2020-01-01"),
+        pd.Timestamp("2020-01-02"),
+        pd.Timestamp("2020-01-01"),
+        pd.Timestamp("2020-01-02"),
+    ]
+
+    df_big_int = pd.DataFrame({"a": [pd.Series([2**53 + 1, pd.NA], dtype="Int64")]})
+    mi_big_int = from_nested_to_multi_index(df_big_int)
+    assert mi_big_int["a"].iloc[0] == 2**53 + 1
+    assert pd.isna(mi_big_int["a"].iloc[1])
+
+    df_diff_t = pd.DataFrame(
+        {
+            "a": [pd.Series([10, 20], index=[0, 1])],
+            "b": [pd.Series([100, 200], index=[1, 2])],
+        }
+    )
+    mi_diff_t = from_nested_to_multi_index(df_diff_t)
+    assert pd.isna(mi_diff_t.loc[(0, 0), "b"])
+    assert mi_diff_t.loc[(0, 1), "b"] == 100.0
+
+    df_np_cell = pd.DataFrame({"a": [pd.Series([10, 20])], "b": [np.array([100, 200])]})
+    mi_np_cell = from_nested_to_multi_index(df_np_cell)
+    assert mi_np_cell["a"].tolist() == [10, 20]
+    assert mi_np_cell["b"].tolist() == [100, 200]

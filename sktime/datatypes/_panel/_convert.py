@@ -227,44 +227,8 @@ def from_nested_to_2d_array(X, return_numpy=False):
         Xt = np.array(X.tolist())
 
     elif isinstance(X, pd.DataFrame):
-        n_rows, n_cols = X.shape
-        fast_ok = n_rows > 0 and n_cols > 0
-        if fast_ok:
-            col_blocks = []
-            for j in range(n_cols):
-                vals = X.iloc[:, j]._values
-                first = vals[0]
-                if isinstance(first, pd.Series):
-                    t_len = len(first)
-                    rows_arr = np.empty((n_rows, t_len), dtype=first.dtype)
-                    rows_arr[0] = first._values
-                    for i in range(1, n_rows):
-                        cell = vals[i]
-                        if not isinstance(cell, pd.Series) or len(cell) != t_len:
-                            fast_ok = False
-                            break
-                        rows_arr[i] = cell._values
-                    if not fast_ok:
-                        break
-                    col_blocks.append(rows_arr)
-                elif isinstance(first, np.ndarray):
-                    t_len = first.shape[0]
-                    rows_arr = np.empty((n_rows, t_len), dtype=first.dtype)
-                    rows_arr[0] = first
-                    for i in range(1, n_rows):
-                        cell = vals[i]
-                        if not isinstance(cell, np.ndarray) or cell.shape != (t_len,):
-                            fast_ok = False
-                            break
-                        rows_arr[i] = cell
-                    if not fast_ok:
-                        break
-                    col_blocks.append(rows_arr)
-                else:
-                    fast_ok = False
-                    break
-
-        if fast_ok:
+        col_blocks = _extract_uniform_nested_columns(X)
+        if col_blocks is not None:
             Xt = np.hstack(col_blocks)
         else:
             try:
@@ -731,7 +695,7 @@ def from_3d_numpy_to_multi_index(
         )
     else:
         data = X.transpose(0, 2, 1).reshape(n_instances * n_timepoints, n_columns)
-        X_mi = pd.DataFrame(data, index=multi_index, columns=cols, copy=False)
+        X_mi = pd.DataFrame(data, index=multi_index, columns=cols, copy=True)
 
     return X_mi
 
@@ -787,7 +751,7 @@ def from_multi_index_to_nested(
     if n_rows == 0 or len(instance_idxs) == 0:
         return pd.DataFrame(columns=multi_ind_dataframe.columns, index=instance_idxs)
 
-    codes, uniques = pd.factorize(inst_level, sort=False)
+    codes, uniques = pd.factorize(inst_level, sort=False, use_na_sentinel=False)
     codes_arr = np.asarray(codes)
     time_idx = multi_ind_dataframe.index.droplevel(instance_index)
 
@@ -914,49 +878,77 @@ def from_nested_to_multi_index(X, instance_index=None, time_index=None):
     n_inst = len(c0_cells)
     lengths0 = np.fromiter((len(s) for s in c0_cells), dtype=np.intp, count=n_inst)
 
-    # Preserve exact instance and time index types (including DatetimeIndex/PeriodIndex)
-    # Note: RangeIndex.repeat(int) scales instead of tiling; tile via numpy/append.
-    inst_idx_rep = X.index.repeat(lengths0)
-    time_parts = [s.index for s in c0_cells]
-    first_idx = time_parts[0]
-    if len(time_parts) == 1:
-        time_idx_comb = first_idx
-    elif isinstance(first_idx, pd.RangeIndex):
-        time_idx_comb = pd.Index(np.concatenate([idx.to_numpy() for idx in time_parts]))
-    elif all(idx is first_idx for idx in time_parts[1:]):
-        time_idx_comb = first_idx.repeat(n_inst)
-    else:
-        time_idx_comb = first_idx.append(time_parts[1:])
-    base_index = pd.MultiIndex.from_arrays([inst_idx_rep, time_idx_comb])
-    base_index = base_index.set_names([instance_index, time_index])
+    # Empty nested Series, ExtensionDtype cells (e.g., nullable Int64), or
+    # array-valued non-nested columns use the label-preserving explode fallback.
+    has_empty_c0 = bool((lengths0 == 0).any())
+    has_ext_c0 = any(
+        isinstance(s.dtype, pd.api.extensions.ExtensionDtype) for s in c0_cells
+    )
+    non_nested_primitive = all(
+        not isinstance(v, (np.ndarray, list))
+        for c in non_nested_cols
+        for v in X[c]._values
+    )
 
-    col_data = {}
-    col_data[c0] = np.concatenate([s._values for s in c0_cells])
-
-    all_aligned = True
-    for c in nested_cols[1:]:
-        c_cells = X[c]._values
-        lengths_c = np.fromiter((len(s) for s in c_cells), dtype=np.intp, count=n_inst)
-        if np.array_equal(lengths_c, lengths0):
-            col_data[c] = np.concatenate([s._values for s in c_cells])
+    if not has_empty_c0 and not has_ext_c0 and non_nested_primitive:
+        # Preserve exact instance/time index types (DatetimeIndex/PeriodIndex).
+        # Note: RangeIndex.repeat(int) scales instead of tiling; append preserves order.
+        inst_idx_rep = X.index.repeat(lengths0)
+        time_parts = [s.index for s in c0_cells]
+        first_idx = time_parts[0]
+        if len(time_parts) == 1:
+            time_idx_comb = first_idx
+        elif isinstance(first_idx, pd.RangeIndex):
+            time_idx_comb = pd.Index(
+                np.concatenate([idx.to_numpy() for idx in time_parts])
+            )
         else:
-            all_aligned = False
-            break
+            time_idx_comb = first_idx.append(time_parts[1:])
+        base_index = pd.MultiIndex.from_arrays([inst_idx_rep, time_idx_comb])
+        base_index = base_index.set_names([instance_index, time_index])
 
-    if all_aligned:
-        for c in non_nested_cols:
-            col_data[c] = np.repeat(X[c]._values, lengths0)
-        # Preserve column order of X
-        X_mi = pd.DataFrame(
-            {c: col_data[c] for c in X_cols}, index=base_index, copy=False
-        )
-        if non_nested_cols:
+        col_data = {}
+        col_data[c0] = np.concatenate([s._values for s in c0_cells])
+
+        all_aligned = True
+        for c in nested_cols[1:]:
+            c_cells = X[c]._values
+            if len(c_cells) != n_inst or any(
+                isinstance(sc.dtype, pd.api.extensions.ExtensionDtype) for sc in c_cells
+            ):
+                all_aligned = False
+                break
+            if all(
+                len(sc) == len(s0)
+                and (sc.index is s0.index or sc.index.equals(s0.index))
+                for sc, s0 in zip(c_cells, c0_cells)
+            ):
+                col_data[c] = np.concatenate([s._values for s in c_cells])
+            else:
+                all_aligned = False
+                break
+
+        if all_aligned:
             for c in non_nested_cols:
-                X_mi[c] = X_mi[c].convert_dtypes()
-        return X_mi
+                col_data[c] = np.repeat(X[c]._values, lengths0)
+            # Preserve column order of X
+            X_mi = pd.DataFrame(
+                {c: col_data[c] for c in X_cols}, index=base_index, copy=False
+            )
+            if non_nested_cols:
+                for c in non_nested_cols:
+                    X_mi[c] = X_mi[c].convert_dtypes()
+            return X_mi
 
-    # Fallback for rare heterogeneous-length nested columns
-    X_mi = pd.DataFrame({c0: col_data[c0]}, index=base_index)
+    # Fallback for empty cells, extension dtypes, heterogeneous lengths,
+    # differing time indexes, or array-valued non-nested columns.
+    X_col0 = X[[c0]].explode(c0)
+    X_col0 = X_col0.infer_objects()
+    idx_df0 = df_map(X[[c0]])(lambda x: x.index).explode(c0)
+    index0 = pd.MultiIndex.from_arrays([idx_df0.index, idx_df0[c0].values])
+    index0 = index0.set_names([instance_index, time_index])
+    X_col0.index = index0
+    X_mi = X_col0
     for c in nested_cols[1:]:
         X_col = X[[c]].explode(c)
         X_col = X_col.infer_objects()
@@ -1004,6 +996,70 @@ def _convert_series_cell_to_numpy(cell):
         return cell
 
 
+def _extract_uniform_nested_columns(X):
+    """Extract equal-length Series/ndarray columns as a list of 2D NumPy arrays.
+
+    Promotes cell dtypes across instances before allocation and returns ``None``
+    when cells contain pandas extension dtypes, non-nested primitives, or
+    unequal lengths so callers fall back to the general converter path.
+    """
+    n_rows, n_cols = X.shape
+    if n_rows == 0 or n_cols == 0:
+        return None
+
+    col_blocks = []
+    ext_type = pd.api.extensions.ExtensionDtype
+    for j in range(n_cols):
+        vals = X.iloc[:, j]._values
+        first = vals[0]
+        if isinstance(first, pd.Series):
+            if isinstance(first.dtype, ext_type):
+                return None
+            t_len = len(first)
+            common_dtype = first.dtype
+            arrs = [first._values]
+            for i in range(1, n_rows):
+                cell = vals[i]
+                if (
+                    not isinstance(cell, pd.Series)
+                    or len(cell) != t_len
+                    or isinstance(cell.dtype, ext_type)
+                ):
+                    return None
+                c_arr = cell._values
+                if c_arr.dtype != common_dtype:
+                    try:
+                        common_dtype = np.result_type(common_dtype, c_arr.dtype)
+                    except TypeError:
+                        return None
+                arrs.append(c_arr)
+        elif isinstance(first, np.ndarray):
+            if first.ndim != 1:
+                return None
+            t_len = first.shape[0]
+            common_dtype = first.dtype
+            arrs = [first]
+            for i in range(1, n_rows):
+                cell = vals[i]
+                if not isinstance(cell, np.ndarray) or cell.shape != (t_len,):
+                    return None
+                if cell.dtype != common_dtype:
+                    try:
+                        common_dtype = np.result_type(common_dtype, cell.dtype)
+                    except TypeError:
+                        return None
+                arrs.append(cell)
+        else:
+            return None
+
+        rows_arr = np.empty((n_rows, t_len), dtype=common_dtype)
+        for i, a in enumerate(arrs):
+            rows_arr[i] = a
+        col_blocks.append(rows_arr)
+
+    return col_blocks
+
+
 def from_nested_to_3d_numpy(X):
     """Convert nested Panel to 3D numpy Panel.
 
@@ -1021,57 +1077,11 @@ def from_nested_to_3d_numpy(X):
     X_3d : np.ndarrray
         3-dimensional NumPy array
     """
-    n_rows, n_cols = X.shape
-    if n_rows == 0 or n_cols == 0:
-        nested_col_mask = [*are_columns_nested(X)]
-        if nested_col_mask.count(True) == len(nested_col_mask):
-            return np.stack(
-                df_map(X)(_convert_series_cell_to_numpy)
-                .apply(lambda row: np.stack(row), axis=1)
-                .to_numpy()
-            )
-        X_mi = from_nested_to_multi_index(X)
-        return from_multi_index_to_3d_numpy(X_mi)
-
-    col_arrays = []
-    all_nested = True
-    for j in range(n_cols):
-        vals = X.iloc[:, j]._values
-        first = vals[0]
-        if isinstance(first, pd.Series):
-            t_len = len(first)
-            arr = np.empty((n_rows, t_len), dtype=first.dtype)
-            arr[0] = first._values
-            for i in range(1, n_rows):
-                cell = vals[i]
-                if not isinstance(cell, pd.Series) or len(cell) != t_len:
-                    all_nested = False
-                    break
-                arr[i] = cell._values
-            if not all_nested:
-                break
-            col_arrays.append(arr)
-        elif isinstance(first, np.ndarray):
-            t_len = first.shape[0]
-            arr = np.empty((n_rows, t_len), dtype=first.dtype)
-            arr[0] = first
-            for i in range(1, n_rows):
-                cell = vals[i]
-                if not isinstance(cell, np.ndarray) or cell.shape != (t_len,):
-                    all_nested = False
-                    break
-                arr[i] = cell
-            if not all_nested:
-                break
-            col_arrays.append(arr)
-        else:
-            all_nested = False
-            break
-
-    if all_nested:
+    col_arrays = _extract_uniform_nested_columns(X)
+    if col_arrays is not None:
         return np.stack(col_arrays, axis=1)
 
-    # Fallback to exact behavior for mixed nested/primitive or ragged series
+    # Fallback to exact behavior for empty, extension-dtype, mixed, or ragged series
     nested_col_mask = [*are_columns_nested(X)]
     if nested_col_mask.count(True) == len(nested_col_mask):
         X_3d = np.stack(
@@ -1150,7 +1160,7 @@ def from_3d_numpy_to_nested(X, column_names=None, cells_as_numpy=False):
                         col_slice[i],
                         index=default_idx,
                         dtype=array_type,
-                        copy=False,
+                        copy=True,
                     )
                     for i in range(n_instances)
                 ],
@@ -1188,7 +1198,7 @@ def from_multiindex_to_dflist(obj, store=None):
     if n_rows == 0:
         Xlist = []
     else:
-        codes, uniques = pd.factorize(inst_level, sort=False)
+        codes, uniques = pd.factorize(inst_level, sort=False, use_na_sentinel=False)
         codes_arr = np.asarray(codes)
         time_idx = obj.index.droplevel(0).rename(None)
         if n_rows == 1 or bool(np.all(codes_arr[:-1] <= codes_arr[1:])):
@@ -1203,8 +1213,19 @@ def from_multiindex_to_dflist(obj, store=None):
                 obj.iloc[s:e].set_axis(time_idx[s:e]) for s, e in zip(starts, ends)
             ]
         else:
-            instance_index = uniques
-            Xlist = [obj.loc[i].rename_axis(None) for i in instance_index]
+            order = np.argsort(codes_arr, kind="stable")
+            sorted_codes = codes_arr[order]
+            changes = np.flatnonzero(sorted_codes[1:] != sorted_codes[:-1]) + 1
+            starts = np.empty(len(changes) + 1, dtype=np.intp)
+            ends = np.empty(len(changes) + 1, dtype=np.intp)
+            starts[0] = 0
+            starts[1:] = changes
+            ends[:-1] = changes
+            ends[-1] = n_rows
+            Xlist = [
+                obj.iloc[order[s:e]].droplevel(0).rename_axis(None)
+                for s, e in zip(starts, ends)
+            ]
 
     if isinstance(store, dict):
         store["index_names"] = obj.index.names
