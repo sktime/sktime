@@ -230,46 +230,36 @@ class RandIndex(BaseDetectionMetric):
         3) A single interval column 'ilocs' => read left/right from each Interval
 
         If a 'label' column is present, that is used directly for identifying clusters.
-        Otherwise, the row index i is used as a fallback label.
+        Otherwise, the DataFrame index is used as a fallback label.
         """
-        segments = []
+        labels = y["label"] if "label" in y.columns else y.index
 
         # Case 1
         if {"start", "end"}.issubset(y.columns):
-            for i, row in y.iterrows():
-                seg_start = row["start"]
-                seg_end = row["end"]
-                seg_label = row["label"] if "label" in y.columns else i
-                segments.append(
-                    {"start": seg_start, "end": seg_end, "label": seg_label}
-                )
-            return segments
+            segment_bounds = zip(y["start"], y["end"])
 
         # Case 2/3: user-provided 'ilocs'
-        if "ilocs" in y.columns:
+        elif "ilocs" in y.columns:
             col_dtype = y["ilocs"].dtype
             if isinstance(col_dtype, pd.IntervalDtype):
-                for i, row in y.iterrows():
-                    interval = row["ilocs"]
-                    seg_start, seg_end = interval.left, interval.right
-                    seg_label = row["label"] if "label" in y.columns else i
-                    segments.append(
-                        {"start": seg_start, "end": seg_end, "label": seg_label}
-                    )
+                segment_bounds = (
+                    (interval.left, interval.right) for interval in y["ilocs"]
+                )
             else:
                 # integer => [iloc_val, iloc_val+1)
-                for i, row in y.iterrows():
-                    iloc_val = row["ilocs"]
-                    seg_label = row["label"] if "label" in y.columns else i
-                    segments.append(
-                        {"start": iloc_val, "end": iloc_val + 1, "label": seg_label}
-                    )
-            return segments
+                segment_bounds = (
+                    (iloc_val, iloc_val + 1) for iloc_val in y["ilocs"]
+                )
+        else:
+            raise ValueError(
+                f"Expected columns ['start','end'] or 'ilocs' in {var_name}, "
+                f"but found columns {list(y.columns)}."
+            )
 
-        raise ValueError(
-            f"Expected columns ['start','end'] or 'ilocs' in {var_name}, "
-            f"but found columns {list(y.columns)}."
-        )
+        return [
+            {"start": start, "end": end, "label": label}
+            for (start, end), label in zip(segment_bounds, labels)
+        ]
 
     def _assign_unique_ids(self, segments, prefix):
         """
