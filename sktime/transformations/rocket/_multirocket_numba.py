@@ -131,6 +131,7 @@ def _pool_multirocket(
     next_pos,
     lspv_by_T,
     k_lo_arr,
+    original_implementation,
 ):
     if n_c <= 0:
         for feature_count in range(num_features_this_dilation):
@@ -142,69 +143,78 @@ def _pool_multirocket(
         return
 
     use_radix = False
-    if num_features_this_dilation >= 22 or (
-        n_c >= 600 and num_features_this_dilation * n_c >= 8000
+    if not original_implementation and (
+        num_features_this_dilation >= 22
+        or (n_c >= 600 and num_features_this_dilation * n_c >= 8000)
     ):
-        n_valid = _radix_sort_f32(
-            C, offset, n_c, idx_buf, sorted_vals, keys, keys_tmp, idx_tmp, counts
-        )
-        if n_valid == n_c:
-            use_radix = True
-            sv = np.float64(0.0)
-            si = np.int64(0)
-            for k in range(n_c - 1, -1, -1):
-                sv += sorted_vals[k]
-                si += idx_buf[k]
-                suf_val[k] = sv
-                suf_idx[k] = si
-
-            _insertion_argsort_f32(
-                biases, feature_index_start, num_features_this_dilation, ord_b
+        has_nan_bias = False
+        for bi in range(num_features_this_dilation):
+            if np.isnan(biases[feature_index_start + bi]):
+                has_nan_bias = True
+                break
+        if not has_nan_bias:
+            n_valid = _radix_sort_f32(
+                C, offset, n_c, idx_buf, sorted_vals, keys, keys_tmp, idx_tmp, counts
             )
+            if n_valid == n_c:
+                use_radix = True
+                sv = np.float64(0.0)
+                si = np.int64(0)
+                for k in range(n_c - 1, -1, -1):
+                    sv += sorted_vals[k]
+                    si += idx_buf[k]
+                    suf_val[k] = sv
+                    suf_idx[k] = si
 
-            k_lo = 0
-            k_hi = 0
-            for bi in range(num_features_this_dilation):
-                fi = feature_index_start + ord_b[bi]
-                b = biases[fi]
-                while k_lo < n_c and sorted_vals[k_lo] < b:
-                    k_lo += 1
-                while k_hi < n_c and sorted_vals[k_hi] <= b:
-                    k_hi += 1
-                k_lo_arr[bi] = k_lo
-                ppv = n_c - k_hi
-                if ppv > 0:
-                    out0[fi] = np.float32(ppv / n_c)
-                    out2[fi] = np.float32((suf_val[k_hi] + ppv * np.float64(b)) / ppv)
-                    out3[fi] = np.float32(suf_idx[k_hi] / ppv)
-                else:
-                    out0[fi] = np.float32(0.0)
-                    out2[fi] = np.float32(0.0)
-                    out3[fi] = np.float32(-1.0)
-
-            # Backward O(n_c) doubly-linked-list sweep for exact LSPV
-            for j in range(n_c):
-                prev_pos[j] = j - 1
-                next_pos[j] = j + 1
-            max_stretch = 1 if n_c > 1 else 0
-            lspv_by_T[n_c] = max_stretch
-            for k in range(n_c - 1, -1, -1):
-                u = idx_buf[k]
-                L = prev_pos[u]
-                R = next_pos[u]
-                next_pos[L] = R
-                prev_pos[R] = L
-                left_p = 0 if L == -1 else L
-                right_p = (n_c - 1) if R == n_c else R
-                g = right_p - left_p
-                if g > max_stretch:
-                    max_stretch = g
-                lspv_by_T[k] = max_stretch
-
-            for bi in range(num_features_this_dilation):
-                out1[feature_index_start + ord_b[bi]] = np.float32(
-                    lspv_by_T[k_lo_arr[bi]]
+                _insertion_argsort_f32(
+                    biases, feature_index_start, num_features_this_dilation, ord_b
                 )
+
+                k_lo = 0
+                k_hi = 0
+                for bi in range(num_features_this_dilation):
+                    fi = feature_index_start + ord_b[bi]
+                    b = biases[fi]
+                    while k_lo < n_c and sorted_vals[k_lo] < b:
+                        k_lo += 1
+                    while k_hi < n_c and sorted_vals[k_hi] <= b:
+                        k_hi += 1
+                    k_lo_arr[bi] = k_lo
+                    ppv = n_c - k_hi
+                    if ppv > 0:
+                        out0[fi] = np.float32(ppv / n_c)
+                        out2[fi] = np.float32(
+                            (suf_val[k_hi] + ppv * np.float64(b)) / ppv
+                        )
+                        out3[fi] = np.float32(suf_idx[k_hi] / ppv)
+                    else:
+                        out0[fi] = np.float32(0.0)
+                        out2[fi] = np.float32(0.0)
+                        out3[fi] = np.float32(-1.0)
+
+                # Backward O(n_c) doubly-linked-list sweep for exact LSPV
+                for j in range(n_c):
+                    prev_pos[j] = j - 1
+                    next_pos[j] = j + 1
+                max_stretch = 1 if n_c > 1 else 0
+                lspv_by_T[n_c] = max_stretch
+                for k in range(n_c - 1, -1, -1):
+                    u = idx_buf[k]
+                    L = prev_pos[u]
+                    R = next_pos[u]
+                    next_pos[L] = R
+                    prev_pos[R] = L
+                    left_p = 0 if L == -1 else L
+                    right_p = (n_c - 1) if R == n_c else R
+                    g = right_p - left_p
+                    if g > max_stretch:
+                        max_stretch = g
+                    lspv_by_T[k] = max_stretch
+
+                for bi in range(num_features_this_dilation):
+                    out1[feature_index_start + ord_b[bi]] = np.float32(
+                        lspv_by_T[k_lo_arr[bi]]
+                    )
 
     if not use_radix:
         _c = C[offset : offset + n_c]
@@ -258,6 +268,7 @@ def _transform_series(
     n_features_per_transform,
     input_length,
     end_length1,
+    original_implementation,
     features_row,
 ):
     A = -_X  # A = alpha * X = -X
@@ -357,6 +368,7 @@ def _transform_series(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
             else:
                 _pool_multirocket(
@@ -383,6 +395,7 @@ def _transform_series(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
 
             feature_index_start = feature_index_end
@@ -466,6 +479,7 @@ def _transform_series(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
             else:
                 _pool_multirocket(
@@ -492,6 +506,7 @@ def _transform_series(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
 
             feature_index_start = feature_index_end
@@ -822,6 +837,7 @@ def _transform(
             n_features_per_transform,
             input_length,
             end_length1,
+            original_implementation,
             features[example_index],
         )
 

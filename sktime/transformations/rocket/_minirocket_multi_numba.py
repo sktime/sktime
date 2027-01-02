@@ -305,7 +305,6 @@ def _fit_biases_multi(
     num_features = num_kernels * np.sum(num_features_per_dilation)
 
     biases = np.empty(num_features, dtype=np.float32)
-    C = np.empty(n_timepoints, dtype=np.float32)
 
     feature_index_start = 0
 
@@ -363,21 +362,8 @@ def _fit_biases_multi(
 
             index_0, index_1, index_2 = indices[kernel_index]
 
-            for j in range(n_timepoints):
-                C[j] = (
-                    C_alpha[0, j]
-                    + C_gamma[index_0, 0, j]
-                    + C_gamma[index_1, 0, j]
-                    + C_gamma[index_2, 0, j]
-                )
-            for ch_local in range(1, num_channels_this_combination):
-                for j in range(n_timepoints):
-                    C[j] += (
-                        C_alpha[ch_local, j]
-                        + C_gamma[index_0, ch_local, j]
-                        + C_gamma[index_1, ch_local, j]
-                        + C_gamma[index_2, ch_local, j]
-                    )
+            C = C_alpha + C_gamma[index_0] + C_gamma[index_1] + C_gamma[index_2]
+            C = np.sum(C, axis=0)
 
             biases[feature_index_start:feature_index_end] = np.quantile(
                 C, quantiles[feature_index_start:feature_index_end]
@@ -487,7 +473,7 @@ def _fit_multi(X, num_features=10_000, max_dilations_per_kernel=32, seed=None):
     )
 
 
-@njit(fastmath=True, cache=True)
+@njit(cache=True)
 def _transform_series_multi(
     _X,
     indices,
@@ -508,7 +494,8 @@ def _transform_series_multi(
     # Pre-allocate L2/L1-resident scratch buffers once per series
     C_alpha = np.empty((n_columns, n_timepoints), dtype=np.float32)
     C_gamma = np.empty((9, n_columns, n_timepoints), dtype=np.float32)
-    C = np.empty(n_timepoints, dtype=np.float32)
+    max_channels = n_columns if n_columns < 9 else 9
+    C_2d = np.empty((max_channels, n_timepoints), dtype=np.float32)
 
     feature_index_start = 0
 
@@ -557,24 +544,18 @@ def _transform_series_multi(
 
             index_0, index_1, index_2 = indices[kernel_index]
 
-            # Zero-allocation channel reduction directly into L1-resident C
-            ch0 = channel_indices[num_channels_start]
-            for j in range(n_timepoints):
-                C[j] = (
-                    C_alpha[ch0, j]
-                    + C_gamma[index_0, ch0, j]
-                    + C_gamma[index_1, ch0, j]
-                    + C_gamma[index_2, ch0, j]
-                )
-            for ch_pos in range(num_channels_start + 1, num_channels_end):
-                ch = channel_indices[ch_pos]
+            # Materialize each channel's float32 convolution into L1-resident C_2d
+            # before summing across channels to preserve upstream float32 rounding.
+            for ch_local in range(num_channels_this_combination):
+                ch = channel_indices[num_channels_start + ch_local]
                 for j in range(n_timepoints):
-                    C[j] += (
+                    C_2d[ch_local, j] = (
                         C_alpha[ch, j]
                         + C_gamma[index_0, ch, j]
                         + C_gamma[index_1, ch, j]
                         + C_gamma[index_2, ch, j]
                     )
+            C = np.sum(C_2d[:num_channels_this_combination], axis=0)
 
             if _padding1 == 0:
                 for feature_count in range(num_features_this_dilation):

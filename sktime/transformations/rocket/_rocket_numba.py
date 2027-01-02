@@ -102,7 +102,7 @@ def _apply_kernel_univariate_padded(
     p0 = max_pad - padding
 
     _ppv = 0
-    max_k = int32(-2147483648)
+    max_k = int32(-2139095041)
 
     t = 0
     while t + 64 <= output_length:
@@ -116,9 +116,10 @@ def _apply_kernel_univariate_padded(
             base += dilation
         for ii in range(64):
             u = sums_u32[ii]
-            k = int32(u ^ ((uint32(0) - (u >> uint32(31))) & uint32(0x7FFFFFFF)))
-            max_k = k if k > max_k else max_k
-            _ppv += 1 if int32(u) > 0 else 0
+            if (u & uint32(0x7FFFFFFF)) <= uint32(0x7F800000):
+                k = int32(u ^ ((uint32(0) - (u >> uint32(31))) & uint32(0x7FFFFFFF)))
+                max_k = k if k > max_k else max_k
+                _ppv += 1 if int32(u) > 0 else 0
         t += 64
 
     while t + 16 <= output_length:
@@ -132,9 +133,10 @@ def _apply_kernel_univariate_padded(
             base += dilation
         for ii in range(16):
             u = sums_u32[ii]
-            k = int32(u ^ ((uint32(0) - (u >> uint32(31))) & uint32(0x7FFFFFFF)))
-            max_k = k if k > max_k else max_k
-            _ppv += 1 if int32(u) > 0 else 0
+            if (u & uint32(0x7FFFFFFF)) <= uint32(0x7F800000):
+                k = int32(u ^ ((uint32(0) - (u >> uint32(31))) & uint32(0x7FFFFFFF)))
+                max_k = k if k > max_k else max_k
+                _ppv += 1 if int32(u) > 0 else 0
         t += 16
 
     while t < output_length:
@@ -145,11 +147,12 @@ def _apply_kernel_univariate_padded(
             base += dilation
         sums[0] = s
         u0 = sums_u32[0]
-        k0 = int32(u0 ^ ((uint32(0) - (u0 >> uint32(31))) & uint32(0x7FFFFFFF)))
-        if k0 > max_k:
-            max_k = k0
-        if int32(u0) > 0:
-            _ppv += 1
+        if (u0 & uint32(0x7FFFFFFF)) <= uint32(0x7F800000):
+            k0 = int32(u0 ^ ((uint32(0) - (u0 >> uint32(31))) & uint32(0x7FFFFFFF)))
+            if k0 > max_k:
+                max_k = k0
+            if int32(u0) > 0:
+                _ppv += 1
         t += 1
 
     max_u = uint32(max_k) ^ (
@@ -180,7 +183,7 @@ def _apply_kernel_multivariate_padded(
     p0 = max_pad - padding
 
     _ppv = 0
-    max_k = int32(-2147483648)
+    max_k = int32(-2139095041)
 
     t = 0
     while t + 32 <= output_length:
@@ -196,9 +199,10 @@ def _apply_kernel_multivariate_padded(
             base += dilation
         for ii in range(32):
             u = sums_u32[ii]
-            k = int32(u ^ ((uint32(0) - (u >> uint32(31))) & uint32(0x7FFFFFFF)))
-            max_k = k if k > max_k else max_k
-            _ppv += 1 if int32(u) > 0 else 0
+            if (u & uint32(0x7FFFFFFF)) <= uint32(0x7F800000):
+                k = int32(u ^ ((uint32(0) - (u >> uint32(31))) & uint32(0x7FFFFFFF)))
+                max_k = k if k > max_k else max_k
+                _ppv += 1 if int32(u) > 0 else 0
         t += 32
 
     while t < output_length:
@@ -210,11 +214,12 @@ def _apply_kernel_multivariate_padded(
             base += dilation
         sums[0] = s
         u0 = sums_u32[0]
-        k0 = int32(u0 ^ ((uint32(0) - (u0 >> uint32(31))) & uint32(0x7FFFFFFF)))
-        if k0 > max_k:
-            max_k = k0
-        if int32(u0) > 0:
-            _ppv += 1
+        if (u0 & uint32(0x7FFFFFFF)) <= uint32(0x7F800000):
+            k0 = int32(u0 ^ ((uint32(0) - (u0 >> uint32(31))) & uint32(0x7FFFFFFF)))
+            if k0 > max_k:
+                max_k = k0
+            if int32(u0) > 0:
+                _ppv += 1
         t += 1
 
     max_u = uint32(max_k) ^ (

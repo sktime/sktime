@@ -589,6 +589,7 @@ def _transform_series_multi(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
             else:
                 _pool_multirocket(
@@ -615,6 +616,7 @@ def _transform_series_multi(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
 
             feature_index_start = feature_index_end
@@ -723,6 +725,7 @@ def _transform_series_multi(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
             else:
                 _pool_multirocket(
@@ -749,6 +752,7 @@ def _transform_series_multi(
                     next_pos,
                     lspv_by_T,
                     k_lo_arr,
+                    original_implementation,
                 )
 
             feature_index_start = feature_index_end

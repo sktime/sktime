@@ -182,7 +182,10 @@ class MultiRocket(BaseTransformer):
         -------
         self
         """
-        X = np.asarray(X, dtype=np.float64).reshape(X.shape[0], -1)
+        X = np.asarray(X, dtype=np.float64)
+        if not X.flags.writeable:
+            X = X.copy()
+        X = X.reshape(X.shape[0], X.shape[1] * X.shape[2])
         if self.normalise:
             X = (X - X.mean(axis=-1, keepdims=True)) / (
                 X.std(axis=-1, keepdims=True) + 1e-8
@@ -219,7 +222,10 @@ class MultiRocket(BaseTransformer):
             _transform,
         )
 
-        X = np.asarray(X, dtype=np.float64).reshape(X.shape[0], -1)
+        X = np.asarray(X, dtype=np.float64)
+        if not X.flags.writeable:
+            X = X.copy()
+        X = X.reshape(X.shape[0], X.shape[1] * X.shape[2])
         if self.normalise:
             X = (X - X.mean(axis=-1, keepdims=True)) / (
                 X.std(axis=-1, keepdims=True) + 1e-8

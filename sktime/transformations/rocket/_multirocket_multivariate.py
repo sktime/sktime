@@ -246,6 +246,8 @@ class MultiRocketMultivariate(BaseTransformer):
                 X.std(axis=-1, keepdims=True) + 1e-8
             )
         X = np.asarray(X, dtype=np.float64)
+        if not X.flags.writeable:
+            X = X.copy()
 
         _X1 = np.diff(X, 1)
 
