@@ -8,6 +8,8 @@ Currently implemented composers in this module:
 
 __author__ = ["fkiraly"]
 
+from inspect import signature
+
 import numpy as np
 
 from sktime.dists_kernels.base import (
@@ -189,6 +191,8 @@ class FlatDist(BasePairwiseTransformerPanel):
     ----------
     transformer: pairwise transformer of BasePairwiseTransformer scitype, or
         callable np.ndarray (n_samples, d) x (n_samples, d) -> (n_samples x n_samples)
+        For self-distances, a callable accepting one argument is called with the
+        flattened panel alone. A required binary callable receives both panels.
 
     Examples
     --------
@@ -250,9 +254,14 @@ class FlatDist(BasePairwiseTransformerPanel):
         X2 = X2.reshape(n_inst2, n_vars2 * n_tts2)
 
         if deep_equals(X, X2):
-            return self.transformer(X)
-        else:
-            return self.transformer(X, X2)
+            try:
+                signature(self.transformer).bind(X)
+            except (TypeError, ValueError):
+                # Required second argument or unavailable signature: binary protocol.
+                pass
+            else:
+                return self.transformer(X)
+        return self.transformer(X, X2)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
