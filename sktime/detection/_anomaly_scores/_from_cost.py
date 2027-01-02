@@ -72,6 +72,7 @@ class Saving(BaseIntervalScorer):
                 "(``param`` must not be ``None``)."
             )
         self._optimised_cost = baseline_cost.clone().set_params(param=None)
+        self.clone_tags(baseline_cost, ["is_aggregated"])
 
     @property
     def min_size(self):
@@ -150,6 +151,7 @@ class LocalAnomalyScore(BaseIntervalScorer):
     def __init__(self, cost):
         self.cost = cost
         super().__init__()
+        self.clone_tags(cost, ["is_aggregated"])
 
     @property
     def min_size(self):
