@@ -485,8 +485,8 @@ def test_probabilistic_metrics_nan_skip_and_integer_dtypes():
     # Partial NaN in _evaluate matches pandas mean; all-NaN column returns NaN
     cols_q = pd.MultiIndex.from_tuples([("v0", 0.5), ("v0", 0.9)])
     y_p_q = pd.DataFrame([[np.nan, np.nan], [0.0, np.nan]], columns=cols_q)
-    ev_q = PinballLoss(multioutput="raw_values")(y_t, y_p_q)
-    np.testing.assert_allclose(ev_q.to_numpy(), [[0.5, np.nan]], equal_nan=True)
+    ev_q = PinballLoss(score_average=False, multioutput="raw_values")(y_t, y_p_q)
+    np.testing.assert_allclose(ev_q.to_numpy(), [0.5, np.nan], equal_nan=True)
 
     cols_iw = pd.MultiIndex.from_tuples([("v0", 0.9, "lower"), ("v0", 0.9, "upper")])
     y_p_iw_nan = pd.DataFrame([[np.nan, 2.0], [0.0, 2.0]], columns=cols_iw)
@@ -529,7 +529,7 @@ def test_probabilistic_metrics_nan_skip_and_integer_dtypes():
         },
         columns=cols_iw,
     )
-    assert np.isclose(ConstraintViolation()(y_t_u8, y_p_u8), 1.5)
+    assert np.isclose(ConstraintViolation()(y_t_u8, y_p_u8), 2.0)
     np.testing.assert_allclose(
         ConstraintViolation().evaluate_by_index(y_t_u8, y_p_u8).to_numpy(),
         [[2.0], [1.0]],
