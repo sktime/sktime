@@ -8,8 +8,8 @@ the lower the better.
 """
 
 import numpy as np
-import sklearn
 from scipy.stats import gmean
+from skbase.utils.dependencies import _check_soft_dependencies
 from sklearn.metrics import mean_absolute_error as _mean_absolute_error
 from sklearn.metrics import mean_squared_error as _mean_squared_error
 from sklearn.metrics import median_absolute_error as _median_absolute_error
@@ -25,9 +25,6 @@ from sktime.performance_metrics.forecasting._common import (
 )
 from sktime.utils.sklearn import _check_reg_targets
 from sktime.utils.stats import _weighted_geometric_mean, _weighted_percentile
-
-if sklearn.__version__ >= "1.4.0":
-    from sklearn.metrics import root_mean_squared_error as _root_mean_squared_error
 
 __author__ = ["mloning", "tch", "RNKuhns"]
 __all__ = [
@@ -1041,7 +1038,7 @@ def mean_squared_error(
 
     if not square_root:
         metric_function = _mean_squared_error
-    elif sklearn.__version__ < "1.4.0":
+    elif _check_soft_dependencies("scikit-learn<1.4", severity="none"):
         # Scikit-learn argument `squared` returns MSE when True and RMSE when False
         # Scikit-time argument `square_root` returns RMSE when True and MSE when False
         # Therefore need to pass the opposite of square_root as squared argument
@@ -1051,6 +1048,8 @@ def mean_squared_error(
     else:
         # sklearn 1.4 introduced ``root_mean_squared_error`` function, so we can
         # use that directly to avoid DeprecationWarning from sklearn 1.6
+        from sklearn.metrics import root_mean_squared_error as _root_mean_squared_error
+
         metric_function = _root_mean_squared_error
 
     loss = metric_function(*metric_args, **metric_kwargs)
@@ -2790,14 +2789,13 @@ def mean_squared_log_error(
     loss : float or ndarray of floats
         The computed metric value.
     """
-    import numpy as np
-    from sklearn.utils import check_consistent_length
-
-    check_consistent_length(y_true, y_pred)
-
-    # [FIX] Force to numpy to avoid pandas index alignment causing NaNs/crashes
-    y_true_np = np.asanyarray(y_true)
-    y_pred_np = np.asanyarray(y_pred)
+    # coerces to 2D numpy arrays of equal shape, so that a 1D y_true and a
+    # single-column y_pred do not broadcast to a (fh, fh) array
+    _, y_true_np, y_pred_np, multioutput = _check_reg_targets(
+        y_true, y_pred, multioutput
+    )
+    if horizon_weight is not None:
+        check_consistent_length(y_true_np, horizon_weight)
 
     # Clip negative values to 0 to avoid log domain errors
     y_true_np = np.maximum(y_true_np, 0)

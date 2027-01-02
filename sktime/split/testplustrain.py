@@ -17,24 +17,56 @@ class TestPlusTrainSplitter(BaseSplitter):
     r"""Splitter that adds the train sets to the test sets.
 
     Takes a splitter ``cv`` and modifies it in the following way:
-    The i-th train sets is identical to the i-th train set of ``cv``.
+    The i-th train set is identical to the i-th train set of ``cv``.
     The i-th test set is the union of the i-th train set and i-th test set of ``cv``.
+
+    If ``cv`` produces the splits :math:`(T_1, S_1), \ldots, (T_n, S_n)`,
+    where :math:`T_i` is the i-th training set and :math:`S_i` the i-th test set,
+    then the i-th split of ``TestPlusTrainSplitter(cv)`` is
+
+    .. math:: (T_i, T_i \cup S_i), \quad i = 1, \ldots, n.
+
+    The test set :math:`T_i \cup S_i` contains exactly the indices in :math:`T_i`
+    or :math:`S_i`, sorted and without duplicates. No other indices are added,
+    i.e., gaps in :math:`S_i`, or between :math:`T_i` and :math:`S_i`, are kept.
+    This holds for ``iloc`` indices from ``split`` and ``loc`` indices
+    from ``split_loc``.
+
+    The number of splits returned by ``.get_n_splits(y)`` is equal to
+    ``cv.get_n_splits(y)``, i.e., :math:`n`.
 
     Parameters
     ----------
     cv : BaseSplitter
-        splitter to modify as above
+        sktime splitter whose splits are modified. The training sets of ``cv``
+        are kept, and each test set is replaced by its union with the
+        corresponding training set.
 
     Examples
     --------
-    >>> from sktime.datasets import load_airline
+    >>> import numpy as np
     >>> from sktime.split import ExpandingWindowSplitter, TestPlusTrainSplitter
+    >>> y = np.arange(10)
+    >>> cv = ExpandingWindowSplitter(fh=[1, 2], initial_window=4, step_length=2)
+    >>> splitter = TestPlusTrainSplitter(cv)
+    >>> train, test = next(splitter.split(y))
+    >>> train
+    array([0, 1, 2, 3])
+    >>> test
+    array([0, 1, 2, 3, 4, 5])
 
-    >>> y = load_airline()
-    >>> y_template = y[:60]
-    >>> cv_tpl = ExpandingWindowSplitter(fh=[2, 4], initial_window=24, step_length=12)
+    The folds of this example are::
 
-    >>> splitter = TestPlusTrainSplitter(cv_tpl)
+    |---------------------|
+    | o o o o x x - - - - |
+    | o o o o o o x x - - |
+    | o o o o o o o o x x |
+
+    ``o`` = training and test fold.
+
+    ``x`` = test fold only.
+
+    ``-`` = not used in this fold.
     """
 
     _tags = {
