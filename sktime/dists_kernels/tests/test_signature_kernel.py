@@ -516,6 +516,36 @@ def test_lowrank_preserves_linear_kernel_scale():
             np.testing.assert_allclose(fast, full)
 
 
+def test_signature_kernel_scaled_self_kernel():
+    """Scaled linear inner kernel works for self kernels in both paths."""
+    X_diff = time_series_reshaper(
+        X_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    kernel = partial(k_euclid, scale=4)
+    for params in (
+        {"level": 1},
+        {"level": 2},
+        {"level": 2, "normalize": True},
+        {"level": 2, "theta": 0.5},
+    ):
+        full_model = SignatureKernel(kernel=kernel, lowrank=False, **params)
+        fast_model = SignatureKernel(kernel=kernel, lowrank=True, **params)
+        full = full_model.transform(X_diff)
+        fast = fast_model.transform(X_diff)
+        fitted_full = full_model.fit(X_diff).transform(X_diff)
+        fitted_fast = fast_model.fit(X_diff).transform(X_diff)
+        explicit_self = fast_model.transform(X_diff, X_diff)
+
+        np.testing.assert_allclose(fast, full)
+        np.testing.assert_allclose(fitted_full, full)
+        np.testing.assert_allclose(fitted_fast, full)
+        np.testing.assert_allclose(explicit_self, full)
+        np.testing.assert_allclose(full, full.T)
+        np.testing.assert_allclose(fast, fast.T)
+        if params == {"level": 1}:
+            np.testing.assert_allclose(full, [[145.0, 217.0], [217.0, 325.0]])
+
+
 def test_lowrank_rejects_nonlinear_kernels():
     """Low-rank path raises a clear error for non-linear inner kernels."""
     X = np.array([[0.0, 1.0, 2.0, 3.0]])
