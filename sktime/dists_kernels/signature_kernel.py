@@ -64,6 +64,9 @@ def cumsum_shift_mult(array, dims):
     array = cumsum_mult(array, dims)
     array = roll_mult(array, 1, dims)
 
+    if array.size == 0:
+        return array
+
     arrayshape = array.shape
     indarr = []
     for ind in range(len(arrayshape)):
@@ -186,7 +189,11 @@ def sqize_kernel(K, L, theta=1.0, normalize=False):
 def sqize_kernel_ho(K, L, D=1, theta=1.0, normalize=False):
     """Compute the higher-order sequential kernel from a pairwise kernel matrix.
 
-    aka compute "sequentialization of the kernel K", higher-order approximation
+    aka compute "sequentialization of the kernel K", higher-order approximation.
+
+    Implements the higher-order sequentialization of Kiraly and Oberhauser (2019):
+    each increment contributes a truncated exponential of tensor powers of order
+    at most D, and the tensor product is truncated at total level L.
 
     Parameters
     ----------
@@ -201,33 +208,66 @@ def sqize_kernel_ho(K, L, D=1, theta=1.0, normalize=False):
         a positive scaling factor for the levels, i-th level is scaled by theta^i
     normalize : bool, optional, default = False
         whether the output kernel matrix is normalized
-        if True, sums and cumsums are divided by prod(K.shape)
+        if True, level-r terms are divided by prod(K.shape)**r and by
+        (1 + theta)**min(r + 1, L), matching ``sqize_kernel``
 
     Returns
     -------
     a real number, the sequential kernel between path 1 (rows of K) and path 2 (cols)
     """
-    A = np.zeros(np.concatenate(([L, D, D], K.shape)))
-    Id = np.ones(K.shape)
+    K = np.asarray(K, dtype=float)
+    n_rows, n_cols = K.shape
+    L = int(L)
+    D = int(min(D, L)) if L > 0 else 0
 
-    for ell in range(1, L):
-        Dprime = min(D, ell)
-        Acs = cumsum_shift_mult(np.sum(A[ell - 1, :, :, :, :], (0, 1)), (0, 1))
-        A[ell, 0, 0, :, :] = K * (Id + Acs)
-        for d1 in range(1, Dprime):
-            Acs1 = cumsum_shift_mult(np.sum(A[ell - 1, d1 - 1, :, :, :], 0), 1)
-            Acs2 = cumsum_shift_mult(np.sum(A[ell - 1, :, d1 - 1, :, :], 0), 0)
-            A[ell, d1, 0, :, :] = A[ell, d1, 0, :, :] + (1 / d1) * K * Acs1
-            A[ell, :, d1, :, :] = A[ell, 0, d1, :, :] + (1 / d1) * K * Acs2
+    level_sums = []
 
-            for d2 in range(1, Dprime):
-                Acs12 = cumsum_shift_mult(
-                    np.sum(A[ell - 1, d1 - 1, d2 - 1, :, :], 0), 0
-                )
-                A[ell, d1, d2, :, :] = (
-                    A[ell, d1, d2, :, :] + (1 / (d1 * d2)) * K * Acs12
-                )
-    return 1 + np.sum(A[L - 1, :, :, :, :])
+    if n_rows > 0 and n_cols > 0 and D >= 1 and L >= 1:
+        normfac = float(K.size) if normalize else 1.0
+        # each paired factor contributes theta once, so the level-r term is
+        # weighted by theta**r (and divided by prod(K.shape)**r if normalize)
+        K_eff = K * (theta / normfac)
+
+        # A_prev[d, d', i, j] sums contributions of sequences of length `ell`
+        # ending at increments (i, j), whose final run has length d + 1 on
+        # path 1 and d' + 1 on path 2
+        A_prev = np.zeros((D, D, n_rows, n_cols))
+        A_prev[0, 0] = K_eff
+        level_sums.append(np.sum(A_prev))
+
+        for ell in range(2, L + 1):
+            A_new = np.zeros_like(A_prev)
+
+            # both paths start a new run: previous indices are strictly smaller
+            prev = np.sum(A_prev, axis=(0, 1))
+            A_new[0, 0] = K_eff * cumsum_shift_mult(prev, (0, 1))
+
+            dmax = min(D, ell)
+            for d in range(2, dmax + 1):
+                # path 1 continues its run at i, path 2 starts a new run at j
+                prev = np.sum(A_prev[d - 2], axis=0)
+                A_new[d - 1, 0] = K_eff * cumsum_shift_mult(prev, 1) / d
+
+            for d in range(2, dmax + 1):
+                # path 1 starts a new run at i, path 2 continues its run at j
+                prev = np.sum(A_prev[:, d - 2], axis=0)
+                A_new[0, d - 1] = K_eff * cumsum_shift_mult(prev, 0) / d
+
+            for d in range(2, dmax + 1):
+                for d2 in range(2, dmax + 1):
+                    # both paths continue their runs at the same (i, j)
+                    A_new[d - 1, d2 - 1] = K_eff * A_prev[d - 2, d2 - 2] / (d * d2)
+
+            level_sums.append(np.sum(A_new))
+            A_prev = A_new
+
+    if normalize:
+        result = 1.0 / (1.0 + theta)
+        for level, level_sum in enumerate(level_sums, start=1):
+            result += level_sum / (1.0 + theta) ** min(level + 1, L)
+        return result
+
+    return 1.0 + sum(level_sums)
 
 
 # low-rank decomposition

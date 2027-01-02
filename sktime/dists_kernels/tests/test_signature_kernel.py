@@ -2,16 +2,83 @@
 
 __author__ = ["Technetiumly"]
 
+from itertools import product
+from math import factorial, prod
+
 import numpy as np
 
 from sktime.dists_kernels.signature_kernel import (
     SeqKernelizer,
     SignatureKernel,
     cumsum_shift_mult,
+    sqize_kernel,
+    sqize_kernel_ho,
     time_series_reshaper,
 )
 
 X_UNIVARIATE = np.array([[0.0, 1.0, 2.0, 3.0], [3.0, 2.0, 1.0, 0.0]])
+X_NONCONSTANT = np.array([[0.0, 1.0, 3.0, 6.0], [0.0, 2.0, 5.0, 9.0]])
+Y_NONCONSTANT = np.array([[0.0, 1.0, 2.0, 4.0], [1.0, 1.0, 2.0, 5.0]])
+
+
+def _expand_multiplicities(counts):
+    """Expand run-length multiplicities to a list of increment indices."""
+    indices = []
+    for index, count in enumerate(counts):
+        indices.extend([index] * count)
+    return indices
+
+
+def _higher_order_reference(K, level, order, theta=1.0, normalize=False):
+    """Brute-force evaluation of the higher-order sequential kernel definition."""
+    K = np.asarray(K, dtype=float)
+    n_rows, n_cols = K.shape
+    base = 1.0 / (1.0 + theta) if normalize else 1.0
+    if n_rows == 0 or n_cols == 0:
+        return base
+
+    normfac = K.size
+
+    def level_weight(degree):
+        if normalize:
+            return (theta / normfac) ** degree / (1.0 + theta) ** min(degree + 1, level)
+        return theta**degree
+
+    result = base
+    alphas = [
+        counts
+        for counts in product(range(order + 1), repeat=n_rows)
+        if 1 <= sum(counts) <= level
+    ]
+    betas = [
+        counts
+        for counts in product(range(order + 1), repeat=n_cols)
+        if 1 <= sum(counts) <= level
+    ]
+    for alpha in alphas:
+        ix = _expand_multiplicities(alpha)
+        weight_x = prod(factorial(count) for count in alpha)
+        for beta in betas:
+            if sum(beta) != len(ix):
+                continue
+            jy = _expand_multiplicities(beta)
+            weight_y = prod(factorial(count) for count in beta)
+            kernel_product = 1.0
+            for i, j in zip(ix, jy):
+                kernel_product *= K[i, j]
+            result += level_weight(len(ix)) * kernel_product / (weight_x * weight_y)
+    return result
+
+
+def _pairwise_increment_kernel(X_diff):
+    """Compute pairwise increment kernel matrix between series in a 3D array."""
+    n_instances = X_diff.shape[0]
+    return np.array(
+        [
+            [np.outer(X_diff[a, 0, :], X_diff[b, 0, :]) for b in range(n_instances)]
+            for a in range(n_instances)
+        ]
+    )
 
 
 def test_time_series_reshaper_flattened_series():
@@ -56,6 +123,7 @@ def test_seqkernelizer_matches_signature_kernel():
     for params in (
         {"level": 3, "degree": 1},
         {"level": 2, "degree": 2},
+        {"level": 2, "degree": 2, "theta": 0.5, "normalize": True},
         {"level": 2, "degree": 1, "theta": 0.5, "normalize": True},
     ):
         expected = SignatureKernel(**params).transform(X_diff)
@@ -84,3 +152,157 @@ def test_cumsum_shift_mult_scalar_dims():
     expected = cumsum_shift_mult(array, [1])
     np.testing.assert_allclose(actual, expected)
     np.testing.assert_allclose(actual, [[0.0, 1.0, 3.0], [0.0, 4.0, 9.0]])
+
+
+def test_cumsum_shift_mult_empty_axis():
+    """cumsum_shift_mult handles arrays with an empty axis."""
+    array = np.zeros((1, 0, 1))
+    actual = cumsum_shift_mult(array, 1)
+    assert actual.shape == array.shape
+    np.testing.assert_allclose(actual, array)
+
+
+def test_sqize_kernel_ho_matches_reference():
+    """Higher-order kernel matches brute-force reference and symmetry."""
+    K = np.array([[0.5, -1.0, 2.0], [1.5, 0.3, -0.7]])
+    for level in (1, 2, 3):
+        for order in (1, 2):
+            for theta in (1.0, 0.5):
+                for normalize in (False, True):
+                    actual = sqize_kernel_ho(
+                        K, level, order, theta=theta, normalize=normalize
+                    )
+                    expected = _higher_order_reference(
+                        K, level, order, theta=theta, normalize=normalize
+                    )
+                    np.testing.assert_allclose(actual, expected)
+                    transposed = sqize_kernel_ho(
+                        K.T, level, order, theta=theta, normalize=normalize
+                    )
+                    np.testing.assert_allclose(actual, transposed)
+
+
+def test_sqize_kernel_ho_d1_matches_sqize_kernel():
+    """Order-1 higher-order kernel is consistent with sqize_kernel."""
+    K = np.array([[0.5, -1.0, 2.0], [1.5, 0.3, -0.7]])
+    for level in (1, 2, 3):
+        np.testing.assert_allclose(
+            sqize_kernel_ho(K, level, D=1), sqize_kernel(K, level)
+        )
+        for theta in (0.5, 1.0, 2.0):
+            np.testing.assert_allclose(
+                sqize_kernel_ho(K, level, D=1, theta=theta, normalize=True),
+                sqize_kernel(K, level, theta=theta, normalize=True),
+            )
+
+
+def test_sqize_kernel_ho_level_one_independent_of_order():
+    """Level 1 includes the top level and does not depend on degree."""
+    K = np.ones((3, 3))
+    np.testing.assert_allclose(
+        sqize_kernel_ho(K, L=1, D=2), sqize_kernel_ho(K, L=1, D=1)
+    )
+    np.testing.assert_allclose(sqize_kernel_ho(K, L=1, D=2), 10.0)
+
+    X_diff = time_series_reshaper(
+        X_UNIVARIATE, numfeatures=1, subsample=1, differences=True
+    )
+    degree_one = SignatureKernel(level=1, degree=1).transform(X_diff)
+    degree_two = SignatureKernel(level=1, degree=2).transform(X_diff)
+    np.testing.assert_allclose(degree_two, degree_one)
+
+
+def test_sqize_kernel_ho_applies_theta_and_normalize():
+    """theta and normalize affect higher-order kernel values."""
+    K = np.array([[0.5, -1.0, 2.0], [1.5, 0.3, -0.7]])
+    base = sqize_kernel_ho(K, L=2, D=2)
+    weighted = sqize_kernel_ho(K, L=2, D=2, theta=0.5)
+    normalized = sqize_kernel_ho(K, L=2, D=2, normalize=True)
+    weighted_normalized = sqize_kernel_ho(K, L=2, D=2, theta=0.5, normalize=True)
+    assert not np.allclose(base, weighted)
+    assert not np.allclose(base, normalized)
+    assert not np.allclose(weighted, weighted_normalized)
+
+
+def test_higher_order_kernel_symmetry_and_reference():
+    """Higher-order kernels at level>=4 are symmetric and match reference."""
+    X_diff = time_series_reshaper(
+        X_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    Y_diff = time_series_reshaper(
+        Y_NONCONSTANT, numfeatures=1, subsample=1, differences=True
+    )
+    order = 2
+    level = 4
+    theta = 0.75
+
+    expected = np.array(
+        [
+            [
+                _higher_order_reference(K_pair, level, order, theta=theta)
+                for K_pair in row
+            ]
+            for row in _pairwise_increment_kernel(X_diff)
+        ]
+    )
+    np.testing.assert_allclose(expected, expected.T)
+
+    actual_seq = SeqKernelizer(
+        numfeatures=1,
+        subsample=1,
+        level=level,
+        degree=order,
+        theta=theta,
+    ).fit_transform(X_NONCONSTANT)
+    np.testing.assert_allclose(actual_seq, expected)
+    np.testing.assert_allclose(actual_seq, actual_seq.T)
+
+    actual_sig = SignatureKernel(level=level, degree=order, theta=theta).transform(
+        X_diff
+    )
+    np.testing.assert_allclose(actual_sig, expected)
+
+    expected_xy = np.array(
+        [
+            [
+                _higher_order_reference(K_pair, level, order, theta=theta)
+                for K_pair in row
+            ]
+            for row in _pairwise_increment_kernel(
+                np.concatenate([X_diff, Y_diff], axis=0)
+            )[:2, 2:]
+        ]
+    )
+    actual_xy = SignatureKernel(level=level, degree=order, theta=theta).transform(
+        X_diff, Y_diff
+    )
+    np.testing.assert_allclose(actual_xy, expected_xy)
+    np.testing.assert_allclose(
+        actual_xy,
+        SignatureKernel(level=level, degree=order, theta=theta)
+        .transform(Y_diff, X_diff)
+        .T,
+    )
+
+    model = SeqKernelizer(
+        numfeatures=1,
+        subsample=1,
+        level=level,
+        degree=order,
+        theta=theta,
+    ).fit(X_NONCONSTANT)
+    np.testing.assert_allclose(model.transform(Y_NONCONSTANT), expected_xy.T)
+
+
+def test_seqkernelizer_lowrank_empty_time_axis():
+    """Low-rank path handles zero increments from short series."""
+    X_one = np.array([[0.0, 1.0, 2.0, 3.0]])
+    for lowrank in (False, True):
+        K_one = SeqKernelizer(numfeatures=1, lowrank=lowrank).fit_transform(X_one)
+        assert K_one.shape == (1, 1)
+        np.testing.assert_allclose(K_one, [[1.0]])
+
+        K_two = SeqKernelizer(numfeatures=1, lowrank=lowrank).fit_transform(
+            X_UNIVARIATE
+        )
+        np.testing.assert_allclose(K_two, np.ones((2, 2)))
