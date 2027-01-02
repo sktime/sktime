@@ -32,8 +32,8 @@ class VECM(_StatsModelsAdapter):
         Number of lagged differences in the model. Equals :math:`k_{ar} - 1` in
         the formula above.
     coint_rank : int, optional, default=1
-        Cointegration rank, equals the rank of the matrix :math:`\\Pi` and the
-        number of columns of :math:`\\alpha` and :math:`\\beta`.
+        Cointegration rank, equals the rank of the matrix :math:`\Pi` and the
+        number of columns of :math:`\alpha` and :math:`\beta`.
     deterministic : str, optional, default="n"
         must be one of {``"n"``, ``"co"``, ``"ci"``, ``"lo"``, ``"li"``}
 
