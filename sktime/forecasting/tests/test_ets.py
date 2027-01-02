@@ -166,3 +166,74 @@ def test_autoets_predict_quantiles_timedelta_fh(params):
     part = f.predict_quantiles(fh=pd.to_timedelta([2, 5], unit="D"), alpha=[0.1, 0.9])
 
     pd.testing.assert_frame_equal(part, full.iloc[[1, 4]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoETS),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    ("fh", "expanded_fh", "expected_slice"),
+    [
+        ([0], [-1, 0], slice(1, None)),
+        ([-3], [-3, -2], slice(None, -1)),
+        ([-143], [-143, -142], slice(None, -1)),
+        ([0, 1], [-1, 0, 1], slice(1, None)),
+        ([0, 2, 5], [-1, 0, 2, 5], slice(1, None)),
+    ],
+)
+def test_autoets_predict_interval_single_insample_step(fh, expanded_fh, expected_slice):
+    """Test predict_interval when fh spans a single in-sample step, see #4092.
+
+    statsmodels skips in-sample simulation when nsmooth == 1, raising ValueError
+    or returning mismatched lengths when combined with out-of-sample steps.
+    """
+    from sktime.forecasting.base import ForecastingHorizon
+    from sktime.forecasting.base.adapters import _StatsModelsAdapter
+
+    f = AutoETS(error="mul", trend="add", seasonal="mul", sp=12, random_state=42)
+    f.fit(y)
+
+    intervals = f.predict_interval(fh=fh, coverage=0.9)
+    exp_intervals = _StatsModelsAdapter._predict_interval(
+        f,
+        ForecastingHorizon(expanded_fh, is_relative=True, freq=f.fh.freq),
+        None,
+        [0.9],
+    ).iloc[expected_slice]
+
+    pd.testing.assert_frame_equal(intervals, exp_intervals)
+    assert np.isfinite(intervals.to_numpy()).all()
+    assert (
+        intervals[(y.name, 0.9, "lower")] <= intervals[(y.name, 0.9, "upper")]
+    ).all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoETS),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_autoets_4092_auto_multiplicative_insample():
+    """Test AutoETS #4092 parameter set with single-step in-sample fh."""
+    from sktime.utils._testing.forecasting import make_forecasting_problem
+
+    y_train = make_forecasting_problem(index_type="range")
+    forecaster = AutoETS(
+        error="mul",
+        trend="mul",
+        damped_trend=True,
+        seasonal="mul",
+        sp=2,
+        initialization_method="heuristic",
+        maxiter=100,
+        auto=True,
+        information_criterion="bic",
+        allow_multiplicative_trend=True,
+        random_state=42,
+    )
+    forecaster.fit(y_train)
+
+    for fh in [[-3], [0]]:
+        intervals = forecaster.predict_interval(fh=fh, coverage=0.9)
+        assert intervals.shape == (1, 2)
+        assert np.isfinite(intervals.to_numpy()).all()

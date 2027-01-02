@@ -498,13 +498,25 @@ class AutoETS(_StatsModelsAdapter):
 
         # statsmodels simulates the intervals of models without exact ones
         # (e.g., multiplicative error) from the end of the training data, and
-        # fails if fh starts later. So start at the first step, keep fh steps.
+        # fails if fh starts later (fh_rel[0] > 1), or if the in-sample span
+        # covers only a single step (nsmooth == 1, where statsmodels skips
+        # simulation and raises ValueError or returns mismatched length).
+        fh_values = None
         if fh_rel[0] > 1:
-            fh_from_first = ForecastingHorizon(
-                np.arange(1, fh_rel[-1] + 1), is_relative=True, freq=fh.freq
-            )
-            pred_int = super()._predict_interval(fh_from_first, X, coverage)
-            return pred_int.iloc[fh_rel - 1]
+            fh_values = np.arange(1, fh_rel[-1] + 1)
+            keep = fh_rel - 1
+        elif fh_rel[0] <= 0 and min(fh_rel[-1], 0) == fh_rel[0] and self._y_len >= 2:
+            if fh_rel[0] == 0:
+                fh_values = np.concatenate(([-1], fh_rel))
+                keep = slice(1, None)
+            else:
+                fh_values = np.append(fh_rel, fh_rel[0] + 1)
+                keep = slice(None, -1)
+
+        if fh_values is not None:
+            fh_expanded = ForecastingHorizon(fh_values, is_relative=True, freq=fh.freq)
+            pred_int = super()._predict_interval(fh_expanded, X, coverage)
+            return pred_int.iloc[keep]
 
         return super()._predict_interval(fh, X, coverage)
 
