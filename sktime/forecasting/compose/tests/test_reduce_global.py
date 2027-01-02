@@ -110,9 +110,9 @@ def y_dict():
         ).apply(lambda df: df.set_index(time_names).asfreq(freq_inferred))
     else:
         y_train_hier_unequal = X3.groupby(x_names, as_index=True).apply(
-            lambda df: df.drop(x_names, axis=1)
-            .set_index(time_names)
-            .asfreq(freq_inferred),
+            lambda df: (
+                df.drop(x_names, axis=1).set_index(time_names).asfreq(freq_inferred)
+            ),
         )
     y_dict["y_train_hier_unequal"] = y_train_hier_unequal
 
@@ -463,3 +463,232 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
     reducer._cur_y.iloc[-1, 0] = invalid_val
     res_invalid = reducer.predict(fh=fh)
     assert res_invalid.isna().all().all()
+
+
+class _RecordingRegressor(LinearRegression):
+    """Linear regression that records the features seen in fit and predict."""
+
+    def fit(self, X, y):
+        self.X_fit_ = np.asarray(X)
+        self.X_pred_ = []
+        return super().fit(X, y)
+
+    def predict(self, X):
+        self.X_pred_.append(np.asarray(X))
+        return super().predict(X)
+
+
+def _make_y_X(n_timepoints=20, n_future=3, n_instances=None):
+    """Make y and X where values of X encode variable, instance, and time stamp.
+
+    The value of the j-th variable of X, for instance i, at time stamp t,
+    is 10000 * (j + 1) + 1000 * i + t, so features can be traced back to X.
+    """
+    rng = np.random.RandomState(42)
+    n_total = n_timepoints + n_future
+
+    def _make_X(i):
+        base = 1000 * i + np.arange(n_total)
+        return pd.DataFrame({"a": 10000.0 + base, "b": 20000.0 + base})
+
+    if n_instances is None:
+        X = _make_X(0)
+        y = pd.DataFrame({"y": rng.rand(n_timepoints)})
+        return y, X.iloc[:n_timepoints], X.iloc[n_timepoints:]
+
+    names = ["instances", "timepoints"]
+    X = pd.concat({i: _make_X(i) for i in range(n_instances)}, names=names)
+    is_past = X.index.get_level_values(-1) < n_timepoints
+    y = pd.DataFrame({"y": rng.rand(is_past.sum())}, index=X.index[is_past])
+    return y, X[is_past], X[~is_past]
+
+
+def _expected_X_features(X_treatment, target, window_length, instance=0):
+    """Get values of X expected as features for forecasting time stamp target."""
+    if X_treatment == "windowed":
+        times = np.arange(target - window_length, target)
+    else:
+        times = np.array([target])
+    times = times + 1000 * instance
+    return np.sort(np.concatenate([10000 + times, 20000 + times]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("X_treatment", ["auto", "windowed", "concurrent"])
+@pytest.mark.parametrize("pooling", ["local", "global"])
+def test_recursive_X_treatment_features(pooling, X_treatment):
+    """Test that X_treatment selects the same values of X in both pooling modes.
+
+    Tests the failure case in #4847, and that the default "auto" retains the
+    behaviour from before the introduction of X_treatment.
+    """
+    window_length = 4
+    y, X, X_future = _make_y_X()
+
+    f = make_reduction(
+        _RecordingRegressor(),
+        window_length=window_length,
+        strategy="recursive",
+        pooling=pooling,
+        X_treatment=X_treatment,
+    )
+    f.fit(y, X=X)
+    f.predict(fh=[1, 2, 3], X=X_future)
+
+    if X_treatment == "auto":
+        X_treatment = {"local": "windowed", "global": "concurrent"}[pooling]
+
+    X_fit = f.estimator_.X_fit_
+    assert len(X_fit) == len(y) - window_length
+    for i, row in enumerate(X_fit):
+        expected = _expected_X_features(X_treatment, window_length + i, window_length)
+        np.testing.assert_array_equal(np.sort(row[window_length:]), expected)
+
+    X_pred = f.estimator_.X_pred_
+    assert len(X_pred) == 3
+    for i, row in enumerate(X_pred):
+        expected = _expected_X_features(X_treatment, len(y) + i, window_length)
+        np.testing.assert_array_equal(np.sort(row[0, window_length:]), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("index_type", ["range", "period", "datetime", "datetime_tz"])
+@pytest.mark.parametrize("X_treatment", ["windowed", "concurrent"])
+def test_recursive_X_treatment_local_global_equal(X_treatment, index_type):
+    """Test that local and global pooling agree on a single series, see #4847."""
+    n, n_future = 40, 3
+    index = {
+        "range": pd.RangeIndex(n + n_future),
+        "period": pd.period_range("2020-01", periods=n + n_future, freq="M"),
+        "datetime": pd.date_range("2020-01-01", periods=n + n_future, freq="D"),
+        "datetime_tz": pd.date_range(
+            "2020-01-01", periods=n + n_future, freq="D", tz="Europe/Berlin"
+        ),
+    }[index_type]
+    rng = np.random.RandomState(0)
+    X = pd.DataFrame(rng.rand(n + n_future, 2), index=index, columns=["a", "b"])
+    y = pd.DataFrame({"y": rng.rand(n)}, index=index[:n])
+
+    y_preds = [
+        make_reduction(
+            LinearRegression(),
+            window_length=3,
+            pooling=pooling,
+            X_treatment=X_treatment,
+        )
+        .fit(y, X=X.iloc[:n])
+        .predict(fh=[1, 3], X=X.iloc[n:])
+        for pooling in ["local", "global"]
+    ]
+    pd.testing.assert_frame_equal(*y_preds)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("X_treatment", ["windowed", "concurrent"])
+def test_recursive_X_treatment_global_panel(X_treatment):
+    """Test that values of X are not mixed up between instances of a panel."""
+    window_length = 4
+    n_timepoints, n_instances = 20, 3
+    y, X, X_future = _make_y_X(n_timepoints=n_timepoints, n_instances=n_instances)
+
+    f = make_reduction(
+        _RecordingRegressor(),
+        window_length=window_length,
+        pooling="global",
+        X_treatment=X_treatment,
+    )
+    f.fit(y, X=X)
+    y_pred = f.predict(fh=[1, 2, 3], X=X_future)
+    assert y_pred.index.equals(X_future.index)
+
+    n_windows = n_timepoints - window_length
+    X_fit = f.estimator_.X_fit_
+    assert len(X_fit) == n_instances * n_windows
+    for i, row in enumerate(X_fit):
+        instance, target = i // n_windows, window_length + i % n_windows
+        expected = _expected_X_features(X_treatment, target, window_length, instance)
+        np.testing.assert_array_equal(np.sort(row[window_length:]), expected)
+
+    for i, rows in enumerate(f.estimator_.X_pred_):
+        for instance, row in enumerate(rows):
+            expected = _expected_X_features(
+                X_treatment, n_timepoints + i, window_length, instance
+            )
+            np.testing.assert_array_equal(np.sort(row[window_length:]), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("X_treatment", ["windowed", "concurrent"])
+@pytest.mark.parametrize("pooling", ["local", "global"])
+def test_recursive_X_treatment_aligns_X_by_index(pooling, X_treatment):
+    """Test that X in predict is matched by index, if longer or shorter than fh."""
+    y, X, X_future = _make_y_X(n_future=8)
+    f = make_reduction(
+        LinearRegression(), window_length=4, pooling=pooling, X_treatment=X_treatment
+    )
+    f.fit(y, X=X)
+
+    # X that extends beyond the forecasting horizon
+    y_pred = f.predict(fh=[1, 2, 3], X=X_future)
+    y_pred_exact = f.predict(fh=[1, 2, 3], X=X_future.iloc[:3])
+    pd.testing.assert_frame_equal(y_pred, y_pred_exact)
+
+    # X that is too short is filled with the last available value
+    X_filled = X_future.iloc[[0, 0, 0]].set_index(X_future.index[:3])
+    y_pred = f.predict(fh=[1, 2, 3], X=X_future.iloc[:1])
+    y_pred_filled = f.predict(fh=[1, 2, 3], X=X_filled)
+    pd.testing.assert_frame_equal(y_pred, y_pred_filled)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_X_treatment_with_transformers():
+    """Test that X_treatment="windowed" can be combined with transformers for y."""
+    from sktime.transformations.summarize import WindowSummarizer
+
+    y, X, X_future = _make_y_X(n_instances=2)
+    f = make_reduction(
+        _RecordingRegressor(),
+        window_length=None,
+        transformers=[WindowSummarizer(lag_feature={"mean": [[1, 3]]}, n_jobs=1)],
+        pooling="global",
+        X_treatment="windowed",
+    )
+    f.fit(y, X=X)
+    f.predict(fh=[1, 2], X=X_future)
+
+    # one feature from y, and one lag per time stamp in the window for each column of X
+    w = f.window_length_
+    assert f.estimator_.X_fit_.shape[1] == 1 + 2 * w
+    row = f.estimator_.X_pred_[1][1]
+    expected = _expected_X_features("windowed", 21, w, instance=1)
+    np.testing.assert_array_equal(np.sort(row[1:]), expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(RecursiveTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_X_treatment_invalid():
+    """Test that unsupported values and combinations of X_treatment raise."""
+    with pytest.raises(ValueError, match="X_treatment"):
+        make_reduction(LinearRegression(), X_treatment="foo")
+    for strategy in ["direct", "multioutput", "dirrec"]:
+        with pytest.raises(ValueError, match="X_treatment"):
+            make_reduction(
+                LinearRegression(), strategy=strategy, X_treatment="concurrent"
+            )
