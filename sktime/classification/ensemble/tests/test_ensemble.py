@@ -11,6 +11,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sktime.classification.ensemble import (
     BaggingClassifier,
     ComposableTimeSeriesForestClassifier,
+    WeightedEnsembleClassifier,
 )
 from sktime.datasets import load_unit_test
 from sktime.tests.test_switch import run_test_for_class
@@ -184,3 +185,43 @@ def test_bagging_does_not_reseed_global_numpy_rng():
             "fit mutated the process-global numpy RNG state "
             f"(random_state={random_state!r})"
         )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(WeightedEnsembleClassifier),
+    reason="run test only if soft dependency present and increment test module",
+)
+def test_weighted_ensemble_drops_nested_univ_inner_mtype():
+    """Regression: WeightedEnsembleClassifier X_inner_mtype drops nested_univ."""
+    import pandas as pd
+
+    from sktime.classification.dummy import DummyClassifier
+
+    clf = WeightedEnsembleClassifier(
+        classifiers=[
+            ("prior", DummyClassifier()),
+            ("stratified", DummyClassifier(strategy="stratified")),
+        ],
+        weights=[2, 1],
+        random_state=0,
+    )
+    assert "nested_univ" not in clf.get_tag("X_inner_mtype")
+    assert "pd-multiindex" in clf.get_tag("X_inner_mtype")
+
+    index = pd.MultiIndex.from_product(
+        [[0, 1, 2, 3], [0, 1, 2, 3, 4]], names=["instances", "timepoints"]
+    )
+    X = pd.DataFrame(
+        {
+            "var_0": np.arange(20, dtype=float),
+            "var_1": np.arange(20, dtype=float)[::-1],
+        },
+        index=index,
+    )
+    y = np.array([0, 0, 1, 1])
+
+    clf.fit(X, y)
+    y_pred = clf.predict(X)
+    assert y_pred.shape == (4,)
+    y_proba = clf.predict_proba(X)
+    assert y_proba.shape == (4, 2)
