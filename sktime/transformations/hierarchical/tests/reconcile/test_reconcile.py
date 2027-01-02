@@ -5,6 +5,7 @@
 __author__ = ["ciaran-g"]
 
 import numpy as np
+import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
@@ -14,6 +15,7 @@ from sktime.transformations.hierarchical.reconcile import (
     BottomUpReconciler,
     MiddleOutReconciler,
     OptimalReconciler,
+    Reconciler,
     TopdownReconciler,
 )
 from sktime.transformations.hierarchical.reconcile._optimal import (
@@ -131,3 +133,36 @@ def test_optimal_reconciliation_ols():
     S = _create_summing_matrix_from_index(y.index.droplevel(-1).unique())
     projection = S.T @ diff.droplevel(-1)
     assert np.allclose(projection, 0, atol=1e-10)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([Reconciler, OptimalReconciler]),
+    reason="run test only if classes changed and softdeps are present",
+)
+@pytest.mark.parametrize(
+    "method, expected",
+    [
+        ("ols", [28 / 3, 14 / 3, 14 / 3]),
+        ("wls_str", [9.0, 4.5, 4.5]),
+    ],
+)
+def test_reconciler_least_squares_values(method, expected):
+    """Test least squares reconciliation against hand-computed values.
+
+    Hierarchy total = a + b, with base forecasts total=10, a=4, b=4.
+    Reconciled forecasts are S G y, with G = (S' W^-1 S)^-1 S' W^-1,
+    W = I for ols, and W = diag(S 1) = diag(2, 1, 1) for wls_str
+    (structural scaling, see https://otexts.com/fpp3/hierarchical.html).
+    ``OptimalReconciler`` must agree with ``Reconciler`` for both methods.
+    """
+    idx = pd.MultiIndex.from_tuples(
+        [("__total", 0), ("a", 0), ("b", 0)], names=["node", "time"]
+    )
+    y_base = pd.DataFrame({"y": [10.0, 4.0, 4.0]}, index=idx)
+    y_expected = pd.DataFrame({"y": expected}, index=idx)
+
+    y_legacy = Reconciler(method=method).fit(y_base).transform(y_base)
+    assert_frame_equal(y_legacy, y_expected)
+
+    y_optimal = OptimalReconciler(method).fit(y_base).inverse_transform(y_base)
+    assert_frame_equal(y_optimal.sort_index(), y_expected)
