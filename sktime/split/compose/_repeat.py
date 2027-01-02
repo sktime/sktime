@@ -9,15 +9,33 @@ from sktime.split.base import BaseSplitter
 
 
 class Repeat(BaseSplitter):
-    """Add repetitions to a splitter, element-wise or sequence-wise.
+    r"""Add repetitions to a splitter, element-wise or sequence-wise.
 
     Element-wise means: if the original splitter splits a series s into s1, s2, s3,
     then a 2-times repeat splits s into s1, s1, s2, s2, s3, s3.
     Sequence-wise means: if the original splitter splits a series s into s1, s2, s3,
     then a 2-times repeat splits s into s1, s2, s3, s1, s2, s3.
 
+    Formally, if ``splitter`` produces the splits
+    :math:`(T_1, S_1), \ldots, (T_n, S_n)`, where :math:`T_j` is the j-th training
+    set and :math:`S_j` the j-th test set, and :math:`m` is the value of ``times``,
+    then the i-th split of ``Repeat``, for :math:`i = 1, \ldots, n \cdot m`, is
+    :math:`(T_{j(i)}, S_{j(i)})`, where
+
+    * if ``mode="entry"``, :math:`j(i) = \lceil i / m \rceil`
+    * if ``mode="sequence"``, :math:`j(i) = ((i - 1) \bmod n) + 1`
+
+    The training and test sets themselves are not changed, only their order and
+    multiplicity. This holds for ``iloc`` indices from ``split`` and ``loc`` indices
+    from ``split_loc``.
+
+    The number of splits returned by ``.get_n_splits(y)`` is equal to
+    ``splitter.get_n_splits(y) * times``, i.e., :math:`n \cdot m`.
+
     This splitter also allows to control whether repetitions are exact
-    or independent pseuo-random, for stochastic splitters.
+    or independent pseudo-random, for stochastic splitters.
+    If ``random_repeat=True``, each of the :math:`m` repetitions of the j-th split
+    is the j-th split of a separate clone of ``splitter``.
 
     Parameters
     ----------
