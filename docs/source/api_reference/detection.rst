@@ -84,6 +84,14 @@ Window-based Anomaly Detection
 
     HampelDetector
 
+.. currentmodule:: sktime.detection.sand
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    SAND
+
 Foundation Models for Anomaly Detection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
