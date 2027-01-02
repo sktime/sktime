@@ -11,6 +11,7 @@ __all__ = [
     "StatsForecastAutoTheta",
     "StatsForecastMSTL",
     "StatsForecastADIDA",
+    "StatsForecastSeasonalWindowAverage",
 ]
 
 import numpy as np
@@ -1263,3 +1264,121 @@ class StatsForecastADIDA(_GeneralisedStatsForecastAdapter):
             return params
         else:
             return [{}, {}]
+
+
+class StatsForecastSeasonalWindowAverage(_GeneralisedStatsForecastAdapter):
+    """StatsForecast SeasonalWindowAverage estimator.
+
+    Direct interface to ``statsforecast.models.SeasonalWindowAverage`` by Nixtla.
+
+    Forecasts each future period as the average of the last ``window_size``
+    observations from the same position in the seasonal cycle, where the cycle
+    length is ``season_length``.
+
+    Parameters
+    ----------
+    season_length : int, default=1
+        Number of observations per seasonal cycle. Ex: 24 for hourly data
+        with daily seasonality, 12 for monthly data with yearly seasonality.
+    window_size : int, default=10
+        Number of past seasonal cycles averaged for each forecast.
+    prediction_intervals : ConformalIntervals, optional
+        Information to compute conformal prediction intervals.
+
+    References
+    ----------
+    .. [1] https://nixtlaverse.nixtla.io/statsforecast/src/core/models.html
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_airline
+    >>> from sktime.forecasting.statsforecast import (
+    ...     StatsForecastSeasonalWindowAverage,
+    ... )
+    >>> y = load_airline()
+    >>> model = StatsForecastSeasonalWindowAverage(season_length=12, window_size=3)
+    >>> fitted_model = model.fit(y) # doctest: +SKIP
+    >>> y_pred = fitted_model.predict(fh=3) # doctest: +SKIP
+    """
+
+    _tags = {
+        # packaging info
+        # --------------
+        "authors": ["FedericoGarza", "Shivain-codes"],
+        # "python_dependencies": "statsforecast"
+        # inherited from _GeneralisedStatsForecastAdapter
+        # estimator type
+        # --------------
+        "category": ["statistical"],
+        "capability:exogenous": False,
+        "capability:insample": False,
+        "capability:pred_int": True,
+        "capability:pred_int:insample": False,
+        "python_dependencies": ["statsforecast>=1.6.0"],
+    }
+
+    def __init__(
+        self,
+        season_length: int = 1,
+        window_size: int = 10,
+        prediction_intervals: object | None = None,
+    ):
+        self.season_length = season_length
+        self.window_size = window_size
+        self.prediction_intervals = prediction_intervals
+
+        super().__init__()
+
+        if prediction_intervals is None:
+            self.set_tags(**{"capability:pred_int": False})
+            self.set_tags(**{"capability:pred_int:insample": False})
+
+    def _get_statsforecast_class(self):
+        """Get the class of the statsforecast forecaster."""
+        from statsforecast.models import SeasonalWindowAverage
+
+        return SeasonalWindowAverage
+
+    def _get_statsforecast_params(self):
+        """Get the parameters for the statsforecast model."""
+        return {
+            "season_length": self.season_length,
+            "window_size": self.window_size,
+            "prediction_intervals": self.prediction_intervals,
+        }
+
+    @classmethod
+    def get_test_params(cls, parameter_set="default"):
+        """Return testing parameter settings for the estimator.
+
+        Parameters
+        ----------
+        parameter_set : str, default="default"
+            Name of the set of test parameters to return, for use in tests. If no
+            special parameters are defined for a value, will return ``"default"`` set.
+
+        Returns
+        -------
+        params : dict or list of dict
+            Parameters to create testing instances of the class
+        """
+        del parameter_set  # to avoid being detected as unused by ``vulture`` etc.
+
+        if _check_soft_dependencies("statsforecast>=1.6.0", severity="none"):
+            from statsforecast.utils import ConformalIntervals
+
+            params = [
+                {"season_length": 4, "window_size": 2},
+                {
+                    "season_length": 4,
+                    "window_size": 2,
+                    "prediction_intervals": ConformalIntervals(),
+                },
+            ]
+
+            return params
+        else:
+            return [
+                {"season_length": 4, "window_size": 2},
+                {"season_length": 4, "window_size": 2},
+            ]

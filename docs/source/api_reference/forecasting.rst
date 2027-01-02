@@ -1033,6 +1033,7 @@ Intermittent time series forecasters
     :template: class.rst
 
     StatsForecastADIDA
+    StatsForecastSeasonalWindowAverage
 
 .. currentmodule:: sktime.forecasting.tsb
 
