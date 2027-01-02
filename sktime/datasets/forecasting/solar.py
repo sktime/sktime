@@ -82,7 +82,7 @@ class Solar(_ForecastingDatasetFromLoader):
         end = pd.to_datetime(self.end)
         n_timepoints = (end - start).days * 24 * 2 + 1
 
-        n_dimensions = 3 if return_full_df else 1
+        n_dimensions = 3 if (return_full_df and api_version is not None) else 1
 
         self.set_tags(
             **{

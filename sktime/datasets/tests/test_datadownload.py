@@ -38,6 +38,39 @@ def test_load_solar():
     assert len(solar) == 5905
 
 
+def test_solar_tags_api_version_none():
+    """Stored sample Solar data is always univariate even if return_full_df=True."""
+    from sktime.datasets.forecasting import Solar
+
+    ds = Solar(return_full_df=True, api_version=None)
+    y = ds.load("y")
+
+    assert isinstance(y, pd.Series)
+    assert ds.get_tag("n_dimensions") == 1
+    assert ds.get_tag("is_univariate") is True
+
+
+def test_load_solar_fallback_warns_univariate(monkeypatch):
+    """Fallback warning notes stored sample is univariate when return_full_df=True."""
+    from urllib.error import URLError
+
+    real_read_csv = pd.read_csv
+
+    def fake_read_csv(filepath_or_buffer, *args, **kwargs):
+        if isinstance(filepath_or_buffer, str) and filepath_or_buffer.startswith(
+            "http"
+        ):
+            raise URLError("offline")
+        return real_read_csv(filepath_or_buffer, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_csv", fake_read_csv)
+
+    with pytest.warns(UserWarning, match="univariate 'solar_gen' Series"):
+        y = load_solar(return_full_df=True, api_version="v4")
+
+    assert isinstance(y, pd.Series)
+
+
 @pytest.mark.xfail(reason="known sporadic failure of unknown cause, see #5460")
 @pytest.mark.datadownload
 def test_load_UEA():
