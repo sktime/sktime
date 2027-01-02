@@ -180,17 +180,39 @@ class _TweDistance(NumbaDistance):
             If the itakura_max_slope is not a float or int.
         """
         from sktime.dists_kernels._numba_distances._twe_numba import (
-            _twe_cost_matrix,
+            _twe_distance,
+            _twe_distance_nobound,
             pad_ts,
         )
         from sktime.dists_kernels._numba_distances.lower_bounding import (
-            resolve_bounding_matrix,
+            resolve_bounding_spec,
         )
         from sktime.utils.numba.njit import njit
 
+        _lmbda = float(lmbda)
+        _nu = float(nu)
+        _p = int(p)
+
+        if (
+            window is None and itakura_max_slope is None and bounding_matrix is None
+        ) or (
+            bounding_matrix is not None
+            and bounding_matrix.shape == (x.shape[1], y.shape[1])
+            and bool(np.isfinite(bounding_matrix).all())
+        ):
+
+            @njit(cache=True)
+            def numba_twe_distance(
+                _x: np.ndarray,
+                _y: np.ndarray,
+            ) -> float:
+                return _twe_distance_nobound(_x, _y, _lmbda, _nu, _p)
+
+            return numba_twe_distance
+
         x = pad_ts(x)
         y = pad_ts(y)
-        _bounding_matrix = resolve_bounding_matrix(
+        _bounding_matrix, _row_start, _row_end, _has_holes = resolve_bounding_spec(
             x, y, window, itakura_max_slope, bounding_matrix
         )
 
@@ -199,7 +221,105 @@ class _TweDistance(NumbaDistance):
             _x: np.ndarray,
             _y: np.ndarray,
         ) -> float:
-            cost_matrix = _twe_cost_matrix(_x, _y, _bounding_matrix, lmbda, nu, p)
-            return cost_matrix[-1, -1]
+            return _twe_distance(
+                _x,
+                _y,
+                _row_start,
+                _row_end,
+                _bounding_matrix,
+                _has_holes,
+                _lmbda,
+                _nu,
+                _p,
+            )
 
         return numba_twe_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        lmbda: float = 1.0,
+        nu: float = 0.001,
+        p: int = 2,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar TWE distance directly via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._twe_numba import (
+            _twe_distance,
+            _twe_distance_nobound,
+            pad_ts,
+        )
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if window is None and itakura_max_slope is None and bounding_matrix is None:
+            return _twe_distance_nobound(x, y, float(lmbda), float(nu), int(p))
+
+        if (
+            bounding_matrix is not None
+            and bounding_matrix.shape == (x.shape[1], y.shape[1])
+            and bool(np.isfinite(bounding_matrix).all())
+        ):
+            return _twe_distance_nobound(x, y, float(lmbda), float(nu), int(p))
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            pad_ts(x), pad_ts(y), window, itakura_max_slope, bounding_matrix
+        )
+        return _twe_distance(x, y, _rs, _re, _bm, _hh, float(lmbda), float(nu), int(p))
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        lmbda: float = 1.0,
+        nu: float = 0.001,
+        p: int = 2,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise TWE distance matrix via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import _pairwise_twe
+        from sktime.dists_kernels._numba_distances._twe_numba import pad_ts
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if (
+            window is not None
+            or itakura_max_slope is not None
+            or bounding_matrix is not None
+        ):
+            if (
+                bounding_matrix is not None
+                and bounding_matrix.shape == (x.shape[2], y.shape[2])
+                and bool(np.isfinite(bounding_matrix).all())
+            ):
+                _bm = np.empty((0, 0), dtype=np.float64)
+                _rs = np.empty(0, dtype=np.int64)
+                _re = np.empty(0, dtype=np.int64)
+                _hh = False
+            else:
+                _bm, _rs, _re, _hh = resolve_bounding_spec(
+                    pad_ts(x[0]),
+                    pad_ts(y[0]),
+                    window,
+                    itakura_max_slope,
+                    bounding_matrix,
+                )
+        else:
+            _bm = np.empty((0, 0), dtype=np.float64)
+            _rs = np.empty(0, dtype=np.int64)
+            _re = np.empty(0, dtype=np.int64)
+            _hh = False
+
+        return _pairwise_twe(
+            x, y, symmetric, _rs, _re, _bm, _hh, float(lmbda), float(nu), int(p)
+        )

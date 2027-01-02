@@ -158,22 +158,90 @@ class _ErpDistance(NumbaDistance):
             If the itakura_max_slope is not a float or int.
             If g is not a float.
         """
-        from sktime.dists_kernels._numba_distances._erp_numba import _erp_cost_matrix
+        from sktime.dists_kernels._numba_distances._erp_numba import (
+            _erp_distance,
+            _erp_distance_nobound,
+        )
         from sktime.dists_kernels._numba_distances.lower_bounding import (
-            resolve_bounding_matrix,
+            resolve_bounding_spec,
         )
         from sktime.utils.numba.njit import njit
 
-        _bounding_matrix = resolve_bounding_matrix(
-            x, y, window, itakura_max_slope, bounding_matrix
-        )
         if not isinstance(g, float):
             raise ValueError("The value of g must be a float.")
 
+        _bounding_matrix, _row_start, _row_end, _has_holes = resolve_bounding_spec(
+            x, y, window, itakura_max_slope, bounding_matrix
+        )
+        _g = float(g)
+
+        if _row_start.shape[0] == 0:
+
+            @njit(cache=True)
+            def numba_erp_distance(_x: np.ndarray, _y: np.ndarray) -> float:
+                return _erp_distance_nobound(_x, _y, _g)
+
+            return numba_erp_distance
+
         @njit(cache=True)
         def numba_erp_distance(_x: np.ndarray, _y: np.ndarray) -> float:
-            cost_matrix = _erp_cost_matrix(_x, _y, _bounding_matrix, g)
-
-            return cost_matrix[-1, -1]
+            return _erp_distance(
+                _x, _y, _row_start, _row_end, _bounding_matrix, _has_holes, _g
+            )
 
         return numba_erp_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        g: float = 0.0,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar ERP distance directly via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._erp_numba import (
+            _erp_distance,
+            _erp_distance_nobound,
+        )
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if not isinstance(g, float):
+            raise ValueError("The value of g must be a float.")
+
+        if window is None and itakura_max_slope is None and bounding_matrix is None:
+            return _erp_distance_nobound(x, y, g)
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x, y, window, itakura_max_slope, bounding_matrix
+        )
+        return _erp_distance(x, y, _rs, _re, _bm, _hh, g)
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        g: float = 0.0,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise ERP distance matrix via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import _pairwise_erp
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if not isinstance(g, float):
+            raise ValueError("The value of g must be a float.")
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x[0], y[0], window, itakura_max_slope, bounding_matrix
+        )
+        return _pairwise_erp(x, y, symmetric, _rs, _re, _bm, _hh, g)

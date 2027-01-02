@@ -187,22 +187,76 @@ class _DtwDistance(NumbaDistance):
             If the sakoe_chiba_window_radius is not an integer.
             If the itakura_max_slope is not a float or int.
         """
-        from sktime.dists_kernels._numba_distances._dtw_numba import _cost_matrix
+        from sktime.dists_kernels._numba_distances._dtw_numba import (
+            _dtw_distance,
+            _dtw_distance_nobound,
+        )
         from sktime.dists_kernels._numba_distances.lower_bounding import (
-            resolve_bounding_matrix,
+            resolve_bounding_spec,
         )
         from sktime.utils.numba.njit import njit
 
-        _bounding_matrix = resolve_bounding_matrix(
+        _bounding_matrix, _row_start, _row_end, _has_holes = resolve_bounding_spec(
             x, y, window, itakura_max_slope, bounding_matrix
         )
+
+        if _row_start.shape[0] == 0:
+            return _dtw_distance_nobound
 
         @njit(cache=True)
         def numba_dtw_distance(
             _x: np.ndarray,
             _y: np.ndarray,
         ) -> float:
-            cost_matrix = _cost_matrix(_x, _y, _bounding_matrix)
-            return cost_matrix[-1, -1]
+            return _dtw_distance(
+                _x, _y, _row_start, _row_end, _bounding_matrix, _has_holes
+            )
 
         return numba_dtw_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar DTW distance directly via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._dtw_numba import (
+            _dtw_distance,
+            _dtw_distance_nobound,
+        )
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if window is None and itakura_max_slope is None and bounding_matrix is None:
+            return _dtw_distance_nobound(x, y)
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x, y, window, itakura_max_slope, bounding_matrix
+        )
+        return _dtw_distance(x, y, _rs, _re, _bm, _hh)
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise DTW distance matrix via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import _pairwise_dtw
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x[0], y[0], window, itakura_max_slope, bounding_matrix
+        )
+        return _pairwise_dtw(x, y, symmetric, _rs, _re, _bm, _hh)

@@ -40,3 +40,30 @@ class _EuclideanDistance(NumbaDistance):
         )
 
         return _numba_euclidean_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar Euclidean distance directly via precompiled kernel."""
+        from sktime.dists_kernels._numba_distances._euclidean_numba import (
+            _numba_euclidean_distance,
+        )
+
+        return _numba_euclidean_distance(x, y)
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise Euclidean distance matrix via Numba kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import (
+            _pairwise_euclidean,
+        )
+
+        return _pairwise_euclidean(x, y, symmetric)

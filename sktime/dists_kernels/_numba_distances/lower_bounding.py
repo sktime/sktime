@@ -243,3 +243,80 @@ def resolve_bounding_matrix(
         )
     else:
         return bounding_matrix
+
+
+def resolve_bounding_spec(
+    x: np.ndarray,
+    y: np.ndarray,
+    window: float | None = None,
+    itakura_max_slope: float | None = None,
+    bounding_matrix: np.ndarray | None = None,
+):
+    """Resolve bounding parameters into compact per-row bounds.
+
+    Avoids allocating an O(m1 * m2) bounding matrix for no-bounding and
+    Sakoe-Chiba bounds while preserving exact equivalence with
+    ``resolve_bounding_matrix``.
+
+    Returns
+    -------
+    bounding_matrix : np.ndarray
+        Shape (0, 0) when no bounding or Sakoe-Chiba without holes; otherwise
+        the full 2D bounding matrix.
+    row_start : np.ndarray of int64
+        First in-bound column per row (empty array means full row [0, y_size)).
+    row_end : np.ndarray of int64
+        One past last in-bound column per row.
+    has_holes : bool
+        True if any row contains interior non-finite cells.
+    """
+    if bounding_matrix is not None:
+        from sktime.dists_kernels._numba_distances._lower_bounding_numba import (
+            _extract_row_bounds,
+        )
+
+        row_start, row_end, has_holes = _extract_row_bounds(bounding_matrix)
+        return bounding_matrix, row_start, row_end, bool(has_holes)
+
+    if itakura_max_slope is not None and window is not None:
+        raise ValueError(
+            "You can only use one bounding matrix at once. You"
+            "have set both window and itakura_max_slope parameter."
+        )
+
+    _x = LowerBounding._check_input_timeseries(x)
+    _y = LowerBounding._check_input_timeseries(y)
+
+    if window is not None:
+        if not isinstance(window, float):
+            raise ValueError(
+                f"The sakoe chiba window must be a float, passed "
+                f"{window} of type {type(window)}."
+            )
+        from sktime.dists_kernels._numba_distances._lower_bounding_numba import (
+            _sakoe_chiba_bounds,
+        )
+
+        row_start, row_end = _sakoe_chiba_bounds(_x.shape[1], _y.shape[1], window)
+        return np.empty((0, 0), dtype=np.float64), row_start, row_end, False
+
+    if itakura_max_slope is not None:
+        if not isinstance(itakura_max_slope, float):
+            raise ValueError("The itakura max slope must be a float or int.")
+        from sktime.dists_kernels._numba_distances._lower_bounding_numba import (
+            _extract_row_bounds,
+            itakura_parallelogram,
+        )
+
+        bm = itakura_parallelogram(_x, _y, itakura_max_slope)
+        row_start, row_end, has_holes = _extract_row_bounds(bm)
+        if not has_holes:
+            bm = np.empty((0, 0), dtype=np.float64)
+        return bm, row_start, row_end, bool(has_holes)
+
+    return (
+        np.empty((0, 0), dtype=np.float64),
+        np.empty(0, dtype=np.int64),
+        np.empty(0, dtype=np.int64),
+        False,
+    )

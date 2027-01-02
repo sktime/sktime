@@ -26,7 +26,11 @@ def _numba_squared_distance(x: np.ndarray, y: np.ndarray) -> float:
     """
     dist = 0.0
     for i in range(x.shape[0]):
-        dist += _local_squared_distance(x[i], y[i])
+        xi = x[i]
+        yi = y[i]
+        for j in range(xi.shape[0]):
+            difference = xi[j] - yi[j]
+            dist += difference * difference
     return dist
 
 

@@ -36,3 +36,30 @@ class _SquaredDistance(NumbaDistance):
         )
 
         return _numba_squared_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar squared distance directly via precompiled kernel."""
+        from sktime.dists_kernels._numba_distances._squared_numba import (
+            _numba_squared_distance,
+        )
+
+        return _numba_squared_distance(x, y)
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise squared distance matrix via precompiled kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import (
+            _pairwise_squared,
+        )
+
+        return _pairwise_squared(x, y, symmetric)

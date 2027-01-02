@@ -211,28 +211,97 @@ class _LcssDistance(NumbaDistance):
             If epsilon is not a float.
         """
         from sktime.dists_kernels._numba_distances._lcss_numba import (
-            _sequence_cost_matrix,
+            _lcss_distance,
+            _lcss_distance_nobound,
         )
         from sktime.dists_kernels._numba_distances.lower_bounding import (
-            resolve_bounding_matrix,
+            resolve_bounding_spec,
         )
         from sktime.utils.numba.njit import njit
 
-        _bounding_matrix = resolve_bounding_matrix(
-            x, y, window, itakura_max_slope, bounding_matrix
-        )
-
         if not isinstance(epsilon, float):
             raise ValueError("The value of epsilon must be a float.")
+
+        _bounding_matrix, _row_start, _row_end, _has_holes = resolve_bounding_spec(
+            x, y, window, itakura_max_slope, bounding_matrix
+        )
+        _eps = float(epsilon)
+
+        if _row_start.shape[0] == 0:
+
+            @njit(cache=True)
+            def numba_lcss_distance(
+                _x: np.ndarray,
+                _y: np.ndarray,
+            ) -> float:
+                return _lcss_distance_nobound(_x, _y, _eps)
+
+            return numba_lcss_distance
 
         @njit(cache=True)
         def numba_lcss_distance(
             _x: np.ndarray,
             _y: np.ndarray,
         ) -> float:
-            x_size = _x.shape[1]
-            y_size = _y.shape[1]
-            cost_matrix = _sequence_cost_matrix(_x, _y, _bounding_matrix, epsilon)
-            return 1 - float(cost_matrix[x_size, y_size] / min(x_size, y_size))
+            return _lcss_distance(
+                _x, _y, _row_start, _row_end, _bounding_matrix, _has_holes, _eps
+            )
 
         return numba_lcss_distance
+
+    def distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        epsilon: float = 1.0,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        **kwargs: Any,
+    ) -> float:
+        """Compute scalar LCSS distance directly via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._lcss_numba import (
+            _lcss_distance,
+            _lcss_distance_nobound,
+        )
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if not isinstance(epsilon, float):
+            raise ValueError("The value of epsilon must be a float.")
+
+        if window is None and itakura_max_slope is None and bounding_matrix is None:
+            return _lcss_distance_nobound(x, y, epsilon)
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x, y, window, itakura_max_slope, bounding_matrix
+        )
+        return _lcss_distance(x, y, _rs, _re, _bm, _hh, epsilon)
+
+    def pairwise_distance(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        symmetric: bool,
+        epsilon: float = 1.0,
+        window: float = None,
+        itakura_max_slope: float = None,
+        bounding_matrix: np.ndarray = None,
+        **kwargs: Any,
+    ) -> np.ndarray:
+        """Compute parallel pairwise LCSS distance matrix via precompiled L1 kernel."""
+        from sktime.dists_kernels._numba_distances._pairwise_numba import (
+            _pairwise_lcss,
+        )
+        from sktime.dists_kernels._numba_distances.lower_bounding import (
+            resolve_bounding_spec,
+        )
+
+        if not isinstance(epsilon, float):
+            raise ValueError("The value of epsilon must be a float.")
+
+        _bm, _rs, _re, _hh = resolve_bounding_spec(
+            x[0], y[0], window, itakura_max_slope, bounding_matrix
+        )
+        return _pairwise_lcss(x, y, symmetric, _rs, _re, _bm, _hh, epsilon)
