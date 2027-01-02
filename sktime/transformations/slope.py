@@ -144,32 +144,56 @@ class SlopeTransformer(BaseTransformer):
         -------
         m : an int corresponding to the gradient of the best fit line.
         """
-        # Create a list that contains 1,2,3,4,...,len(Y) for the x coordinates.
-        X = [(i + 1) for i in range(len(Y))]
+        Y = np.asarray(Y)
+        if np.issubdtype(Y.dtype, np.integer):
+            # Keep both centered sums exact until the final slope calculation.
+            # Even after a shift, converting [0, 2**60, 1] to centered floats
+            # loses the difference between the endpoints. Python ints also
+            # avoid overflow when the interval spans the input dtype.
+            values = [int(y) for y in Y]
+            n = len(values)
+            # Scale w and r by the same n to avoid a fractional mean.
+            # For x = 0, ..., n-1, n * sum((x - mean(x))**2) = n**2*(n**2-1)/12.
+            xx = n**2 * (n**2 - 1) // 12
+            yy = n * sum(y * y for y in values) - sum(values) ** 2
+            w = yy - xx
+            r = n * sum((2 * i - n + 1) * y for i, y in enumerate(values))
+        else:
+            # Promote narrow floats without discarding a wider input mantissa.
+            if np.issubdtype(Y.dtype, np.floating):
+                Y = Y.astype(np.promote_types(Y.dtype, np.float64), copy=False)
+            else:
+                Y = Y.astype(float)
+            # Create a list that contains 1,2,3,4,...,len(Y) for the x coordinates.
+            X = [(i + 1) for i in range(len(Y))]
 
-        # Calculate the mean of both lists
-        meanX = statistics.mean(X)
-        meanY = statistics.mean(Y)
+            # Calculate the mean of both lists
+            meanX = statistics.mean(X)
+            meanY = statistics.mean(Y)
 
-        # Calculate the list (yi-mean(y))^2
-        yminYbar = [(y - meanY) ** 2 for y in Y]
-        # Calculate the list (xi-mean(x))^2
-        xminXbar = [(x - meanX) ** 2 for x in X]
+            # Calculate the list (yi-mean(y))^2
+            yminYbar = [(y - meanY) ** 2 for y in Y]
+            # Calculate the list (xi-mean(x))^2
+            xminXbar = [(x - meanX) ** 2 for x in X]
 
-        # Sum them to produce w.
-        w = sum(yminYbar) - sum(xminXbar)
+            # Sum them to produce w.
+            w = sum(yminYbar) - sum(xminXbar)
 
-        # Calculate the list (xi-mean(x))*(yi-mean(y))
-        temp = []
-        for x in range(len(X)):
-            temp.append((X[x] - meanX) * (Y[x] - meanY))
+            # Calculate the list (xi-mean(x))*(yi-mean(y))
+            temp = []
+            for x in range(len(X)):
+                temp.append((X[x] - meanX) * (Y[x] - meanY))
 
-        # Sum it and multiply by 2 to calculate r
-        r = 2 * sum(temp)
+            # Sum it and multiply by 2 to calculate r
+            r = 2 * sum(temp)
 
         if r == 0:
             # remove nans
             m = 0
+        elif w < 0:
+            # Rationalize the numerator to avoid subtracting nearly equal
+            # magnitudes for an almost horizontal fit.
+            m = r / (math.hypot(w, r) - w)
         else:
             # Gradient is defined as (w+sqrt(w^2+r^2))/r
             m = (w + math.sqrt(w**2 + r**2)) / r
