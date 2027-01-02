@@ -60,6 +60,7 @@ def makeinds(indlist):
 
 def cumsum_shift_mult(array, dims):
     """Apply cumsum and shift to all axes in dims."""
+    dims = _coerce_to_list_or_tuple(dims)
     array = cumsum_mult(array, dims)
     array = roll_mult(array, 1, dims)
 
@@ -722,7 +723,7 @@ def time_series_reshaper(Xflat, numfeatures, subsample=1, differences=True):
         differencing is applied (after subsampling) if differences=True
     """
     flatXshape = np.shape(Xflat)
-    Xshape = (flatXshape[0], numfeatures, flatXshape[1] / numfeatures)
+    Xshape = (flatXshape[0], numfeatures, flatXshape[1] // numfeatures)
     X = np.reshape(Xflat, Xshape)[:, :, ::subsample]
 
     if differences:
@@ -825,18 +826,25 @@ class SeqKernelizer(BaseEstimator, TransformerMixin):
         self.lowrank = lowrank
         self.rankbound = rankbound
 
-        self._reshape_kwargs = {
-            "numfeatures": numfeatures,
-            "subsample": subsample,
-            "differences": differences,
+    @property
+    def _reshape_kwargs(self):
+        """Keyword arguments for time_series_reshaper, read from current params."""
+        return {
+            "numfeatures": self.numfeatures,
+            "subsample": self.subsample,
+            "differences": self.differences,
         }
-        self._kern_kwargs = {
-            "level": level,
-            "degree": degree,
-            "theta": theta,
-            "normalize": normalize,
-            "lowrank": lowrank,
-            "rankbound": rankbound,
+
+    @property
+    def _kern_kwargs(self):
+        """Keyword arguments for seq_kernel_XY, read from current params."""
+        return {
+            "L": self.level,
+            "D": self.degree,
+            "theta": self.theta,
+            "normalize": self.normalize,
+            "lowrank": self.lowrank,
+            "rankbound": self.rankbound,
         }
 
     def fit(self, X, y=None):
