@@ -127,11 +127,17 @@ class _BaseProbaForecastingErrorMetric(BaseForecastingErrorMetric):
 
         if isinstance(multioutput, str):
             if self.score_average and multioutput == "uniform_average":
-                out = (
-                    np.float64(out.to_numpy().mean())
-                    if out.size > 0
-                    else out.mean(axis=1).iloc[0]
-                )
+                if out.size > 0:
+                    out_arr = out.to_numpy(copy=False)
+                    if not (
+                        np.issubdtype(out_arr.dtype, np.floating)
+                        and np.isnan(out_arr).any()
+                    ):
+                        out = np.float64(out_arr.mean())
+                    else:
+                        out = out.mean(axis=1).iloc[0]
+                else:
+                    out = out.mean(axis=1).iloc[0]
             elif self.score_average and multioutput == "raw_values":
                 out = _mean_by_column_level(out, level=0)  # average over scores
             elif not self.score_average and multioutput == "uniform_average":
@@ -451,6 +457,16 @@ def _tile_rows(n_rows, n_cols, itemsize):
     return max(1, min(n_rows, _L2_TILE_BYTES // row_bytes))
 
 
+def _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan):
+    """Return (1, n_cols) column means, skipping NaNs when present."""
+    if not has_nan:
+        return (col_sum / n_rows).reshape(1, -1)
+    safe_cnt = np.where(col_count > 0, col_count, 1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(col_count > 0, col_sum / safe_cnt, np.nan)
+    return mean.reshape(1, -1)
+
+
 def _mean_by_column_level(df, level):
     """Average DataFrame columns grouped by a MultiIndex level without transpose."""
     if not isinstance(df.columns, pd.MultiIndex) or df.shape[1] == 0:
@@ -464,6 +480,8 @@ def _mean_by_column_level(df, level):
         group_size = n_cols // n_groups
         if np.array_equal(codes, np.repeat(u_codes, group_size)):
             arr = df.to_numpy(copy=False).reshape(df.shape[0], n_groups, group_size)
+            if np.issubdtype(arr.dtype, np.floating) and np.isnan(arr).any():
+                return df.T.groupby(level=level).mean().T
             reduced = arr.mean(axis=2)
             cols = df.columns.levels[level][u_codes]
             if cols.name != df.columns.names[level]:
@@ -757,6 +775,10 @@ class PinballLoss(_BaseProbaForecastingErrorMetric):
         diff_buf = np.empty((tile, n_cols), dtype=out_dtype)
         loss_buf = np.empty((tile, n_cols), dtype=out_dtype)
         col_sum = np.zeros(n_cols, dtype=out_dtype)
+        has_nan = np.issubdtype(out_dtype, np.floating) and (
+            np.isnan(y_typed).any() or np.isnan(yp_typed).any()
+        )
+        col_count = np.zeros(n_cols, dtype=np.int64) if has_nan else None
 
         if n_vars > 0:
             alpha_grid = alpha_1d[:n_q][None, None, :]
@@ -774,7 +796,12 @@ class PinballLoss(_BaseProbaForecastingErrorMetric):
                 np.multiply(d, alpha_grid, out=l_tile)
                 np.multiply(d, alpha_m1_grid, out=d)
                 np.maximum(l_tile, d, out=l_tile)
-                col_sum += l_tile.sum(axis=0).reshape(n_cols)
+                if has_nan:
+                    valid = ~np.isnan(l_tile)
+                    col_count += valid.sum(axis=0).reshape(n_cols)
+                    col_sum += np.where(valid, l_tile, 0.0).sum(axis=0).reshape(n_cols)
+                else:
+                    col_sum += l_tile.sum(axis=0).reshape(n_cols)
         else:
             for r0 in range(0, n_rows, tile):
                 r1 = min(r0 + tile, n_rows)
@@ -785,9 +812,14 @@ class PinballLoss(_BaseProbaForecastingErrorMetric):
                 np.multiply(d, alpha_1d, out=l_tile)
                 np.multiply(d, alpha_m1_1d, out=d)
                 np.maximum(l_tile, d, out=l_tile)
-                col_sum += l_tile.sum(axis=0)
+                if has_nan:
+                    valid = ~np.isnan(l_tile)
+                    col_count += valid.sum(axis=0)
+                    col_sum += np.where(valid, l_tile, 0.0).sum(axis=0)
+                else:
+                    col_sum += l_tile.sum(axis=0)
 
-        col_mean = (col_sum / n_rows).reshape(1, n_cols)
+        col_mean = _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan)
         return pd.DataFrame(col_mean, columns=col_mi)
 
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
@@ -1088,16 +1120,26 @@ class IntervalWidth(_BaseProbaForecastingErrorMetric):
         n_rows, n_cols = lower.shape
         if n_rows == 0:
             return pd.DataFrame(np.zeros((1, n_cols), dtype=np.float64), columns=col_mi)
-        out_dtype = np.result_type(lower.dtype, upper.dtype)
+        out_dtype = np.result_type(lower.dtype, upper.dtype, np.float64)
         tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
         buf = np.empty((tile, n_cols), dtype=out_dtype)
         col_sum = np.zeros(n_cols, dtype=out_dtype)
+        has_nan = (
+            np.issubdtype(lower.dtype, np.floating) and np.isnan(lower).any()
+        ) or (np.issubdtype(upper.dtype, np.floating) and np.isnan(upper).any())
+        col_count = np.zeros(n_cols, dtype=np.int64) if has_nan else None
         for r0 in range(0, n_rows, tile):
             r1 = min(r0 + tile, n_rows)
             w_tile = buf[: r1 - r0]
             np.subtract(upper[r0:r1], lower[r0:r1], out=w_tile)
-            col_sum += w_tile.sum(axis=0)
-        return pd.DataFrame((col_sum / n_rows).reshape(1, n_cols), columns=col_mi)
+            if has_nan:
+                valid = ~np.isnan(w_tile)
+                col_count += valid.sum(axis=0)
+                col_sum += np.where(valid, w_tile, 0.0).sum(axis=0)
+            else:
+                col_sum += w_tile.sum(axis=0)
+        col_mean = _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan)
+        return pd.DataFrame(col_mean, columns=col_mi)
 
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
         """Logic for finding the metric evaluated at each index.
@@ -1205,15 +1247,24 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
         if n_rows == 0:
             return pd.DataFrame(np.zeros((1, n_cols), dtype=np.float64), columns=col_mi)
 
-        out_dtype = np.result_type(y_true_np.dtype, lower.dtype, upper.dtype)
+        out_dtype = np.result_type(
+            y_true_np.dtype, lower.dtype, upper.dtype, np.float64
+        )
         y_typed = y_true_np.astype(out_dtype, copy=False)
         lo_typed = lower.astype(out_dtype, copy=False)
         hi_typed = upper.astype(out_dtype, copy=False)
+        has_nan = (
+            np.isnan(y_typed).any()
+            or np.isnan(lo_typed).any()
+            or np.isnan(hi_typed).any()
+        )
 
         scores_per_var = _is_regular_var_score_grid(y_true_np, col_mi)
         tile = _tile_rows(n_rows, n_cols, np.dtype(out_dtype).itemsize)
         buf = np.empty((tile, n_cols), dtype=out_dtype)
+        buf2 = np.empty((tile, n_cols), dtype=out_dtype) if has_nan else None
         col_sum = np.zeros(n_cols, dtype=out_dtype)
+        col_count = np.zeros(n_cols, dtype=np.int64) if has_nan else None
         if scores_per_var > 0:
             n_vars = y_typed.shape[1]
             for r0 in range(0, n_rows, tile):
@@ -1227,14 +1278,27 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
                     out=viol,
                 )
                 np.maximum(viol, 0.0, out=viol)
-                col_sum += viol.sum(axis=0).reshape(n_cols)
-                np.subtract(
-                    yt_tile,
-                    hi_typed[r0:r1].reshape(b, n_vars, scores_per_var),
-                    out=viol,
-                )
-                np.maximum(viol, 0.0, out=viol)
-                col_sum += viol.sum(axis=0).reshape(n_cols)
+                if has_nan:
+                    viol2 = buf2[:b].reshape(b, n_vars, scores_per_var)
+                    np.subtract(
+                        yt_tile,
+                        hi_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                        out=viol2,
+                    )
+                    np.maximum(viol2, 0.0, out=viol2)
+                    np.add(viol, viol2, out=viol)
+                    valid = ~np.isnan(viol)
+                    col_count += valid.sum(axis=0).reshape(n_cols)
+                    col_sum += np.where(valid, viol, 0.0).sum(axis=0).reshape(n_cols)
+                else:
+                    col_sum += viol.sum(axis=0).reshape(n_cols)
+                    np.subtract(
+                        yt_tile,
+                        hi_typed[r0:r1].reshape(b, n_vars, scores_per_var),
+                        out=viol,
+                    )
+                    np.maximum(viol, 0.0, out=viol)
+                    col_sum += viol.sum(axis=0).reshape(n_cols)
         else:
             y_idx = _align_y_true_to_interval_cols(y_true_np, col_mi)
             for r0 in range(0, n_rows, tile):
@@ -1244,12 +1308,22 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
                 viol = buf[:b]
                 np.subtract(lo_typed[r0:r1], yt_tile, out=viol)
                 np.maximum(viol, 0.0, out=viol)
-                col_sum += viol.sum(axis=0)
-                np.subtract(yt_tile, hi_typed[r0:r1], out=viol)
-                np.maximum(viol, 0.0, out=viol)
-                col_sum += viol.sum(axis=0)
+                if has_nan:
+                    viol2 = buf2[:b]
+                    np.subtract(yt_tile, hi_typed[r0:r1], out=viol2)
+                    np.maximum(viol2, 0.0, out=viol2)
+                    np.add(viol, viol2, out=viol)
+                    valid = ~np.isnan(viol)
+                    col_count += valid.sum(axis=0)
+                    col_sum += np.where(valid, viol, 0.0).sum(axis=0)
+                else:
+                    col_sum += viol.sum(axis=0)
+                    np.subtract(yt_tile, hi_typed[r0:r1], out=viol)
+                    np.maximum(viol, 0.0, out=viol)
+                    col_sum += viol.sum(axis=0)
 
-        return pd.DataFrame((col_sum / n_rows).reshape(1, n_cols), columns=col_mi)
+        col_mean = _nan_safe_col_mean(col_sum, col_count, n_rows, has_nan)
+        return pd.DataFrame(col_mean, columns=col_mi)
 
     def _evaluate_by_index(self, y_true, y_pred, multioutput, **kwargs):
         """Logic for finding the metric evaluated at each index.
@@ -1276,7 +1350,9 @@ class ConstraintViolation(_BaseProbaForecastingErrorMetric):
             y_true_np = y_true_np.reshape(-1, 1)
 
         n_rows, n_cols = lower.shape
-        out_dtype = np.result_type(y_true_np.dtype, lower.dtype, upper.dtype)
+        out_dtype = np.result_type(
+            y_true_np.dtype, lower.dtype, upper.dtype, np.float64
+        )
         int_distance = np.empty((n_rows, n_cols), dtype=out_dtype)
         if n_rows > 0:
             y_typed = y_true_np.astype(out_dtype, copy=False)
