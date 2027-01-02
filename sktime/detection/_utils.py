@@ -271,6 +271,18 @@ def check_var(var, X):
     return var
 
 
+def abs_difference(X, locations):
+    """Return absolute deviations without integer overflow or premature rounding."""
+    dtype = np.result_type(X.dtype, locations.dtype)
+    if np.issubdtype(dtype, np.integer):
+        higher = np.maximum(X, locations).astype(np.uint64)
+        lower = np.minimum(X, locations).astype(np.uint64)
+        # Unsigned subtraction gives the full nonnegative difference modulo 2**64,
+        # including differences spanning the entire signed int64 range.
+        return (higher - lower).astype(float)
+    return np.abs(X - locations)
+
+
 def check_cov(cov, X, force_float=False):
     """Check if the fixed covariance matrix parameter is valid.
 

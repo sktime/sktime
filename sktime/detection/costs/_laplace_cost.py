@@ -9,6 +9,7 @@ import numpy as np
 from sktime.detection._utils import (
     MeanType,
     VarType,
+    abs_difference,
     check_mean,
     check_non_negative_parameter,
 )
@@ -46,7 +47,7 @@ def _laplace_cost_fixed_params(starts, ends, X, locations, scales):
 
     for i in range(n_intervals):
         start, end = starts[i], ends[i]
-        centered_X = X[start:end] - locations[np.newaxis, :]
+        centered_X = abs_difference(X[start:end], locations[np.newaxis, :])
         costs[i, :] = -2.0 * _laplace_log_likelihood(centered_X, scales)
 
     return costs
