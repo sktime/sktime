@@ -7,6 +7,8 @@ __all__ = ["TransformIf"]
 
 import operator
 
+import numpy as np
+
 from sktime.datatypes import ALL_TIME_SERIES_MTYPES, mtype_to_scitype
 from sktime.transformations.base import BaseTransformer, _DelegatedTransformer
 from sktime.transformations.compose._common import CORE_MTYPES
@@ -160,7 +162,9 @@ class TransformIf(_DelegatedTransformer):
 
         # if param is None, get the first boolean parameter
         if param is None:
-            bool_params = [k for k, v in params.items() if isinstance(v, bool)]
+            bool_params = [
+                k for k, v in params.items() if isinstance(v, (bool, np.bool_))
+            ]
             param = bool_params[0]
 
         param_val = params[param]
