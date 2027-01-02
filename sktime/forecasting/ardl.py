@@ -282,8 +282,8 @@ class ARDL(_StatsModelsAdapter):
         self.glob = glob
         self.maxorder = maxorder
 
-        if not self.auto_ardl:
-            assert self.lags is not None
+        if not self.auto_ardl and self.lags is None:
+            raise ValueError("lags must be specified if auto_ardl is False")
 
         if self.auto_ardl and self.lags is not None:
             raise ValueError("lags should not be specified if auto_ardl is True")

@@ -185,3 +185,16 @@ def test_against_statsmodels_5():
     ardl_loglik = ardl_sktime.get_fitted_params()["loglike"]
     sm_loglik = sel_res.model.loglike(res.params)
     return assert_allclose(ardl_loglik, sm_loglik)
+
+
+def test_lags_none_raises_value_error():
+    """Test that lags=None with auto_ardl=False raises a clear ValueError.
+
+    Previously this was a bare assert self.lags is not None in
+    ARDL.__init__, so the fully default-constructed ARDL() raised an
+    unhelpful, message-less AssertionError, and the check was silently
+    skipped entirely under python -O.
+    """
+    with pytest.raises(ValueError, match="lags must be specified"):
+        ARDL()
+
