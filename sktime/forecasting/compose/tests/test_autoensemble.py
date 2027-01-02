@@ -9,12 +9,13 @@ import pytest
 from sklearn.linear_model import LinearRegression
 from sklearn.tree import DecisionTreeRegressor
 
-from sktime.datasets import load_longley
+from sktime.datasets import load_airline, load_longley
 from sktime.forecasting.base import ForecastingHorizon
 from sktime.forecasting.compose import (
     AutoEnsembleForecaster,
     RecursiveTabularRegressionForecaster,
 )
+from sktime.forecasting.naive import NaiveForecaster
 from sktime.split import temporal_train_test_split
 from sktime.tests.test_switch import run_test_for_class
 
@@ -67,3 +68,18 @@ def test_autoensembler(forecasters, method):
 
     assert (predictions.min(axis=1) <= y_pred).all()
     assert (predictions.max(axis=1) >= y_pred).all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoEnsembleForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_autoensembler_warns_if_regressor_unused():
+    """Check that a regressor ignored by inverse-variance raises a warning."""
+    forecaster = AutoEnsembleForecaster(
+        forecasters=[("last", NaiveForecaster()), ("drift", NaiveForecaster("drift"))],
+        method="inverse-variance",
+        regressor=LinearRegression(),
+    )
+    with pytest.warns(UserWarning, match="regressor will not be used"):
+        forecaster.fit(load_airline(), fh=[1, 2, 3])
