@@ -401,6 +401,13 @@ jobs:
       - name: Run tests
         run: make test_softdeps
 
+      - name: Check FPP3 test isolation without rdata
+        run: |
+          python -c "import importlib.util; import sys; sys.exit('Expected rdata to be absent') if importlib.util.find_spec('rdata') else None"
+          python -m pytest -q -n 0 --only_changed_modules False -m datadownload \
+            sktime/datasets/tests/test_datadownload.py::test_load_fpp3_private \
+            sktime/datasets/tests/test_datadownload.py::test_load_fpp3_public
+
   test-nosoftdeps-full:
     needs: test-nosoftdeps
     runs-on: ubuntu-latest
