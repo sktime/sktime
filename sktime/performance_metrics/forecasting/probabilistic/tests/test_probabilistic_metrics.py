@@ -352,3 +352,111 @@ def test_empirical_coverage_boundary_equality(y_true_vals, lower_vals, upper_val
         f"Expected coverage 1.0 but got {coverage}. "
         "True values on interval boundaries should be counted as covered."
     )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize("metric_cls", [EmpiricalCoverage, ConstraintViolation])
+@pytest.mark.parametrize("score_average", [True, False])
+def test_multivariate_interval_metrics_align_variables(metric_cls, score_average):
+    """Multivariate EmpiricalCoverage and ConstraintViolation align y_true per variable.
+
+    Regression test for np.tile repeating the entire variable axis instead of
+    repeating each variable across its coverage scores.
+    """
+    y_true = pd.DataFrame(
+        {
+            "v0": [0.0, 1.0, 2.0, 3.0],
+            "v1": [100.0, 101.0, 102.0, 103.0],
+            "v2": [-100.0, -99.0, -98.0, -97.0],
+        }
+    )
+    cols = pd.MultiIndex.from_tuples(
+        [
+            ("v0", 0.5, "lower"),
+            ("v0", 0.5, "upper"),
+            ("v0", 0.9, "lower"),
+            ("v0", 0.9, "upper"),
+            ("v1", 0.5, "lower"),
+            ("v1", 0.5, "upper"),
+            ("v1", 0.9, "lower"),
+            ("v1", 0.9, "upper"),
+            ("v2", 0.5, "lower"),
+            ("v2", 0.5, "upper"),
+            ("v2", 0.9, "lower"),
+            ("v2", 0.9, "upper"),
+        ]
+    )
+    vals = np.column_stack(
+        [
+            y_true["v0"] - 1.0,
+            y_true["v0"] + 1.0,
+            y_true["v0"] - 2.0,
+            y_true["v0"] + 2.0,
+            y_true["v1"] - 1.0,
+            y_true["v1"] + 1.0,
+            y_true["v1"] - 2.0,
+            y_true["v1"] + 2.0,
+            y_true["v2"] - 1.0,
+            y_true["v2"] + 1.0,
+            y_true["v2"] - 2.0,
+            y_true["v2"] + 2.0,
+        ]
+    )
+    y_pred = pd.DataFrame(vals, index=y_true.index, columns=cols)
+
+    metric = metric_cls(score_average=score_average)
+    ev = metric(y_true, y_pred)
+    ix = metric.evaluate_by_index(y_true, y_pred)
+
+    if metric_cls is EmpiricalCoverage:
+        if score_average:
+            assert np.isclose(ev, 1.0)
+        else:
+            np.testing.assert_allclose(ev.to_numpy(), [1.0, 1.0])
+        np.testing.assert_allclose(ix.to_numpy(), 1.0)
+    else:
+        if score_average:
+            assert np.isclose(ev, 0.0)
+        else:
+            np.testing.assert_allclose(ev.to_numpy(), [0.0, 0.0])
+        np.testing.assert_allclose(ix.to_numpy(), 0.0)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+@pytest.mark.parametrize(
+    "metric_cls", [EmpiricalCoverage, IntervalWidth, ConstraintViolation]
+)
+def test_interval_metrics_evaluate_by_index_series_y_true(metric_cls):
+    """_evaluate_by_index handles 1D pd.Series y_true without reshape AttributeError."""
+    y_true = pd.Series([1.0, 2.0, 3.0])
+    y_pred = pd.DataFrame(
+        {
+            ("v0", 0.9, "lower"): [0.5, 1.5, 2.5],
+            ("v0", 0.9, "upper"): [1.5, 2.5, 3.5],
+        }
+    )
+    metric = metric_cls()
+    y_t, y_p, mo = metric._check_ys(y_true, y_pred, "uniform_average")
+    res = metric._evaluate_by_index(y_t, y_p, mo)
+    assert res.shape == (3, 1)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
+def test_zero_width_interval_warns_via_warnings_module():
+    """Dropping 0-width intervals emits a UserWarning and does not mutate input."""
+    y_true = pd.DataFrame({"v0": [1.0, 2.0], "v1": [3.0, 4.0]})
+    cols = pd.MultiIndex.from_tuples([("v0", 0.0), ("v1", 0.0)])
+    y_pred = pd.DataFrame([[1.0, 3.0], [2.0, 4.0]], columns=cols)
+    y_pred_orig = y_pred.copy()
+    with pytest.warns(UserWarning, match="Dropping 0 width interval"):
+        PinballLoss()(y_true, y_pred)
+    pd.testing.assert_frame_equal(y_pred, y_pred_orig)
