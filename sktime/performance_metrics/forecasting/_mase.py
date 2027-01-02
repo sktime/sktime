@@ -54,6 +54,21 @@ class MeanAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetric):
     Works with multioutput (multivariate) timeseries data
     with homogeneous seasonal periodicity.
 
+    For each variable, the absolute scaled error at time index :math:`t_i`
+    used by ``evaluate_by_index`` is
+
+    .. math::
+        \frac{|y_i - \widehat{y}_i|}{\max(\text{scale}, \varepsilon)}
+
+    where ``scale`` is the in-sample seasonal naive mean absolute error
+    defined above and :math:`\varepsilon` is ``eps``. If ``sample_weight``
+    is provided, each time point's value is multiplied by its weight.
+
+    By default, ``evaluate_by_index`` averages these values across variables
+    at each time point. For panel or hierarchical data, ``multilevel="uniform_average"``
+    also averages across series at each time point. Set ``multioutput="raw_values"``
+    or ``multilevel="raw_values"`` to retain the corresponding dimensions.
+
     Parameters
     ----------
     sp : int, default = 1
@@ -119,19 +134,19 @@ class MeanAbsoluteScaledError(_ScaledMetricTags, BaseForecastingErrorMetric):
     >>> y_true = np.array([3, -0.5, 2, 7, 2])
     >>> y_pred = np.array([2.5, 0.0, 2, 8, 1.25])
     >>> mase = MeanAbsoluteScaledError()
-    >>> mase(y_true, y_pred, y_train=y_train)
-    np.float64(0.18333333333333335)
+    >>> round(float(mase(y_true, y_pred, y_train=y_train)), 4)
+    0.1833
     >>> y_train = np.array([[0.5, 1], [-1, 1], [7, -6]])
     >>> y_true = np.array([[0.5, 1], [-1, 1], [7, -6]])
     >>> y_pred = np.array([[0, 2], [-1, 2], [8, -5]])
-    >>> mase(y_true, y_pred, y_train=y_train)
-    np.float64(0.18181818181818182)
+    >>> round(float(mase(y_true, y_pred, y_train=y_train)), 4)
+    0.1955
     >>> mase = MeanAbsoluteScaledError(multioutput='raw_values')
-    >>> mase(y_true, y_pred, y_train=y_train)
-    array([0.10526316, 0.28571429])
+    >>> np.testing.assert_allclose(mase(y_true, y_pred, y_train=y_train),
+    ...                            [0.10526316, 0.28571429])
     >>> mase = MeanAbsoluteScaledError(multioutput=[0.3, 0.7])
-    >>> mase(y_true, y_pred, y_train=y_train)
-    np.float64(0.21935483870967742)
+    >>> round(float(mase(y_true, y_pred, y_train=y_train)), 4)
+    0.2316
     """
 
     _tags = {
