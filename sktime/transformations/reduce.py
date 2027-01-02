@@ -12,7 +12,6 @@ import pandas as pd
 
 from sktime.datatypes import convert, convert_to
 from sktime.transformations.base import BaseTransformer
-from sktime.utils.pandas import df_map
 
 
 class Tabularizer(BaseTransformer):
@@ -77,11 +76,10 @@ class Tabularizer(BaseTransformer):
 class TimeBinner(BaseTransformer):
     """Turns time series/panel data into tabular data based on intervals.
 
-    This estimator converts nested pandas dataframe containing
-    time-series/panel data with numpy arrays or pandas Series in
-    dataframe cells into a tabular pandas dataframe with only primitives in
-    cells. The primitives are calculated based on Intervals defined
-    by the IntervalIndex and aggregated by aggfunc.
+    This estimator converts panel time series into a tabular representation
+    with only primitives in cells. The primitives are calculated based on
+    intervals defined by the IntervalIndex and aggregated by aggfunc.
+    Unequal-length series are supported.
 
     This is useful for transforming time-series/panel data
     into a format that is accepted by standard validation learning
@@ -98,7 +96,7 @@ class TimeBinner(BaseTransformer):
     """
 
     _tags = {
-        "authors": ["kcc-lion", "fkiraly"],
+        "authors": ["kcc-lion", "fkiraly", "shubham5080"],
         "maintainers": ["kcc-lion"],
         "fit_is_empty": True,
         "capability:multivariate": True,
@@ -107,9 +105,10 @@ class TimeBinner(BaseTransformer):
         "scitype:transform-output": "Primitives",
         # what is the scitype of y: None (not needed), Primitives, Series, Panel
         "scitype:instancewise": True,  # is this an instance-wise transform?
-        "X_inner_mtype": ["nested_univ"],
+        "X_inner_mtype": "pd-multiindex",  # replace nested_univ (#10716)
         # which mtypes do _fit/_predict support for X?
         "y_inner_mtype": "None",  # and for y?
+        "capability:unequal_length": True,
         "capability:categorical_in_X": False,
     }
 
@@ -145,20 +144,44 @@ class TimeBinner(BaseTransformer):
 
         Parameters
         ----------
-        X : Series or Panel of mtype X_inner_mtype
-            if X_inner_mtype is list, _transform must support all types in it
-            Data to be transformed
+        X : pd.DataFrame of mtype pd-multiindex
+            Panel to transform. Instance and time are the two index levels,
+            so series in the panel may have different lengths.
         y : Series or Panel of mtype y_inner_mtype, default=None
             Additional data, e.g., labels for transformation
 
         Returns
         -------
-        transformed version of X
+        Xt : pd.DataFrame
+            Tabular primitives from interval aggregates per variable
         """
-        idx = pd.cut(X.iloc[0, 0].index, bins=self.idx, include_lowest=True)
-        Xt = df_map(X)(lambda x: x.groupby(idx, observed=False).apply(self._aggfunc))
-        Xt = convert_to(Xt, to_type="numpyflat", as_scitype="Panel")
-        return Xt
+        instances = X.index.get_level_values(0).unique()
+        rows = []
+        for inst in instances:
+            Xi = X.xs(inst, level=0)
+            # Bin each series on its own time index so unequal lengths stay aligned
+            # to the same IntervalIndex.
+            feats = []
+            for col in Xi.columns:
+                # Shared pd-multiindex rows pad timestamps a variable does not
+                # observe. Aggregate only that variable's present values.
+                series = Xi[col].dropna()
+                bins = pd.cut(series.index, bins=self.idx, include_lowest=True)
+
+                def _aggregate_bin(values):
+                    if len(values) == 0:
+                        try:
+                            return float(self._aggfunc(values))
+                        except (ValueError, IndexError, ZeroDivisionError):
+                            return np.nan
+                    return float(self._aggfunc(values))
+
+                aggregated = series.groupby(bins, observed=False).apply(_aggregate_bin)
+                aggregated = aggregated.reindex(self.idx)
+                feats.extend(np.asarray(aggregated, dtype=float).tolist())
+            rows.append(feats)
+
+        return pd.DataFrame(np.asarray(rows, dtype=float), index=instances)
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
