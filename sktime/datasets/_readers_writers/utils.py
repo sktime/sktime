@@ -127,7 +127,7 @@ def _write_header(
     except OSError:
         pass  # raises os.error if path already exists
     # create ts file in the path
-    file = open(f"{dirt}{str(problem_name)}{fold}.ts", "w")
+    file = open(f"{dirt}{str(problem_name)}{fold}.ts", "w", encoding="utf-8")
     # write comment if any as a block at start of file
     if comment is not None:
         file.write("\n# ".join(textwrap.wrap("# " + comment)))

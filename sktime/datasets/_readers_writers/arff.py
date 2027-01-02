@@ -210,7 +210,9 @@ def write_tabular_transformation_to_arff(
         pass  # raises os.error if path already exists
     # create arff file in the path
     file = open(
-        f"{dirt}{str(problem_name)}-{type(transformation).__name__}{fold}.arff", "w"
+        f"{dirt}{str(problem_name)}-{type(transformation).__name__}{fold}.arff",
+        "w",
+        encoding="utf-8",
     )
     # write comment if any as a block at start of file
     if comment is not None:
