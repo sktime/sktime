@@ -5,7 +5,6 @@ import multiprocessing
 import numpy as np
 import pandas as pd
 
-from sktime.datatypes import convert
 from sktime.transformations.base import BaseTransformer
 from sktime.utils.warnings import warn
 
@@ -183,8 +182,7 @@ class MultiRocket(BaseTransformer):
         -------
         self
         """
-        X = X.astype(np.float64)
-        X = convert(X, from_type="numpy3D", to_type="numpyflat", as_scitype="Panel")
+        X = np.asarray(X, dtype=np.float64).reshape(X.shape[0], -1)
         if self.normalise:
             X = (X - X.mean(axis=-1, keepdims=True)) / (
                 X.std(axis=-1, keepdims=True) + 1e-8
@@ -216,10 +214,12 @@ class MultiRocket(BaseTransformer):
         """
         from numba import get_num_threads, set_num_threads
 
-        from sktime.transformations.rocket._multirocket_numba import _transform
+        from sktime.transformations.rocket._multirocket_numba import (
+            _nan_to_num_inplace,
+            _transform,
+        )
 
-        X = X.astype(np.float64)
-        X = convert(X, from_type="numpy3D", to_type="numpyflat", as_scitype="Panel")
+        X = np.asarray(X, dtype=np.float64).reshape(X.shape[0], -1)
         if self.normalise:
             X = (X - X.mean(axis=-1, keepdims=True)) / (
                 X.std(axis=-1, keepdims=True) + 1e-8
@@ -242,7 +242,7 @@ class MultiRocket(BaseTransformer):
             self.parameter1,
             self.original_implementation,
         )
-        X = np.nan_to_num(X)
+        _nan_to_num_inplace(X)
 
         set_num_threads(prev_threads)
         # # from_2d_array_to_3d_numpy

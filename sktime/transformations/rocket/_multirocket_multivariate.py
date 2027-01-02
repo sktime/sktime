@@ -237,6 +237,7 @@ class MultiRocketMultivariate(BaseTransformer):
         from numba import get_num_threads, set_num_threads
 
         from sktime.transformations.rocket._multirocket_multi_numba import (
+            _nan_to_num_inplace,
             _transform,
         )
 
@@ -244,7 +245,7 @@ class MultiRocketMultivariate(BaseTransformer):
             X = (X - X.mean(axis=-1, keepdims=True)) / (
                 X.std(axis=-1, keepdims=True) + 1e-8
             )
-        X = X.astype(np.float64)
+        X = np.asarray(X, dtype=np.float64)
 
         _X1 = np.diff(X, 1)
 
@@ -263,7 +264,7 @@ class MultiRocketMultivariate(BaseTransformer):
             self.parameter1,
             self.original_implementation,
         )
-        X = np.nan_to_num(X)
+        _nan_to_num_inplace(X)
 
         set_num_threads(prev_threads)
 
