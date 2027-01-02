@@ -1033,6 +1033,7 @@ Intermittent time series forecasters
     :template: class.rst
 
     StatsForecastADIDA
+    StatsForecastCrostonOptimized
 
 .. currentmodule:: sktime.forecasting.tsb
 
