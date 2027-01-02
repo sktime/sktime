@@ -140,7 +140,7 @@ class PaddingTransformer(BaseTransformer):
             )
 
         pad = [pd.Series([self._create_pad(series) for series in out]) for out in arr]
-        Xt = df_map(pd.DataFrame(pad))(pd.Series)
+        Xt = df_map(pd.DataFrame(pad, index=X.index))(pd.Series)
         Xt.columns = X.columns
 
         return Xt
