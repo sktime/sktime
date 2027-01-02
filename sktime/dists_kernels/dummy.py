@@ -16,6 +16,16 @@ class ConstantPwTrafoPanel(BasePairwiseTransformerPanel):
     ----------
     constant : float, optional, default = 0
         the constant value that this transformer returns
+
+    Examples
+    --------
+    >>> from sktime.datasets import load_unit_test
+    >>> from sktime.dists_kernels.dummy import ConstantPwTrafoPanel
+    >>> X, _ = load_unit_test(split="train")
+    >>> trafo = ConstantPwTrafoPanel(constant=2)
+    >>> distmat = trafo.transform(X[:3])
+    >>> distmat.shape
+    (3, 3)
     """
 
     _tags = {
@@ -27,7 +37,6 @@ class ConstantPwTrafoPanel(BasePairwiseTransformerPanel):
         # CI and test flags
         # -----------------
         "tests:core": True,  # should tests be triggered by framework changes?
-        "tests:skip_by_name": ["test_class_has_doctest_example"],
     }
 
     def __init__(self, constant=0):
