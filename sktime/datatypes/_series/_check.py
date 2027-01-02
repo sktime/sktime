@@ -46,7 +46,10 @@ from sktime.datatypes._dtypekind import (
     _pandas_dtype_to_kind,
 )
 from sktime.datatypes._series._base import ScitypeSeries
-from sktime.utils.validation.series import is_in_valid_index_types
+from sktime.utils.validation.series import (
+    is_in_valid_index_types,
+    is_integer_index,
+)
 
 VALID_INDEX_TYPES = (pd.RangeIndex, pd.PeriodIndex, pd.DatetimeIndex)
 
@@ -529,6 +532,28 @@ def _index_equally_spaced(index):
     if isinstance(index, pd.PeriodIndex):
         return index.is_full
 
+    # Fast integer path for tz-naive DatetimeIndex and integer Index avoids
+    # per-element Timestamp subtraction and Timedelta allocation in np.diff.
+    if isinstance(index, pd.DatetimeIndex) and index.tz is None:
+        if index.hasnans:
+            return False
+        arr = index.asi8
+    elif is_integer_index(index):
+        arr = index.to_numpy()
+    else:
+        arr = None
+
+    n = len(index)
+    if arr is not None:
+        d0 = int(arr[1]) - int(arr[0])
+        if int(arr[2]) - int(arr[1]) != d0:
+            return False
+        if int(arr[n - 1]) - int(arr[0]) != (n - 1) * d0:
+            return False
+        if n == 3:
+            return True
+        return bool(np.all(np.diff(arr[1:]) == d0))
+
     # we now treat a necessary condition for being equally spaced:
     # the first two spaces are equal. From now on, we know this.
     if index[1] - index[0] != index[2] - index[1]:
@@ -536,7 +561,6 @@ def _index_equally_spaced(index):
 
     # another necessary condition for equally spaced:
     # index span is number of spaces times first space
-    n = len(index)
     if index[n - 1] - index[0] != (n - 1) * (index[1] - index[0]):
         return False
 

@@ -511,6 +511,105 @@ class PanelPdMultiIndex(ScitypePanel):
         )
 
 
+def _check_multiindex_group_monotonic(index):
+    """Check whether the last level of a MultiIndex is monotonic within each group.
+
+    Vectorized fast path for 2-level MultiIndex panels avoids materializing a
+    full DataFrame via ``index.to_frame()`` and pandas groupby overhead.
+    Returns ``None`` when the fast path cannot decide (e.g. NaN/NaT codes),
+    signalling the caller to use the general groupby check.
+    """
+    if index.nlevels != 2:
+        return None
+    c0 = np.asarray(index.codes[0])
+    n = len(c0)
+    if n <= 1:
+        return True
+    if (c0 < 0).any():
+        return None
+    lvl1 = index.levels[1]
+    if len(lvl1) <= 1:
+        return True
+    if isinstance(lvl1, (pd.DatetimeIndex, pd.PeriodIndex, pd.TimedeltaIndex)):
+        if lvl1.hasnans:
+            return None
+        t = lvl1.asi8
+    elif lvl1.is_monotonic_increasing:
+        c1 = np.asarray(index.codes[1])
+        if (c1 < 0).any():
+            return None
+        t = c1
+    else:
+        t = lvl1.to_numpy()
+        if t.dtype.kind in ("f", "O") and pd.isna(t).any():
+            return None
+
+    if bool(np.all(c0[:-1] <= c0[1:])):
+        same = c0[:-1] == c0[1:]
+        return bool(np.all((t[1:] >= t[:-1])[same]))
+
+    order = np.argsort(c0, kind="stable")
+    sc0 = c0[order]
+    st = t[order]
+    same = sc0[:-1] == sc0[1:]
+    return bool(np.all((st[1:] >= st[:-1])[same]))
+
+
+def _check_contiguous_groups_equally_spaced(index, starts, ends):
+    """Check whether all contiguous groups of a 2-level MultiIndex are equally spaced.
+
+    Uses a tiled-code check for regular panels and pure integer slicing for
+    RangeIndex levels to avoid per-group DataFrame slicing.
+    """
+    n_groups = len(starts)
+    if n_groups == 0:
+        return True
+    lengths = ends - starts
+    if int(lengths.max()) < 3:
+        return True
+
+    lvl1 = index.levels[1]
+    c1 = np.asarray(index.codes[1])
+    n_total = len(c1)
+
+    # Fast path: identical contiguous code tile [0, 1, ..., T-1] repeated across
+    # all groups (the canonical regular MultiIndex panel layout).
+    first_len = int(lengths[0])
+    if (
+        bool(np.all(lengths == first_len))
+        and first_len >= 3
+        and n_total == n_groups * first_len
+        and bool(np.array_equal(c1[:first_len], np.arange(first_len, dtype=c1.dtype)))
+        and bool(np.all(c1[first_len:] == c1[:-first_len]))
+    ):
+        return _index_equally_spaced(lvl1[:first_len])
+
+    # RangeIndex has uniform positive step, so equal spacing of lvl1[c1[s:e]]
+    # is equivalent to constant step in c1[s:e] (pure integer arithmetic).
+    if isinstance(lvl1, pd.RangeIndex) and not (c1 < 0).any():
+        for s, e in zip(starts, ends):
+            n = int(e - s)
+            if n < 3:
+                continue
+            sub = c1[s:e]
+            d0 = int(sub[1]) - int(sub[0])
+            if (
+                int(sub[2]) - int(sub[1]) != d0
+                or int(sub[-1]) - int(sub[0]) != (n - 1) * d0
+            ):
+                return False
+            if n > 3 and not bool(np.all(np.diff(sub[1:]) == d0)):
+                return False
+        return True
+
+    # General case: slice only the time level (no per-group DataFrame slicing).
+    time_level = index.get_level_values(-1)
+    for s, e in zip(starts, ends):
+        if e - s >= 3 and not _index_equally_spaced(time_level[s:e]):
+            return False
+    return True
+
+
 def _check_pdmultiindex_panel(obj, return_metadata=False, var_name="obj", panel=True):
     """Check if obj is a pandas.DataFrame according to pd-multiindex specification."""
     if not isinstance(obj, pd.DataFrame):
@@ -566,21 +665,36 @@ def _check_pdmultiindex_panel(obj, return_metadata=False, var_name="obj", panel=
         return _ret(False, msg, None, return_metadata)
 
     # check if time index is monotonic increasing for each group
+    group_c0 = None
+    group_is_contiguous = False
     if not index.is_monotonic_increasing:
-        index_frame = index.to_frame()
-        if (
-            not index_frame.groupby(level=list(range(index.nlevels - 1)), sort=False)[
-                index_frame.columns[-1]
-            ]
-            .is_monotonic_increasing.astype(bool)
-            .all()
-        ):
+        fast_mono = _check_multiindex_group_monotonic(index)
+        if fast_mono is None:
+            index_frame = index.to_frame()
+            fast_mono = bool(
+                index_frame.groupby(level=list(range(index.nlevels - 1)), sort=False)[
+                    index_frame.columns[-1]
+                ]
+                .is_monotonic_increasing.astype(bool)
+                .all()
+            )
+        if not fast_mono:
             msg = (
                 f"The (time) index of {var_name} must be sorted monotonically "
                 f"increasing. Use {var_name}.sort_index() to sort the index, or "
                 f"{var_name}.duplicated() to find duplicates."
             )
             return _ret(False, msg, None, return_metadata)
+        if index.nlevels == 2:
+            group_c0 = np.asarray(index.codes[0])
+            group_is_contiguous = len(group_c0) <= 1 or bool(
+                np.all(group_c0[:-1] <= group_c0[1:])
+            )
+    elif index.nlevels == 2:
+        group_c0 = np.asarray(index.codes[0])
+        group_is_contiguous = len(group_c0) <= 1 or bool(
+            np.all(group_c0[:-1] <= group_c0[1:])
+        )
 
     metadata = dict()
 
@@ -609,25 +723,56 @@ def _check_pdmultiindex_panel(obj, return_metadata=False, var_name="obj", panel=
         "is_equally_spaced",
     ]
     if _req(requires_series_grps, return_metadata):
-        levels = list(range(index.nlevels - 1))
-        if len(levels) == 1:
-            levels = levels[0]
-        series_groups = obj.groupby(level=levels, sort=False)
-        n_series = series_groups.ngroups
+        if index.nlevels == 2 and group_is_contiguous and not (group_c0 < 0).any():
+            n_rows = len(group_c0)
+            if n_rows == 0:
+                n_series = 0
+                starts = np.empty(0, dtype=np.intp)
+                ends = np.empty(0, dtype=np.intp)
+                lengths = np.empty(0, dtype=np.intp)
+            else:
+                changes = np.flatnonzero(group_c0[1:] != group_c0[:-1]) + 1
+                starts = np.empty(len(changes) + 1, dtype=np.intp)
+                ends = np.empty(len(changes) + 1, dtype=np.intp)
+                starts[0] = 0
+                starts[1:] = changes
+                ends[:-1] = changes
+                ends[-1] = n_rows
+                lengths = ends - starts
+                n_series = len(lengths)
 
-        if _req("n_instances", return_metadata):
-            metadata["n_instances"] = n_series
-        if _req("is_one_series", return_metadata):
-            metadata["is_one_series"] = n_series == 1
-        if _req("is_equal_length", return_metadata):
-            metadata["is_equal_length"] = _list_all_equal(
-                series_groups.size().to_numpy()
-            )
-        if _req("is_equally_spaced", return_metadata):
-            metadata["is_equally_spaced"] = all(
-                _index_equally_spaced(group.index.get_level_values(-1))
-                for _, group in series_groups
-            )
+            if _req("n_instances", return_metadata):
+                metadata["n_instances"] = n_series
+            if _req("is_one_series", return_metadata):
+                metadata["is_one_series"] = n_series == 1
+            if _req("is_equal_length", return_metadata):
+                metadata["is_equal_length"] = (
+                    True if n_series < 2 else bool(np.all(lengths == lengths[0]))
+                )
+            if _req("is_equally_spaced", return_metadata):
+                metadata["is_equally_spaced"] = _check_contiguous_groups_equally_spaced(
+                    index, starts, ends
+                )
+        else:
+            levels = list(range(index.nlevels - 1))
+            if len(levels) == 1:
+                levels = levels[0]
+            series_groups = obj.groupby(level=levels, sort=False)
+            n_series = series_groups.ngroups
+
+            if _req("n_instances", return_metadata):
+                metadata["n_instances"] = n_series
+            if _req("is_one_series", return_metadata):
+                metadata["is_one_series"] = n_series == 1
+            if _req("is_equal_length", return_metadata):
+                metadata["is_equal_length"] = _list_all_equal(
+                    series_groups.size().to_numpy()
+                )
+            if _req("is_equally_spaced", return_metadata):
+                metadata["is_equally_spaced"] = all(
+                    _index_equally_spaced(group.index.get_level_values(-1))
+                    for _, group in series_groups
+                )
 
     requires_panel_grps = ["n_panels", "is_one_panel"]
     if _req(requires_panel_grps, return_metadata):
@@ -676,16 +821,29 @@ def _nested_dataframe_has_unequal(X: pd.DataFrame) -> bool:
     """
     rows = len(X)
     cols = len(X.columns)
-    s = X.iloc[0, 0]
-    length = len(s)
+    if rows == 0 or cols == 0:
+        return False
+    length = len(X.iloc[0, 0])
 
-    for i in range(0, rows):
-        for j in range(0, cols):
-            s = X.iloc[i, j]
-            temp = len(s)
-            if temp != length:
+    for _, col in X.items():
+        for s in col._values:
+            if len(s) != length:
                 return True
     return False
+
+
+def _array_has_nans(arr: np.ndarray) -> bool:
+    """Fast NaN check for a numpy array cell."""
+    if arr.size == 0:
+        return False
+    kind = arr.dtype.kind
+    if kind == "f" or kind == "c":
+        return bool(np.isnan(arr).any())
+    if kind == "i" or kind == "u" or kind == "b":
+        return False
+    if kind == "M" or kind == "m":
+        return bool(np.isnat(arr).any())
+    return bool(pd.isna(arr).any())
 
 
 def _nested_dataframe_has_nans(X: pd.DataFrame) -> bool:
@@ -699,15 +857,23 @@ def _nested_dataframe_has_nans(X: pd.DataFrame) -> bool:
     -------
     True if x contains any NaNs, False otherwise.
     """
-    cases = len(X)
-    dimensions = len(X.columns)
-    for i in range(cases):
-        for j in range(dimensions):
-            s = X.iloc[i, j]
-            if hasattr(s, "size"):
-                for k in range(s.size):
-                    if pd.isna(s.iloc[k]):
+    if len(X) == 0 or len(X.columns) == 0:
+        return False
+    for _, col in X.items():
+        for s in col._values:
+            if isinstance(s, pd.Series):
+                vals = s._values
+                if isinstance(vals, np.ndarray):
+                    if _array_has_nans(vals):
                         return True
+                elif s.isna().any():
+                    return True
+            elif isinstance(s, np.ndarray):
+                if _array_has_nans(s):
+                    return True
+            elif isinstance(s, pd.DataFrame):
+                if s.isna().values.any():
+                    return True
             elif pd.isna(s):
                 return True
     return False

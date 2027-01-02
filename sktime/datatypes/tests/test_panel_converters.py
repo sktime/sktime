@@ -410,3 +410,91 @@ def test_from_multiindex_to_listdataset(n_instances, n_columns, n_timepoints):
                 control_result.loc[instance, dim].to_numpy(),
                 listdataset_result_list[instance]["target"][dim_no],
             )
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.datatypes"),
+    reason="Test only if sktime.datatypes or utils.parallel has been changed",
+)
+def test_panel_converters_and_checkers_edge_cases():
+    """Verify numpyflat roundtrip, interleaved panels, and nested NaN detection."""
+    from sktime.datatypes import check_is_mtype
+    from sktime.datatypes._panel._check import _nested_dataframe_has_nans
+    from sktime.datatypes._panel._convert import (
+        _check_equal_index,
+        from_numpy3d_to_numpyflat,
+        from_numpyflat_to_numpy3d,
+    )
+
+    rng = np.random.default_rng(7)
+
+    # 1. numpy3D -> numpyflat -> numpy3D roundtrip with store (integer division)
+    X3d = rng.standard_normal((4, 3, 5))
+    store = {}
+    X2d = from_numpy3d_to_numpyflat(X3d, store=store)
+    X3d_back = from_numpyflat_to_numpy3d(X2d, store=store)
+    assert X3d_back.shape == X3d.shape
+    np.testing.assert_array_equal(X3d_back, X3d)
+
+    # 2. _check_equal_index with cells_as_numpy=True and n_instances < n_columns
+    X_wide = rng.standard_normal((2, 5, 4))
+    nested_np = from_3d_numpy_to_nested(X_wide, cells_as_numpy=True)
+    idxs = _check_equal_index(nested_np)
+    assert len(idxs) == 5
+    for idx in idxs:
+        np.testing.assert_array_equal(idx, np.arange(4))
+
+    # 3. Interleaved pd-multiindex: contiguous vs interleaved to nested_univ
+    X_mi_3d = rng.standard_normal((4, 3, 6))
+    mi_contig = from_3d_numpy_to_multi_index(X_mi_3d)
+    mi_inter = mi_contig.reorder_levels([1, 0]).sort_index().swaplevel(0, 1)
+    nest_contig = from_multi_index_to_nested(mi_contig)
+    nest_inter = from_multi_index_to_nested(mi_inter)
+    pd.testing.assert_frame_equal(nest_inter, nest_contig)
+
+    nest_np = from_multi_index_to_nested(mi_inter, cells_as_numpy=True)
+    assert nest_np.shape == (4, 3)
+    np.testing.assert_array_equal(
+        nest_np.iloc[2, 1], mi_contig.loc[(2, slice(None)), "var_1"].to_numpy()
+    )
+
+    # 4. pd-multiindex checker metadata on interleaved monotonic & non-monotonic
+    valid, _, meta = check_is_mtype(mi_inter, "pd-multiindex", return_metadata=True)
+    assert valid is True
+    assert meta["n_instances"] == 4
+    assert bool(meta["is_equal_length"]) is True
+    assert bool(meta["is_equally_spaced"]) is True
+
+    mi_bad = mi_inter.copy()
+    mi_bad.index = pd.MultiIndex.from_tuples(
+        list(reversed(mi_inter.index.tolist())), names=mi_inter.index.names
+    )
+    valid_bad, _, _ = check_is_mtype(mi_bad, "pd-multiindex", return_metadata=True)
+    assert valid_bad is False
+
+    # 5. _nested_dataframe_has_nans across float, nullable Int64, datetime64+NaT
+    df_clean = from_3d_numpy_to_nested(rng.standard_normal((2, 2, 4)))
+    assert _nested_dataframe_has_nans(df_clean) is False
+    df_nan = df_clean.copy()
+    s_with_nan = df_nan.iloc[1, 1].copy()
+    s_with_nan.iloc[2] = np.nan
+    df_nan.iloc[1, 1] = s_with_nan
+    assert _nested_dataframe_has_nans(df_nan) is True
+
+    df_dt = pd.DataFrame({"a": [pd.Series(pd.date_range("2020-01-01", periods=3))]})
+    assert _nested_dataframe_has_nans(df_dt) is False
+    df_dt_nat = pd.DataFrame(
+        {
+            "a": [
+                pd.Series(
+                    [pd.Timestamp("2020-01-01"), pd.NaT, pd.Timestamp("2020-01-03")]
+                )
+            ]
+        }
+    )
+    assert _nested_dataframe_has_nans(df_dt_nat) is True
+
+    df_nullable = pd.DataFrame({"a": [pd.Series([1, 2, 3], dtype="Int64")]})
+    assert _nested_dataframe_has_nans(df_nullable) is False
+    df_nullable_na = pd.DataFrame({"a": [pd.Series([1, pd.NA, 3], dtype="Int64")]})
+    assert _nested_dataframe_has_nans(df_nullable_na) is True
