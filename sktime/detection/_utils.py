@@ -297,6 +297,8 @@ def check_cov(cov, X, force_float=False):
         raise ValueError(
             f"cov must have shape (X.shape[1], X.shape[1]), got {cov.shape}."
         )
+    if not np.allclose(cov, cov.T):
+        raise ValueError("covariance matrix must be symmetric.")
     if not np.all(np.linalg.eigvals(cov) > 0):
         raise ValueError("covariance matrix must be positive definite.")
     if force_float:
