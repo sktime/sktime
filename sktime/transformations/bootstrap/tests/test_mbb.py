@@ -148,3 +148,23 @@ def test_moving_block_bootstrap(block_length, replacement):
 def test_get_series_name(ts):
     """Test _get_series_name returns the right string."""
     assert _get_series_name(ts) == "Number of airline passengers"
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(MovingBlockBootstrapTransformer),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_bootstrap_without_replacement_on_short_series():
+    """Two distinct length-two blocks suffice to resample three observations."""
+    series = pd.Series([10, 20, 30], index=[4, 5, 6], name="value")
+    transformer = MovingBlockBootstrapTransformer(
+        block_length=2, n_series=4, return_actual=False, random_state=0
+    )
+    result = transformer.fit_transform(series)
+
+    # Join [10, 20] and [20, 30] in either order, then take three observations.
+    valid_samples = {(10, 20, 20), (20, 20, 30), (20, 30, 10), (30, 10, 20)}
+    assert result.index.get_level_values(0).nunique() == transformer.n_series
+    for _, sample in result.groupby(level=0):
+        assert sample.index.droplevel(0).equals(series.index)
+        assert tuple(sample["value"]) in valid_samples
