@@ -407,6 +407,6 @@ def load_fpp3(dataset, temp_folder=None):
     RuntimeError
         If there is an error loading the dataset.
     """
-    y = _load_fpp3(dataset, temp_folder=None, robust=True)
+    y = _load_fpp3(dataset, temp_folder=temp_folder, robust=True)
 
     return y

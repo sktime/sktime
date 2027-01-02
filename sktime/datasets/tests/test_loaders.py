@@ -18,3 +18,22 @@ def test_load_macroeconomic():
     from sktime.datasets import load_macroeconomic
 
     load_macroeconomic()
+
+
+@pytest.mark.parametrize("use_custom_folder", [False, True])
+def test_load_fpp3_temp_folder(monkeypatch, tmp_path, use_custom_folder):
+    """Check that load_fpp3 forwards its temporary directory to the loader."""
+    from sktime.datasets import _fpp3_loaders, load_fpp3
+
+    result = object()
+    expected_folder = str(tmp_path) if use_custom_folder else None
+
+    def load(dataset, *, temp_folder, robust):
+        assert dataset == "olympic_running"
+        assert temp_folder == expected_folder
+        assert robust is True
+        return result
+
+    monkeypatch.setattr(_fpp3_loaders, "_load_fpp3", load)
+    kwargs = {"temp_folder": expected_folder} if use_custom_folder else {}
+    assert load_fpp3("olympic_running", **kwargs) is result
