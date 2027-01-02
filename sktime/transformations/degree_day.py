@@ -179,8 +179,10 @@ class DegreeDayFeatures(BaseTransformer):
         return X
 
     def _infer_mode(self, X: pd.DataFrame) -> str:
-        # Highest priority: explicit tmean_col if present
-        if self.tmean_col is not None and self.tmean_col in X.columns:
+        # Highest priority: explicit tmean_col.
+        if self.tmean_col is not None:
+            if self.tmean_col not in X.columns:
+                raise ValueError(f"Missing required column: '{self.tmean_col}'")
             return "tmean"
 
         # Next: explicit tmax/tmin if provided
@@ -257,7 +259,4 @@ class DegreeDayFeatures(BaseTransformer):
             {"base_temp": 65.0},
             # Another auto-mode variant (still estimator-safe)
             {"base_temp": 60.0, "return_tmean": False},
-            # Keep this if you want; it is estimator-safe because it only uses tmean_col
-            # if the column actually exists; otherwise it falls back to auto-mode.
-            {"base_temp": 65.0, "tmean_col": "tmean"},
         ]
