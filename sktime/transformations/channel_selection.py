@@ -238,6 +238,8 @@ class ElbowClassSum(BaseTransformer):
         -------
         self : reference to self.
         """
+        from scipy.spatial.distance import cdist
+
         t = self.distance_
 
         start = int(round(time.time() * 1000))
@@ -248,7 +250,16 @@ class ElbowClassSum(BaseTransformer):
         centroids_no_y = centroids.drop("class_vals", axis=1)
         centroids_no_y.columns = X.columns
 
-        dists = [t(X[[c]]).sum() for c in X.columns]
+        if self.distance is None:
+            # default distance is Euclidean on the flattened series. Calling cdist
+            # on X_np gives the same values, without the per-channel overhead
+            # of input checks and mtype conversions in the sktime distance
+            dists = [
+                cdist(X_np[:, i, :], X_np[:, i, :], metric="euclidean").sum()
+                for i in range(X_np.shape[1])
+            ]
+        else:
+            dists = [t(X[[c]]).sum() for c in X.columns]
         dists = pd.Series(dists)
         self.distance_frame_ = dists
 
