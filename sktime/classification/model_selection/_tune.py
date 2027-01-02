@@ -388,12 +388,16 @@ class TSCGridSearchCV(_DelegatedClassifier):
         mean_rbf_tskernel = AggrDist(RBF())
 
         param1 = {
-            "estimator": TimeSeriesSVC(kernel=mean_rbf_tskernel, probability=True),
+            "estimator": TimeSeriesSVC(
+                kernel=mean_rbf_tskernel, probability=True, random_state=0
+            ),
             "param_grid": {"C": [0.1, 1]},
         }
 
         param2 = {
-            "estimator": TimeSeriesSVC(kernel=mean_eucl_tskernel, probability=True),
+            "estimator": TimeSeriesSVC(
+                kernel=mean_eucl_tskernel, probability=True, random_state=0
+            ),
             "param_grid": {"kernel__transformer": [DotProduct(), RBF()]},
             "scoring": accuracy_score,
         }

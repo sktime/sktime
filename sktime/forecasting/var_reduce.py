@@ -411,9 +411,9 @@ class VARReduce(BaseForecaster):
             `create_test_instance` uses the first (or only) dictionary in `params`
         """
         from sklearn.ensemble import RandomForestRegressor
-        from sklearn.svm import SVR
+        from sklearn.linear_model import Ridge
 
-        params1 = {"lags": 2, "regressor": RandomForestRegressor()}
-        params2 = {"lags": 3, "regressor": SVR(kernel="rbf")}
+        params1 = {"lags": 2, "regressor": RandomForestRegressor(random_state=0)}
+        params2 = {"lags": 3, "regressor": Ridge()}
 
         return [params1, params2]

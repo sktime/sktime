@@ -297,9 +297,9 @@ class TimeSeriesSVC(BaseClassifier):
 
         # probability must be True, or predict_proba will not work
         dist1 = FlatDist.create_test_instance()
-        params1 = {"kernel": dist1, "probability": True}
+        params1 = {"kernel": dist1, "probability": True, "random_state": 0}
 
         # testing the default kernel
-        params2 = {"probability": True}
+        params2 = {"probability": True, "random_state": 0}
 
         return [params1, params2]
