@@ -2,6 +2,7 @@
 
 import pytest
 from pandas.testing import assert_frame_equal
+from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.datasets import load_longley
 from sktime.forecasting.dynamic_factor import DynamicFactor
@@ -158,3 +159,23 @@ def test_DynamicFactor_with_integer_index():
 
     assert y_pred.shape == (3, 2)
     pd.testing.assert_index_equal(y_pred.index, pd.Index([35, 36, 37]))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DynamicFactor)
+    or not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_DynamicFactor_plot_diagnostics():
+    """Check that plot_diagnostics returns a figure, see #12656."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    forecaster = DynamicFactor(k_factors=K_FACTORS, factor_order=FACTOR_ORDER)
+    forecaster.fit(TRAIN_Y)
+    fig = forecaster.plot_diagnostics(lags=4)
+
+    assert isinstance(fig, plt.Figure)
+    plt.close(fig)

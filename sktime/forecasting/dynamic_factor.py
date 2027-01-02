@@ -143,6 +143,10 @@ class DynamicFactor(_StatsModelsAdapter):
         "capability:pred_int": True,
         "capability:pred_int:insample": True,
         "capability:non_contiguous_X": False,
+        # CI and test flags
+        # -----------------
+        "tests:specific": ["sktime.forecasting.tests.test_dynamic_factor"],
+        "tests:python_dependencies": ["matplotlib"],
     }
 
     def __init__(
@@ -542,7 +546,7 @@ class DynamicFactor(_StatsModelsAdapter):
         Figure
             Figure instance with diagnostic plots.
         """
-        self._fitted_forecaster.plot_diagonistics(
+        return self._fitted_forecaster.plot_diagnostics(
             variable=variable,
             lags=lags,
             fig=fig,

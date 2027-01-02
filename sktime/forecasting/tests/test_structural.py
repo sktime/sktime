@@ -331,3 +331,24 @@ def test_evaluate_exog():
         error_score="raise",
     )
     assert results.shape == (10, 8)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(UnobservedComponents)
+    or not _check_soft_dependencies("matplotlib", severity="none"),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_plot_diagnostics():
+    """Check that plot_diagnostics returns a figure, see #12656."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    y = load_airline()
+    forecaster = UnobservedComponents(level="local level")
+    forecaster.fit(y)
+    fig = forecaster.plot_diagnostics()
+
+    assert isinstance(fig, plt.Figure)
+    plt.close(fig)

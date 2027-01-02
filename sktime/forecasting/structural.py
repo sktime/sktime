@@ -222,6 +222,10 @@ class UnobservedComponents(_StatsModelsAdapter):
         "capability:random_state": True,
         "property:randomness": "derandomized",
         "capability:non_contiguous_X": False,
+        # CI and test flags
+        # -----------------
+        "tests:specific": ["sktime.forecasting.tests.test_structural"],
+        "tests:python_dependencies": ["matplotlib"],
     }
 
     def __init__(
@@ -509,7 +513,7 @@ class UnobservedComponents(_StatsModelsAdapter):
         Figure
             Figure instance with diagnostic plots.
         """
-        self._fitted_forecaster.plot_diagnostics(
+        return self._fitted_forecaster.plot_diagnostics(
             variable=variable,
             lags=lags,
             fig=fig,
