@@ -723,6 +723,27 @@ def test_msle_square_root(multioutput):
     not run_test_module_changed(["sktime.performance_metrics"]),
     reason="Run if performance_metrics module has changed.",
 )
+@pytest.mark.parametrize("multioutput", ["raw_values", "uniform_average"])
+@pytest.mark.parametrize("sample_weight", [None, np.array([4.0])])
+def test_rmsle_by_index_single_observation(multioutput, sample_weight):
+    """A one-step RMSLE has no leave-one-out sample and equals the full score."""
+    from sktime.performance_metrics.forecasting import MeanSquaredLogError
+
+    index = pd.period_range("2026-01", periods=1, freq="M", name="month")
+    y_true = pd.DataFrame({"a": [3.0], "b": [0.0]}, index=index)
+    y_pred = pd.DataFrame({"a": [1.0], "b": [3.0]}, index=index)
+    metric = MeanSquaredLogError(square_root=True, multioutput=multioutput)
+
+    result = metric.evaluate_by_index(y_true, y_pred, sample_weight=sample_weight)
+    expected = metric.evaluate(y_true, y_pred, sample_weight=sample_weight)
+    pd.testing.assert_index_equal(result.index, index)
+    np.testing.assert_allclose(result.iloc[0], expected)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.performance_metrics"]),
+    reason="Run if performance_metrics module has changed.",
+)
 def test_msle_univariate_series_vs_single_column_frame():
     """mean_squared_log_error must not broadcast a 1D y_true against (fh, 1) y_pred.
 

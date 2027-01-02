@@ -100,8 +100,13 @@ class MeanSquaredLogError(BaseForecastingErrorMetric):
         """
         squared_log_error = self._squared_log_error(y_true, y_pred)
 
+        n = squared_log_error.shape[0]
+        if self.square_root and n == 1:
+            # There is no leave-one-out sample. Use the full score per output.
+            weighted = self._get_weighted_df(squared_log_error, **kwargs)
+            return self._handle_multioutput(weighted.pow(0.5), self.multioutput)
+
         if self.square_root:
-            n = squared_log_error.shape[0]
             rmsle = squared_log_error.mean(axis=0).pow(0.5)
             sle_sum = squared_log_error.sum(axis=0)
             msle_jackknife = (sle_sum - squared_log_error) / (n - 1)
