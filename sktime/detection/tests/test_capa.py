@@ -127,6 +127,21 @@ class TestCAPADetection:
         assert "ilocs" in result.columns
         assert len(result) == 0
 
+    def test_capa_nonconsecutive_candidate_starts(self):
+        """Test that pruning preserves the selected anomaly start."""
+        X = pd.DataFrame({"signal": [-3.0, 0.0, -4.0, -4.0, -3.0]})
+
+        detector = CAPA(
+            segment_penalty=5.0,
+            point_penalty=15.0,
+            min_segment_length=2,
+            max_segment_length=10,
+        )
+
+        result = detector.fit_predict(X)
+
+        assert result["ilocs"].tolist() == [pd.Interval(2, 5, closed="left")]
+
 
 @pytest.mark.skipif(
     not run_test_module_changed("sktime.detection"),

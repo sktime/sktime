@@ -173,7 +173,7 @@ def _run_capa(
         candidate_savings = opt_savings[starts] + segment_savings
         candidate_argmax = int(np.argmax(candidate_savings))
         opt_segment_saving = candidate_savings[candidate_argmax]
-        opt_start = starts[0] + candidate_argmax
+        opt_start = starts[candidate_argmax]
 
         # ---- point anomalies ----
         point_interval = np.column_stack((t_array, t_array + 1))
