@@ -4605,6 +4605,16 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "aryan-iconic",
+      "name": "Aryan Gupta",
+      "avatar_url": "https://avatars.githubusercontent.com/u/266673147?v=4",
+      "profile": "https://github.com/aryan-iconic",
+      "contributions": [
+        "code",
+        "bug"
+      ]
     }
   ]
 }

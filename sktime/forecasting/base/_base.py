@@ -1359,6 +1359,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
             default = ExpandingWindowSplitter with ``initial_window=1`` and defaults
             = individual data points in y/X are added and forecast one-by-one,
             ``initial_window = 1``, ``step_length = 1`` and ``fh = 1``
+            If the forecaster requires ``fh`` in ``fit``, the default splitter
+            uses the ``fh`` seen in ``fit``, instead of ``fh = 1``
 
         X : time series in sktime compatible format, optional (default=None)
             Exogeneous time series for updating and forecasting
@@ -1401,10 +1403,14 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         """
         from sktime.split import ExpandingWindowSplitter
 
-        if cv is None:
-            cv = ExpandingWindowSplitter(initial_window=1)
-
         self.check_is_fitted()
+
+        if cv is None:
+            # if fh is required in fit, only that fh can be predicted, not fh=1
+            fh = 1
+            if self.get_tag("requires-fh-in-fit") and self._fh is not None:
+                fh = self._fh.to_relative(self.cutoff)
+            cv = ExpandingWindowSplitter(initial_window=1, fh=fh)
 
         # input checks and minor coercions on X, y
         X_inner, y_inner, _, _ = self._check_X_y(X=X, y=y)
