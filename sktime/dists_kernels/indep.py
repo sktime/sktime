@@ -1,12 +1,13 @@
 """Wrappers to convert distance to kernel or kernel to distance."""
 
-__author__ = ["fkiraly"]
+__author__ = ["fkiraly", "shubham5080"]
 
 import numpy as np
 
 from sktime.dists_kernels.base import BasePairwiseTransformerPanel
 
-SUPPORTED_MTYPES = ["pd-multiindex", "nested_univ"]
+# df-list (ragged-capable, label preserving) first, nested_univ dropped (#10716)
+SUPPORTED_MTYPES = ["df-list", "pd-multiindex"]
 
 
 class IndepDist(BasePairwiseTransformerPanel):
@@ -62,7 +63,7 @@ class IndepDist(BasePairwiseTransformerPanel):
     _tags = {
         # packaging info
         # --------------
-        "authors": "fkiraly",
+        "authors": ["fkiraly", "shubham5080"],
         # estimator type
         # --------------
         "X_inner_mtype": SUPPORTED_MTYPES,
@@ -116,6 +117,50 @@ class IndepDist(BasePairwiseTransformerPanel):
         else:
             self._aggfun = aggfun
 
+    def _pairwise_panel_x_check(self, X, var_name="X"):
+        """Coerce Panel input, keeping nested and already-supported mtypes.
+
+        Nested input is left nested so each variable can be selected by column
+        before the wrapped distance converts that univariate panel. Supported
+        ``df-list`` and ``pd-multiindex`` inputs are returned unchanged.
+        """
+        from sktime.datatypes import check_is_scitype, convert_to, mtype
+        from sktime.datatypes._dtypekind import DtypeKind
+        from sktime.datatypes._series_as_panel import convert_Series_to_Panel
+
+        check_res = check_is_scitype(
+            X, ["Series", "Panel"], return_metadata=["feature_kind"], var_name=var_name
+        )
+        X_valid = check_res[0]
+        metadata = check_res[2]
+
+        if not X_valid:
+            raise TypeError(
+                "X and X2 must be in an sktime compatible format, "
+                "of scitype Series or Panel, "
+                "for instance a pandas.DataFrame with sktime compatible time indices, "
+                "or with MultiIndex and last(-1) level an sktime compatible time index."
+                " See the data format tutorial examples/AA_datatypes_and_datasets.ipynb"
+            )
+
+        if DtypeKind.CATEGORICAL in metadata["feature_kind"]:
+            raise TypeError(
+                "Pairwise transformers do not support categorical features in "
+                f"{var_name}."
+            )
+
+        X_scitype = metadata["scitype"]
+        if X_scitype == "Series":
+            X = convert_Series_to_Panel(X)
+        elif X_scitype != "Panel":
+            raise RuntimeError("Unexpected error in check_is_scitype, check validity")
+
+        inner = self.get_tag("X_inner_mtype")
+        mt = mtype(X, as_scitype="Panel")
+        if mt in inner or mt == "nested_univ":
+            return X
+        return convert_to(X, to_type=inner, as_scitype="Panel")
+
     def _transform(self, X, X2=None):
         """Compute distance/kernel matrix.
 
@@ -124,24 +169,40 @@ class IndepDist(BasePairwiseTransformerPanel):
         Parameters
         ----------
         X: sktime Panel data container
+            ``df-list`` (list of DataFrames) or ``pd-multiindex`` DataFrame
         X2: sktime Panel data container
 
         Returns
         -------
         distmat: np.array of shape [n, m]
-            (i,j)-th entry contains distance/kernel between X.iloc[i] and X2.iloc[j]
+            (i,j)-th entry contains distance/kernel between X[i] and X2[j]
         """
         dist = self.dist
         aggfun = self._aggfun
+        # df-list instances may expose different variable sets; align to the union
+        X = _align_variables(X, X2)
+        if X2 is not None:
+            X2 = _align_variables(X2, X)
+        X_cols = _variable_names(X)
+        X2_cols = None if X2 is None else _variable_names(X2)
+        # numpy panels become var_0/var_1; pair those with named columns by position.
+        # Shared names stay label-aligned even if column order differs.
+        pair_by_position = (
+            X2_cols is not None
+            and len(X_cols) == len(X2_cols)
+            and set(X_cols) != set(X2_cols)
+        )
 
         mats = []
-        for col in X.columns:
-            X_sub = X.loc[:, [col]]
+        for i, col in enumerate(X_cols):
+            X_sub = _select_variable(X, col, position=i)
             if X2 is None:
                 X2_sub = None
+            elif pair_by_position:
+                X2_sub = _select_variable(X2, X2_cols[i], position=i)
             else:
-                X2_sub = X2.loc[:, [col]]
-            mats += [dist.transform(X_sub, X2_sub)]
+                X2_sub = _select_variable(X2, col, position=i)
+            mats.append(dist.transform(X_sub, X2_sub))
 
         if isinstance(self.aggfun, str) or self.aggfun is None:
             distmat = aggfun(mats, axis=0)
@@ -179,3 +240,57 @@ class IndepDist(BasePairwiseTransformerPanel):
 
 def _testfun(x):
     return np.mean(x, axis=0)
+
+
+def _align_variables(X, other=None):
+    """Reindex df-list frames to the union of variable names.
+
+    Missing variables are added as NaN columns. Unequal lengths and existing
+    NaN observations are preserved.
+    """
+    if not isinstance(X, list):
+        return X
+    cols = []
+    for frame in list(X) + (list(other) if isinstance(other, list) else []):
+        for col in frame.columns:
+            if col not in cols:
+                cols.append(col)
+    return [frame.reindex(columns=cols) for frame in X]
+
+
+def _variable_names(X):
+    """Return variable names of a ``df-list``, nested, or ``pd-multiindex`` panel."""
+    if isinstance(X, list):
+        cols = []
+        for frame in X:
+            for col in frame.columns:
+                if col not in cols:
+                    cols.append(col)
+        return cols
+    return list(X.columns)
+
+
+def _select_variable(X, col, position=None):
+    """Select variable ``col`` by name without dropping original missing values.
+
+    If ``col`` is absent, fall back to ``position`` so unlabeled NumPy panels
+    still pair with named DataFrame columns.
+    """
+    if isinstance(X, list):
+        out = []
+        for frame in X:
+            if col in frame.columns:
+                out.append(frame[[col]])
+            elif position is not None and position < frame.shape[1]:
+                out.append(frame.iloc[:, [position]])
+            else:
+                raise KeyError(col)
+        return out
+    cols = list(X.columns)
+    if col in cols:
+        use = col
+    elif position is not None and position < len(cols):
+        use = cols[position]
+    else:
+        raise KeyError(col)
+    return X.loc[:, [use]] if hasattr(X.index, "levels") else X[[use]]
