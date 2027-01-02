@@ -135,7 +135,7 @@ class CurveFitForecaster(BaseForecaster):
         if self.normalise_index:
             if len(x) > 1:
                 self.delta_ = x[1] - x[0]
-                x = x // self.delta_
+                x = x / self.delta_
 
         self.params_ = curve_fit(self.function, x, y.values, **self._curve_fit_params)
         return self
@@ -169,7 +169,7 @@ class CurveFitForecaster(BaseForecaster):
         if self.origin == "first_index":
             x = x - start
         if self.delta_ is not None:
-            x = x // self.delta_
+            x = x / self.delta_
 
         return pd.Series(
             self.function(x, *self.params_[0]),
