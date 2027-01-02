@@ -150,7 +150,11 @@ class FalseAlarmRate(BaseDetectionMetric):
         if len(index) < 2:
             return np.nan
 
-        duration = index[-1] - index[0]
+        if pd.api.types.is_integer_dtype(index.dtype):
+            # The span can exceed the dtype even when both endpoints fit.
+            duration = int(index[-1]) - int(index[0])
+        else:
+            duration = index[-1] - index[0]
         if _is_time_index(index):
             duration = duration / pd.Timedelta(1, unit=self.time_unit)
 
