@@ -217,12 +217,16 @@ class Lag(BaseTransformer):
     @staticmethod
     def _combine_remembered_data(X, X_prev):
         """Combine X with remembered data X_prev without redundant copies."""
-        if X_prev is X or len(X_prev) == 0:
+        if X_prev is X:
             return X
-        if len(X) == 0:
+        if len(X_prev) == 0 and X.columns.equals(X_prev.columns):
+            return X
+        if len(X) == 0 and X.columns.equals(X_prev.columns):
             return X_prev
         if (
-            X.index.is_monotonic_increasing
+            len(X) > 0
+            and len(X_prev) > 0
+            and X.index.is_monotonic_increasing
             and X_prev.index.is_monotonic_increasing
             and X.index.is_unique
             and X_prev.index.is_unique
@@ -269,6 +273,7 @@ class Lag(BaseTransformer):
         shift_params = list(self._yield_shift_params())
         n_rows = len(X)
         n_cols = X.shape[1]
+        n_orig_rows = len(X_orig_idx)
         n_lags = len(shift_params)
 
         all_int_lags = n_lags > 0 and all(
@@ -279,14 +284,15 @@ class Lag(BaseTransformer):
         is_dt_idx = isinstance(X.index, pd.DatetimeIndex)
         all_freq_none = all(freq is None for _, freq in shift_params)
 
-        # Fast path 1: index_out == "original" on regular integer or fixed-tick
-        # DatetimeIndex. Shifting values via Cython X.shift(lag) is equivalent
-        # to shifting the index by lag and reindexing onto X_orig_idx, avoiding
-        # per-lag DataFrame copies, repeated pd.infer_freq, and reindexing.
+        # Fast path 1: index_out == "original" on non-empty unit-step RangeIndex
+        # or contiguous fixed-tick DatetimeIndex. Shifting values via Cython
+        # X.shift(lag) is equivalent to shifting the index by lag and
+        # reindexing onto X_orig_idx, avoiding per-lag copies and reindexing.
         if (
             all_int_lags
             and n_rows > 0
             and n_cols > 0
+            and n_orig_rows > 0
             and index_out == "original"
             and X.index.is_monotonic_increasing
             and X_orig_idx.is_monotonic_increasing
@@ -294,22 +300,23 @@ class Lag(BaseTransformer):
             and X_orig_idx.is_unique
         ):
             can_direct_shift = False
+            orig_offset = 0
             if (
                 is_int_idx
                 and all_freq_none
                 and isinstance(X.index, pd.RangeIndex)
                 and isinstance(X_orig_idx, pd.RangeIndex)
-                and X.index.step > 0
-                and X.index.step == X_orig_idx.step
+                and X.index.step == 1
+                and X_orig_idx.step == 1
                 and X_orig_idx.start >= X.index.start
                 and X_orig_idx.stop <= X.index.stop
             ):
                 can_direct_shift = True
+                orig_offset = X_orig_idx.start - X.index.start
             elif (
                 is_dt_idx
                 and X.index.freq is not None
                 and isinstance(X.index.freq, pd.tseries.offsets.Tick)
-                and len(X_orig_idx) > 0
                 and X_orig_idx[0] >= X.index[0]
                 and X_orig_idx[-1] <= X.index[-1]
                 and all(
@@ -317,24 +324,35 @@ class Lag(BaseTransformer):
                     for _, f in shift_params
                 )
             ):
-                can_direct_shift = True
+                tick_delta = pd.Timedelta(X.index.freq)
+                x_span = X.index[-1] - X.index[0]
+                orig_span = X_orig_idx[-1] - X_orig_idx[0]
+                orig_start_delta = X_orig_idx[0] - X.index[0]
+                if (
+                    x_span % tick_delta == 0
+                    and n_rows == x_span // tick_delta + 1
+                    and orig_span % tick_delta == 0
+                    and n_orig_rows == orig_span // tick_delta + 1
+                    and orig_start_delta % tick_delta == 0
+                ):
+                    can_direct_shift = True
+                    orig_offset = orig_start_delta // tick_delta
 
             if can_direct_shift:
                 lags_int = [lag for lag, _ in shift_params]
-                if isinstance(X.index, pd.RangeIndex):
-                    if (
-                        X_orig_idx.start == X.index.start
-                        and X_orig_idx.stop == X.index.stop
-                    ):
-                        Xt_list = [X.shift(lag) for lag in lags_int]
+                Xt_list = []
+                for lag in lags_int:
+                    start = orig_offset - lag
+                    stop = orig_offset + n_orig_rows - lag
+                    if 0 <= start and stop <= n_rows:
+                        # All needed rows are in-bounds of X; slicing preserves
+                        # non-float dtypes without boundary NaN promotion.
+                        if start == 0 and stop == n_rows and X_orig_idx.equals(X.index):
+                            Xt_list.append(X.shift(lag))
+                        else:
+                            Xt_list.append(X.iloc[start:stop].set_axis(X_orig_idx))
                     else:
-                        # Shift full X first so remembered history before
-                        # X_orig_idx.start shifts into X_orig_idx, then slice.
-                        Xt_list = [X.shift(lag).loc[X_orig_idx] for lag in lags_int]
-                elif X_orig_idx.equals(X.index):
-                    Xt_list = [X.shift(lag) for lag in lags_int]
-                else:
-                    Xt_list = [X.shift(lag).loc[X_orig_idx] for lag in lags_int]
+                        Xt_list.append(X.shift(lag).loc[X_orig_idx])
                 lag_names = list(self._yield_shift_param_names())
                 Xt = pd.concat(
                     Xt_list, axis=1, keys=lag_names, names=["lag", "variable"]
@@ -342,19 +360,20 @@ class Lag(BaseTransformer):
                 if self.flatten_transform_index:
                     Xt.columns = flatten_multiindex(Xt.columns)
                 if n_lags == 1 and self.keep_column_names:
-                    Xt.columns = X_orig_cols
+                    Xt.columns = X.columns
                 if not Xt.index.is_monotonic_increasing:
                     Xt = Xt.sort_index()
                 return Xt
 
-        # Fast path 2: index_out == "extend" on unit-step RangeIndex with integer
-        # lags. Pre-pads the active source window once and shifts via Cython,
-        # eliminating per-lag copies, index unions, reindexing, and sorting.
+        # Fast path 2: index_out == "extend" on non-empty unit-step RangeIndex
+        # with integer lags and uniform float64/float32 columns where the true
+        # union of supported indices is contiguous and np.nan is exact.
         if (
             all_int_lags
             and all_freq_none
             and n_rows > 0
             and n_cols > 0
+            and n_orig_rows > 0
             and index_out == "extend"
             and is_int_idx
             and isinstance(X.index, pd.RangeIndex)
@@ -362,63 +381,93 @@ class Lag(BaseTransformer):
             and isinstance(X_orig_idx, pd.RangeIndex)
             and X_orig_idx.step == 1
         ):
-            lags_int = [lag for lag, _ in shift_params]
-            min_lag = min(lags_int)
-            max_lag = max(lags_int)
-            lo = min(X_orig_idx.start, X_orig_idx.start + min_lag)
-            hi = max(X_orig_idx.stop, X_orig_idx.stop + max_lag)
-            n_out = hi - lo
-            out_idx = pd.RangeIndex(lo, hi, 1)
+            dtypes = X.dtypes
+            all_f64 = all(dt == np.dtype(np.float64) for dt in dtypes)
+            all_f32 = not all_f64 and all(dt == np.dtype(np.float32) for dt in dtypes)
+            if all_f64 or all_f32:
+                lags_int = [lag for lag, _ in shift_params]
+                s_orig = X_orig_idx.start
+                e_orig = X_orig_idx.stop
+                orig_len = e_orig - s_orig
+                lag_bounds = [
+                    (min(s_orig, s_orig + lag), max(e_orig, e_orig + lag))
+                    for lag in lags_int
+                ]
+                # Check that the union of supported intervals is a single
+                # contiguous RangeIndex rather than having interior gaps.
+                sorted_bounds = sorted(lag_bounds)
+                is_contiguous_union = all(abs(lag) <= orig_len for lag in lags_int)
+                if is_contiguous_union:
+                    cur_hi = sorted_bounds[0][1]
+                    for sb, eb in sorted_bounds[1:]:
+                        if sb > cur_hi:
+                            is_contiguous_union = False
+                            break
+                        if eb > cur_hi:
+                            cur_hi = eb
+                if is_contiguous_union:
+                    lo = sorted_bounds[0][0]
+                    hi = max(eb for _, eb in sorted_bounds)
+                    out_idx = pd.RangeIndex(lo, hi, 1, name=X_orig_idx.name)
+                    target_dt = (
+                        np.dtype(np.float32) if all_f32 else np.dtype(np.float64)
+                    )
 
-            # Source rows of X that can land in [lo, hi) after shifting by lags_int
-            src_start = max(X.index.start, lo - max_lag)
-            src_stop = min(X.index.stop, hi - min_lag)
+                    Xt_list = []
+                    for lag, (s_lag, e_lag) in zip(lags_int, lag_bounds):
+                        # Restrict each lag to its own supported union
+                        # [s_lag, e_lag) before concatenation.
+                        src_start = max(X.index.start, s_lag - lag)
+                        src_stop = min(X.index.stop, e_lag - lag)
+                        if src_start < src_stop:
+                            df_lo = min(src_start, s_lag)
+                            df_hi = max(src_stop, e_lag)
+                            n_df = df_hi - df_lo
+                            pad_top = src_start - df_lo
+                            i0 = src_start - X.index.start
+                            i1 = src_stop - X.index.start
+                            x_vals = X.iloc[i0:i1].to_numpy(copy=False)
+                            padded = np.empty((n_df, n_cols), dtype=target_dt)
+                            if pad_top > 0:
+                                padded[:pad_top, :] = np.nan
+                            padded[pad_top : pad_top + len(x_vals), :] = x_vals
+                            tail_start = pad_top + len(x_vals)
+                            if tail_start < n_df:
+                                padded[tail_start:, :] = np.nan
+                            df_pad = pd.DataFrame(padded, columns=X.columns)
+                            s = df_pad.shift(lag).iloc[s_lag - df_lo : e_lag - df_lo]
+                            if s_lag == lo and e_lag == hi:
+                                s = s.set_axis(out_idx)
+                            else:
+                                s = s.set_axis(
+                                    pd.RangeIndex(s_lag, e_lag, 1, name=X_orig_idx.name)
+                                ).reindex(out_idx)
+                            Xt_list.append(s)
+                        else:
+                            df_nan = pd.DataFrame(
+                                np.full(
+                                    (e_lag - s_lag, n_cols), np.nan, dtype=target_dt
+                                ),
+                                index=pd.RangeIndex(
+                                    s_lag, e_lag, 1, name=X_orig_idx.name
+                                ),
+                                columns=X.columns,
+                            )
+                            if s_lag != lo or e_lag != hi:
+                                df_nan = df_nan.reindex(out_idx)
+                            else:
+                                df_nan = df_nan.set_axis(out_idx)
+                            Xt_list.append(df_nan)
 
-            if src_start < src_stop:
-                df_lo = min(src_start, lo)
-                df_hi = max(src_stop, hi)
-                n_df = df_hi - df_lo
-                pad_top = src_start - df_lo
-                i0 = src_start - X.index.start
-                i1 = src_stop - X.index.start
-                x_vals = X.iloc[i0:i1].to_numpy(copy=False)
-                padded = np.empty((n_df, n_cols), dtype=x_vals.dtype)
-                if pad_top > 0:
-                    padded[:pad_top, :] = np.nan
-                padded[pad_top : pad_top + len(x_vals), :] = x_vals
-                tail_start = pad_top + len(x_vals)
-                if tail_start < n_df:
-                    padded[tail_start:, :] = np.nan
-                df_pad = pd.DataFrame(padded, columns=X_orig_cols)
-                cut0 = lo - df_lo
-                cut1 = hi - df_lo
-                Xt_list = []
-                for lag in lags_int:
-                    s = df_pad.shift(lag)
-                    if cut0 != 0 or cut1 != n_df:
-                        s = s.iloc[cut0:cut1]
-                    s.index = out_idx
-                    Xt_list.append(s)
-            else:
-                target_dt = (
-                    np.dtype(np.float32)
-                    if all(dt == np.dtype(np.float32) for dt in X.dtypes)
-                    else np.dtype(np.float64)
-                )
-                df_nan = pd.DataFrame(
-                    np.full((n_out, n_cols), np.nan, dtype=target_dt),
-                    index=out_idx,
-                    columns=X_orig_cols,
-                )
-                Xt_list = [df_nan] * n_lags
-
-            lag_names = list(self._yield_shift_param_names())
-            Xt = pd.concat(Xt_list, axis=1, keys=lag_names, names=["lag", "variable"])
-            if self.flatten_transform_index:
-                Xt.columns = flatten_multiindex(Xt.columns)
-            if n_lags == 1 and self.keep_column_names:
-                Xt.columns = X_orig_cols
-            return Xt
+                    lag_names = list(self._yield_shift_param_names())
+                    Xt = pd.concat(
+                        Xt_list, axis=1, keys=lag_names, names=["lag", "variable"]
+                    )
+                    if self.flatten_transform_index:
+                        Xt.columns = flatten_multiindex(Xt.columns)
+                    if n_lags == 1 and self.keep_column_names:
+                        Xt.columns = X.columns
+                    return Xt
 
         # General path: infer DatetimeIndex frequency once (reusing X.index.freq
         # when already set), avoid redundant X.copy() via CoW set_axis, and skip
