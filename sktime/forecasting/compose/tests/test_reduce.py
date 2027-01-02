@@ -887,3 +887,32 @@ def test_recursive_reduction_with_period_index():
     manual_pred = manual_lr.predict(manual_input)
 
     assert np.allclose(y_pred, manual_pred)
+
+
+@pytest.mark.parametrize("window_length", [1, 3])
+@pytest.mark.parametrize("impute_method", [None, "bfill"])
+def test_recursive_reduction_lag_names(window_length, impute_method):
+    """Recursive feature names count back from the target time (issue 7454)."""
+    y = pd.Series(np.arange(15.0), name="load__MW")
+    model = RecursiveReductionForecaster(
+        LinearRegression(), window_length=window_length, impute_method=impute_method
+    )
+    model.fit(y)
+    expected = [f"lag_{k}__load__MW" for k in range(1, window_length + 1)]
+    assert list(model.estimator_.feature_names_in_) == expected
+
+    # Both prediction paths must supply the same names and order to sklearn.
+    pred = model.predict(fh=[-1, 1, 2])
+    np.testing.assert_allclose(pred, [13, 15, 16])
+
+
+def test_recursive_reduction_lag_name_collision():
+    """A user-supplied feature must remain distinct from a matching lag."""
+    y = pd.Series(np.arange(15.0), name="load")
+    X = pd.DataFrame({"lag_1__load": np.ones(len(y))})
+    model = RecursiveReductionForecaster(LinearRegression(), window_length=2)
+    model.fit(y, X=X)
+    names = model.estimator_.feature_names_in_
+    assert len(set(names)) == 3
+    assert names[0] == "lag_1__load"
+    assert names[-1] == "lag_2__load"
