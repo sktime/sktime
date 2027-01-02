@@ -15,6 +15,8 @@ sktime's supported mtype set, but that is orthogonal to the
 
 __author__ = ["jbbqqf"]
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -110,3 +112,19 @@ def test_time_bin_aggregate_bin_mid_with_datetime_bins(tz, as_interval_index):
     result = TimeBinAggregate(bins=bins, return_index="bin_mid").fit_transform(X)
 
     pd.testing.assert_index_equal(result.index, index[[1, 3]])
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(TimeBinAggregate),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_time_bin_aggregate_partial_aggfunc():
+    """A configured quantile callable aggregates each bin."""
+    X = pd.DataFrame({"y": [1.0, 3.0, 5.0, 7.0]})
+    transformer = TimeBinAggregate(
+        bins=[-1, 1, 3], aggfunc=partial(np.quantile, q=0.75)
+    )
+
+    result = transformer.fit_transform(X)
+
+    np.testing.assert_allclose(result.to_numpy(), [[2.5], [6.5]])
