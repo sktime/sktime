@@ -155,14 +155,5 @@ class UCRUEADataset(BaseClassificationDataset):
 
     @classmethod
     def get_test_params(cls, parameter_set="default"):
-        """Return testing parameter."""
-        params_list = [
-            {
-                "name": "Beef",
-            },
-            {
-                "name": "BeetleFly",
-            },
-        ]
-
-        return params_list
+        """Use bundled datasets so estimator tests work without a download cache."""
+        return [{"name": "GunPoint"}, {"name": "ArrowHead"}]
