@@ -12,44 +12,39 @@ from sktime.utils.validation.forecasting import check_fh
 class ForecastingHorizonSplitter(BaseSplitter):
     r"""Splitter that creates a single train/test split based on a forecasting horizon.
 
-    Handles both relative and absolute forecasting horizons.
+    Let :math:`t_0, \ldots, t_{n-1}` be the index of a single series and
+    :math:`H` the forecasting horizon. The splitter yields exactly one pair
+    of training and test folds.
 
-    For a single series and a forecasting horizon correponsing to absolute
-    time points :math:`(h_1, h_2, \ldots, h_H)`, splits into training and test set
-    as follows:
+    For a relative horizon, offsets count observations, even on an irregular
+    index. The cutoff position is :math:`c = n - 1 - \max H`. The following
+    rules assume that the cutoff and every test position are within the
+    series, i.e., :math:`0 \leq c < n` and :math:`0 \leq c + h < n` for
+    every :math:`h \in H`. The largest offset selects the last observation.
 
-    - training set: all time points strictly before :math:`h_1`
-    - test set: all time points :math:`(h_1, h_2, \ldots, h_H)`
+    * The training fold contains positions :math:`0, \ldots, c`, inclusive.
+    * The test fold contains positions :math:`c + h` for :math:`h \in H`.
+      Gaps in the horizon can leave observations out of both folds.
+      An offset of zero selects the cutoff itself. Negative offsets select
+      earlier training observations. Use only positive offsets for a
+      strictly out-of-sample test fold.
 
-    For relative forecasting horizons, the last time point in the training set
-    is assumed to be identical with :math:`h_H`, i.e., the last time point
-    in the series to split.
-
-    More precisely, if :math:`t_1, t_2, \ldots, t_N` are the time points in the series,
-    and :math:`h_1, h_2, \ldots, h_H` are the relative forecasting horizons, i.e.,
-    time offsets, then training and test sets are defined as follows:
-
-    - training set: all time points :math:`t_i` such that :math:`t_i \lneq t_N - h_H`
-    - test set: if :math:`t_j` is the last time point in the training set,
-      then the test set consists of the time points
-      :math:`(t_j + h_1, t_j + h_2, \ldots, t_j + h_H)`.
-
-    Users should note that, for non-contiguous forecasting horizons,
-    the union of training and test sets will not cover the entire time series.
-
-    For zero or negative relative forecasting horizons, the training set
-    will contain time points that are later than some time points in the test set,
-    leading to leakage - users should ensure this is intentional when requested.
+    For an absolute horizon, the training fold contains all observations
+    with :math:`t_i < \min H`. The test fold contains only observations
+    whose labels :math:`t_i` occur in :math:`H`.
 
     Parameters
     ----------
     fh : ForecastingHorizon or compatible input
-        Forecasting horizon that defines the test set.
-        Must be all out-of-sample if relative.
+        Relative integer offsets or absolute index labels for the test fold.
+        A positive integer ``k`` specifies offsets 1 through ``k``. To use
+        integers as absolute labels, pass a ``ForecastingHorizon`` with
+        ``is_relative=False``.
 
     Examples
     --------
     >>> import pandas as pd
+    >>> from sktime.forecasting.base import ForecastingHorizon
     >>> from sktime.split import ForecastingHorizonSplitter
     >>> y = pd.Series(range(8))
     >>> splitter = ForecastingHorizonSplitter(fh=2)
@@ -58,6 +53,31 @@ class ForecastingHorizonSplitter(BaseSplitter):
     [0, 1, 2, 3, 4, 5]
     >>> test.tolist()
     [6, 7]
+
+    Negative and zero offsets can put training observations in the test fold.
+    Here the cutoff is at position 5.
+
+    >>> splitter = ForecastingHorizonSplitter(fh=[-1, 0, 2])
+    >>> train, test = next(splitter.split(y))
+    >>> train.tolist(), test.tolist()
+    ([0, 1, 2, 3, 4, 5], [4, 5, 7])
+
+    For an irregular index, relative offsets still count observations.
+    Use ``split_loc`` to see the corresponding index labels.
+
+    >>> y = pd.Index([1, 3, 7, 8, 10, 31, 32, 40, 60, 110])
+    >>> splitter = ForecastingHorizonSplitter(fh=[2, 5])
+    >>> train, test = next(splitter.split_loc(y))
+    >>> train.tolist(), test.tolist()
+    ([1, 3, 7, 8, 10], [32, 110])
+
+    The same two test labels give a longer training fold when specified
+    as an absolute horizon. It includes every label before 32.
+
+    >>> fh = ForecastingHorizon([32, 110], is_relative=False)
+    >>> train, test = next(ForecastingHorizonSplitter(fh).split_loc(y))
+    >>> train.tolist(), test.tolist()
+    ([1, 3, 7, 8, 10, 31], [32, 110])
     """
 
     _tags = {
