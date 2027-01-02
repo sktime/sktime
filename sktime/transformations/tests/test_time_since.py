@@ -390,8 +390,12 @@ def _make_panel(*indices):
         # ten months later is past the last possible timestamp
         pytest.param(
             [
-                pd.date_range("2261-08-01", freq="MS", periods=6).as_unit("ns"),
-                pd.date_range("2261-09-01", freq="MS", periods=3).as_unit("ns"),
+                pd.date_range("2261-08-01", freq="MS", periods=6).astype(
+                    "datetime64[ns]"
+                ),
+                pd.date_range("2261-09-01", freq="MS", periods=3).astype(
+                    "datetime64[ns]"
+                ),
             ],
             [0, 1, 2, 3, 4, 5, 1, 2, 3],
             id="end_of_timestamp_range",
