@@ -1,6 +1,7 @@
 """Tests for conditional transforms using TransformIf."""
 
 import pytest
+from skbase.utils.dependencies import _check_soft_dependencies
 
 from sktime.tests.test_switch import run_test_for_class, run_test_module_changed
 from sktime.transformations.compose import Id, TransformIf
@@ -8,8 +9,11 @@ from sktime.transformations.detrend import Deseasonalizer
 
 
 @pytest.mark.skipif(
-    not run_test_for_class([Deseasonalizer, TransformIf])
-    and not run_test_module_changed("sktime.param_est.seasonality"),
+    not _check_soft_dependencies("statsmodels", severity="none")
+    or (
+        not run_test_for_class([Deseasonalizer, TransformIf])
+        and not run_test_module_changed("sktime.param_est.seasonality")
+    ),
     reason="skip test only if softdeps are present and incrementally (if requested)",
 )
 def test_conditional_deseasonalization():
