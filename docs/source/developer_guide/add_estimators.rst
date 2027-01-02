@@ -36,6 +36,10 @@ The estimator scitypes also map onto the different extension templates found in
 the `extension_templates <https://github.com/sktime/sktime/tree/main/extension_templates>`__
 directory of ``sktime``.
 
+To wrap a data loader as a dataset object, use the
+`dataset extension template <https://github.com/sktime/sktime/blob/main/extension_templates/dataset.py>`__.
+It covers forecasting, classification, and regression datasets.
+
 Usually, the scitype of a given estimator is directly determined by what the estimator does.
 This is also, often, explicitly signposted in publications related to the estimator.
 For instance, most textbooks mention ARIMA in the context of forecasting, so in that hypothetical situation
