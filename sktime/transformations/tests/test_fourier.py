@@ -161,3 +161,45 @@ def test_fit_transform_month_start_outputs():
         .assign(cos_12_2=[np.cos(4 * np.pi * i / 12) for i in range(3)])
     )
     assert_frame_equal(y_transformed, expected)
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(FourierFeatures),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_fourier_offset_vectorized_and_no_spurious_warning():
+    """Test offset-based Fourier features across tick, calendar, and tz offsets."""
+    import warnings
+
+    idx = pd.date_range("2020-01-01", periods=72, freq="h")
+    df = pd.DataFrame({"y": np.arange(72, dtype=float)}, index=idx)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        Xt = FourierFeatures(
+            sp_list=["W", "D", "h", "12h"], fourier_terms_list=[2, 3, 2, 2]
+        ).fit_transform(df)
+    assert not any(
+        "does not match the frequency given:None" in str(w.message) for w in caught
+    )
+    assert Xt.shape == (72, 18)
+    assert list(Xt.columns[:4]) == ["sin_W_1", "cos_W_1", "sin_W_2", "cos_W_2"]
+    assert Xt.index.equals(idx)
+    assert np.all(np.isfinite(Xt.to_numpy()))
+
+    # Timezone-aware index with DST transition
+    idx_tz = pd.date_range("2020-03-06", periods=72, freq="h", tz="US/Eastern")
+    df_tz = pd.DataFrame({"y": np.arange(72, dtype=float)}, index=idx_tz)
+    Xt_tz = FourierFeatures(
+        sp_list=["W", "D", "h"], fourier_terms_list=[2, 2, 2]
+    ).fit_transform(df_tz)
+    assert Xt_tz.shape == (72, 12)
+    assert np.all(np.isfinite(Xt_tz.to_numpy()))
+
+    # Mixed numeric, column-name, and offset-string periods
+    df_mixed = pd.DataFrame({"col_sp": np.linspace(0.0, 1.0, 72)}, index=idx)
+    Xt_mixed = FourierFeatures(
+        sp_list=[24, "col_sp", "D"], fourier_terms_list=[2, 2, 2]
+    ).fit_transform(df_mixed)
+    assert Xt_mixed.shape == (72, 12)
+    assert np.all(np.isfinite(Xt_mixed.to_numpy()))
