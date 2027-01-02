@@ -134,3 +134,21 @@ def test_nan_score_is_reported_as_failed():
     summary = forecaster.summary()
     assert summary["name"].iloc[0] == "good_blueprint"
     assert summary.loc[summary["name"] == "nan_blueprint", "score"].isna().all()
+
+@pytest.mark.skipif(
+    not run_test_for_class(AutoResearchForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_invalid_init_params_raise_value_error():
+    """Invalid estimator_info or description_method must raise ValueError."""
+    with pytest.raises(ValueError, match="estimator_info must be one of"):
+        AutoResearchForecaster(
+            cv=SingleWindowSplitter(fh=3),
+            estimator_info="invalid",
+        )
+
+    with pytest.raises(ValueError, match="description_method must be one of"):
+        AutoResearchForecaster(
+            cv=SingleWindowSplitter(fh=3),
+            description_method="invalid",
+        )
