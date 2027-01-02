@@ -4605,6 +4605,15 @@
         "bug",
         "maintenance"
       ]
+    },
+    {
+      "login": "ayush-syst",
+      "name": "Ayush Yadav",
+      "avatar_url": "https://avatars.githubusercontent.com/u/269085001?v=4",
+      "profile": "https://github.com/ayush-syst",
+      "contributions": [
+        "doc"
+      ]
     }
   ]
 }
