@@ -56,10 +56,8 @@ class SquaringResiduals(BaseForecaster):
     residual_forecaster : sktime forecaster, BaseForecaster descendant, optional
         Estimator which is fitted to the residuals of forecaster
         Default = NaiveForecaster()
-    initial_window : int, optional, default=2
+    initial_window : int, optional, default=5
         Size of initial_window to which forecaster is fitted
-    steps_ahead : int, optional, default=1
-        Steps ahead for which we predict the residuals
     strategy : str, optional, default='square'
         Function applied to the residuals
     distr : str, optional, default='norm'
