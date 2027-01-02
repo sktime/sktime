@@ -478,9 +478,9 @@ def test_subset_getitem():
 
     _assert_array_almost_equal(y_pred, y_pred_f_none)
     _assert_array_almost_equal(y_pred_f_before, y_pred_f_before_with_colon)
-    _assert_array_almost_equal(y_pred_f_before, y_pred_f_both[["y", "z"]])
+    _assert_array_almost_equal(y_pred_f_before[["y", "z"]], y_pred_f_both)
     _assert_array_almost_equal(y_pred_f_after_with_colon, y_pred_f_none[["x", "y"]])
-    _assert_array_almost_equal(y_pred_f_before_with_colon, y_pred_f_both[["y", "z"]])
+    _assert_array_almost_equal(y_pred_f_before_with_colon[["y", "z"]], y_pred_f_both)
 
 
 @pytest.mark.skipif(

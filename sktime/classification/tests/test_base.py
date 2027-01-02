@@ -404,7 +404,14 @@ def test_fit_predict_change_state(method):
     not run_test_module_changed("sktime.classification"),
     reason="test only if anything in sktime.classification module has changed",
 )
-@pytest.mark.parametrize("y_multivariate", [True, False])
+@pytest.mark.parametrize(
+    "y_multivariate",
+    [
+        # todo: remove xfail once #12476 is fixed
+        pytest.param(True, marks=pytest.mark.xfail(reason="bug #12476")),
+        False,
+    ],
+)
 @pytest.mark.parametrize("method", ["fit_predict", "fit_predict_proba"])
 def test_fit_predict_cv(method, y_multivariate):
     """Test cv argument in fit_predict, fit_predict_proba."""

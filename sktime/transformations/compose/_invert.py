@@ -168,6 +168,7 @@ class InvertTransform(_DelegatedTransformer):
         # ExponentTransformer skips fit
         params1 = {"transformer": ExponentTransformer()}
         # BoxCoxTransformer has fit
-        params2 = {"transformer": BoxCoxTransformer()}
+        # bounds ensure lambda > 0, otherwise the inverse can be undefined
+        params2 = {"transformer": BoxCoxTransformer(bounds=(0, 2))}
 
         return [params1, params2]

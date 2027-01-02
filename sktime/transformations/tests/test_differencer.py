@@ -25,8 +25,8 @@ lags_to_test = [1, 12, (3), [5], np.array([7]), (8, 3), [1, 12], np.array([5, 7,
 y_simple = pd.DataFrame({"a": [1, 3, -1.5, -7]})
 y_simple_expected_diff = {
     "drop_na": pd.DataFrame({"a": [2, -4.5, -5.5]}),
-    "keep_na": pd.DataFrame({"a": [np.nan, -4.5, -5.5]}),
-    "fill_zero": pd.DataFrame({"a": [0, -4.5, -5.5]}),
+    "keep_na": pd.DataFrame({"a": [np.nan, 2, -4.5, -5.5]}),
+    "fill_zero": pd.DataFrame({"a": [0, 2, -4.5, -5.5]}),
 }
 
 
