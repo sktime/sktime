@@ -58,7 +58,9 @@ class DegreeDayFeatures(BaseTransformer):
     strict : bool, default=False
         If True, raises when tmin > tmax; if False, auto-swaps those rows.
     keep_original_columns : bool, default=False
-        If True, appends features to X. If False, returns only features.
+        If True, appends features to X, replacing any overlapping generated
+        columns (``hdd``, ``cdd``, and ``tmean`` if ``return_tmean=True``).
+        If False, returns only features.
 
     Examples
     --------

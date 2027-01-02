@@ -210,15 +210,22 @@ def test_keep_original_columns_with_overlapping_column_names():
     assert out_mean["hdd"].tolist() == [15.0, 0.0]
     assert out_mean["cdd"].tolist() == [0.0, 15.0]
 
-    # Case 2: DataFrame with explicit tmax/tmin and an existing 'tmean' column
+    # Case 2: DataFrame with explicit tmax/tmin and existing overlapping columns
     X_mixed = pd.DataFrame(
-        {"tmax": [70.0, 80.0], "tmin": [50.0, 60.0], "tmean": [60.0, 70.0]},
+        {
+            "tmax": [70.0, 80.0],
+            "tmin": [50.0, 60.0],
+            "tmean": [999.0, 999.0],
+            "hdd": [999.0, 999.0],
+        },
         index=idx,
     )
     out_mixed = DegreeDayFeatures(
         tmax_col="tmax", tmin_col="tmin", keep_original_columns=True
     ).fit_transform(X_mixed)
     assert list(out_mixed.columns) == ["tmax", "tmin", "tmean", "hdd", "cdd"]
+    assert out_mixed["tmean"].tolist() == [60.0, 70.0]
+    assert out_mixed["hdd"].tolist() == [5.0, 0.0]
 
     # Case 3: pd.Series named 'tmean'
     s_mean = pd.Series([50.0, 80.0], index=idx, name="tmean")
