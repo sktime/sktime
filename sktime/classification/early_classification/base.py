@@ -601,6 +601,11 @@ class BaseEarlyClassifier(BaseEstimator):
         _check_convert_X_for_predict = BaseClassifier._check_convert_X_for_predict
         return _check_convert_X_for_predict(self, X)
 
+    def _align_X_columns(self, X):
+        """Order the columns of X as in fit, used in predict input checks."""
+        _align_X_columns = BaseClassifier._align_X_columns
+        return _align_X_columns(self, X)
+
     def _check_capabilities(self, X_metadata):
         """Check whether this classifier can handle the data characteristics.
 

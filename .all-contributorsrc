@@ -4605,6 +4605,16 @@
         "bug",
         "maintenance"
       ]
+    },
+        {
+      "login": "S-Shipra",
+      "name": "S-Shipra",
+      "avatar_url": "https://github.com/S-Shipra.png",
+      "profile": "https://github.com/S-Shipra",
+      "contributions": [
+        "code",
+        "bug"
+      ]
     }
   ]
 }
