@@ -190,7 +190,6 @@ def _twe_distance(
                     diag = up
                     left = m
         elif not has_holes:
-            row[1:] = 0.0
             prev_j0 = 1
             prev_j1 = y_size
             for i in range(1, x_size):
@@ -298,7 +297,7 @@ def _twe_distance(
                         left = m
                     else:
                         row[j] = 0.0
-                        left = np.inf if j == 1 else 0.0
+                        left = 0.0
                     prev_up = up
     else:
         if not use_bounds:
@@ -342,7 +341,6 @@ def _twe_distance(
                     diag = up
                     left = m
         elif not has_holes:
-            row[1:] = 0.0
             prev_j0 = 1
             prev_j1 = y_size
             for i in range(1, x_size):
@@ -470,7 +468,7 @@ def _twe_distance(
                         left = m
                     else:
                         row[j] = 0.0
-                        left = np.inf if j == 1 else 0.0
+                        left = 0.0
                     prev_up = up
 
     return row[y_size - 1]

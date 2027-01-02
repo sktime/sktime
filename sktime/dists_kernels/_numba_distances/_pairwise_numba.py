@@ -165,6 +165,11 @@ def _pairwise_dtw(
                 )
             out[i, j] = d
             out[j, i] = d
+        if not nobound:
+            for i in prange(x_size):
+                out[i, i] = _dtw_distance(
+                    x[i], x[i], row_start, row_end, bounding_matrix, has_holes
+                )
     else:
         total = x_size * y_size
         for idx in prange(total):
@@ -253,6 +258,11 @@ def _pairwise_ddtw(
                 )
             out[i, j] = d
             out[j, i] = d
+        if not nobound:
+            for i in prange(x_size):
+                out[i, i] = _dtw_distance(
+                    dx[i], dx[i], row_start, row_end, bounding_matrix, has_holes
+                )
     else:
         d_y0 = deriv_fn(y[0])
         if d_y0.shape[1] == 0:
@@ -313,6 +323,17 @@ def _pairwise_wdtw(
                 )
             out[i, j] = d
             out[j, i] = d
+        if not nobound:
+            for i in prange(x_size):
+                out[i, i] = _wdtw_distance(
+                    x[i],
+                    x[i],
+                    row_start,
+                    row_end,
+                    bounding_matrix,
+                    has_holes,
+                    weight_vector,
+                )
     else:
         total = x_size * y_size
         for idx in prange(total):
@@ -393,6 +414,17 @@ def _pairwise_wddtw(
                 )
             out[i, j] = d
             out[j, i] = d
+        if not nobound:
+            for i in prange(x_size):
+                out[i, i] = _wdtw_distance(
+                    dx[i],
+                    dx[i],
+                    row_start,
+                    row_end,
+                    bounding_matrix,
+                    has_holes,
+                    weight_vector,
+                )
     else:
         total = x_size * y_size
         for idx in prange(total):

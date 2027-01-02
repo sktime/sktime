@@ -142,7 +142,6 @@ def _msm_distance(
     x_row = x[0]
     prev_j0 = 1
     prev_j1 = y_size
-    first_bounded_row = True
     for i in range(1, x_size):
         xi = x_row[i]
         xp = x_row[i - 1]
@@ -156,6 +155,7 @@ def _msm_distance(
         col0 = col0 + c_col
         if not use_bounds:
             diag = col0 - c_col
+            row[0] = col0
             left = col0
             for j in range(1, y_size):
                 yj = y_row[j]
@@ -188,23 +188,20 @@ def _msm_distance(
                 j0 = 1
             j1 = row_end[i] if row_end[i] <= y_size else y_size
             if j0 >= j1:
-                if not first_bounded_row:
-                    for c_idx in range(prev_j0, prev_j1):
-                        row[c_idx] = 0.0
-                else:
-                    row[1:] = 0.0
-                    first_bounded_row = False
+                for c_idx in range(prev_j0, prev_j1):
+                    row[c_idx] = 0.0
+                row[0] = col0
                 prev_j0 = j0
                 prev_j1 = j1
                 continue
             diag = row[j0 - 1]
-            if not first_bounded_row and j0 > prev_j0:
+            if j0 > prev_j0:
                 for c_idx in range(prev_j0, j0):
                     row[c_idx] = 0.0
             if j1 < prev_j1:
                 for c_idx in range(j1, prev_j1):
                     row[c_idx] = 0.0
-            first_bounded_row = False
+            row[0] = col0
             left = col0 if j0 == 1 else 0.0
             for j in range(j0, j1):
                 yj = y_row[j]
@@ -238,14 +235,21 @@ def _msm_distance(
             if j0 < 1:
                 j0 = 1
             j1 = row_end[i] if row_end[i] <= y_size else y_size
+            if j0 >= j1:
+                for c_idx in range(prev_j0, prev_j1):
+                    row[c_idx] = 0.0
+                row[0] = col0
+                prev_j0 = j0
+                prev_j1 = j1
+                continue
             prev_up = row[j0 - 1]
-            if not first_bounded_row and j0 > prev_j0:
+            if j0 > prev_j0:
                 for c_idx in range(prev_j0, j0):
                     row[c_idx] = 0.0
             if j1 < prev_j1:
                 for c_idx in range(j1, prev_j1):
                     row[c_idx] = 0.0
-            first_bounded_row = False
+            row[0] = col0
             left = col0 if j0 == 1 else 0.0
             for j in range(j0, j1):
                 up = row[j]
@@ -319,6 +323,7 @@ def _msm_distance_nobound(x: np.ndarray, y: np.ndarray, c: float) -> float:
         c_col = c if (dx0 * dxp <= 0.0) else (c + dm0)
         diag = col0
         col0 = col0 + c_col
+        row[0] = col0
         left = col0
         for j in range(1, y_size):
             yj = y_row[j]

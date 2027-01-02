@@ -254,17 +254,18 @@ class _EdrDistance(NumbaDistance):
         if epsilon is not None and not isinstance(epsilon, float):
             raise ValueError("The value of epsilon must be a float.")
 
-        if _arrays_equal_2d(x, y):
-            return np.float64(0.0)
-
         _eps = max(np.std(x), np.std(y)) / 4 if epsilon is None else epsilon
 
         if window is None and itakura_max_slope is None and bounding_matrix is None:
+            if _arrays_equal_2d(x, y):
+                return np.float64(0.0)
             return _edr_distance_nobound(x, y, _eps)
 
         _bm, _rs, _re, _hh = resolve_bounding_spec(
             x, y, window, itakura_max_slope, bounding_matrix
         )
+        if _arrays_equal_2d(x, y):
+            return np.float64(0.0)
         return _edr_distance(x, y, _rs, _re, _bm, _hh, _eps)
 
     def pairwise_distance(

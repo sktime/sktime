@@ -124,13 +124,25 @@ def _lcss_distance(
                     left = val
         elif not has_holes:
             use_fast_sq = can_sq and eps_sq > 1e-12
+            prev_j0 = 0
+            prev_j1 = 0
             for i in range(x_size):
                 xi = x0[i]
                 j0 = row_start[i]
                 j1 = row_end[i] if row_end[i] <= y_size else y_size
                 if j0 >= j1:
+                    for c_idx in range(prev_j0 + 1, prev_j1 + 1):
+                        row[c_idx] = 0.0
+                    prev_j0 = y_size + 1
+                    prev_j1 = 0
                     continue
                 diag = row[j0]
+                if j0 > prev_j0:
+                    for c_idx in range(prev_j0 + 1, j0 + 1):
+                        row[c_idx] = 0.0
+                if j1 < prev_j1:
+                    for c_idx in range(j1 + 1, prev_j1 + 1):
+                        row[c_idx] = 0.0
                 left = 0.0
                 if use_fast_sq:
                     for j in range(j0, j1):
@@ -139,7 +151,12 @@ def _lcss_distance(
                         dsq = diff * diff
                         m = left if left > up else up
                         cand = diag + 1.0
-                        val = cand if dsq < eps_sq else m
+                        if dsq < eps_sq - eps_tol:
+                            val = cand
+                        elif dsq > eps_sq + eps_tol:
+                            val = m
+                        else:
+                            val = cand if np.sqrt(dsq) <= epsilon else m
                         row[j + 1] = val
                         diag = up
                         left = val
@@ -160,6 +177,8 @@ def _lcss_distance(
                         row[j + 1] = val
                         diag = up
                         left = val
+                prev_j0 = j0
+                prev_j1 = j1
         else:
             for i in range(x_size):
                 xi = x0[i]
@@ -222,12 +241,24 @@ def _lcss_distance(
                     diag = up
                     left = val
         elif not has_holes:
+            prev_j0 = 0
+            prev_j1 = 0
             for i in range(x_size):
                 j0 = row_start[i]
-                j1 = row_end[i]
+                j1 = row_end[i] if row_end[i] <= y_size else y_size
                 if j0 >= j1:
+                    for c_idx in range(prev_j0 + 1, prev_j1 + 1):
+                        row[c_idx] = 0.0
+                    prev_j0 = y_size + 1
+                    prev_j1 = 0
                     continue
                 diag = row[j0]
+                if j0 > prev_j0:
+                    for c_idx in range(prev_j0 + 1, j0 + 1):
+                        row[c_idx] = 0.0
+                if j1 < prev_j1:
+                    for c_idx in range(j1 + 1, prev_j1 + 1):
+                        row[c_idx] = 0.0
                 left = 0.0
                 for j in range(j0, j1):
                     up = row[j + 1]
@@ -247,6 +278,8 @@ def _lcss_distance(
                     row[j + 1] = val
                     diag = up
                     left = val
+                prev_j0 = j0
+                prev_j1 = j1
         else:
             for i in range(x_size):
                 j0 = row_start[i]
@@ -319,7 +352,12 @@ def _lcss_distance_nobound(x: np.ndarray, y: np.ndarray, epsilon: float) -> floa
                     dsq = diff * diff
                     m = left if left > up else up
                     cand = diag + 1.0
-                    val = cand if dsq < eps_sq else m
+                    if dsq < eps_sq - eps_tol:
+                        val = cand
+                    elif dsq > eps_sq + eps_tol:
+                        val = m
+                    else:
+                        val = cand if np.sqrt(dsq) <= epsilon else m
                     row[j + 1] = val
                     diag = up
                     left = val

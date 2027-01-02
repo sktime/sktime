@@ -323,7 +323,6 @@ class _WddtwDistance(NumbaDistance):
             is_no_python_compiled_callable,
         )
         from sktime.dists_kernels._numba_distances._pairwise_numba import (
-            _apply_derivative_batch,
             _average_of_slope_batch,
             _pairwise_wdtw,
         )
@@ -359,21 +358,64 @@ class _WddtwDistance(NumbaDistance):
             _re = np.empty(0, dtype=np.int64)
             _hh = False
 
-        dx = (
-            _average_of_slope_batch(x)
-            if use_default
-            else _apply_derivative_batch(x, compute_derivative)
-        )
-        if dx.shape[2] == 0:
-            return np.zeros((x.shape[0], y.shape[0]), dtype=np.float64)
-        if symmetric:
-            dy = dx
-        else:
-            dy = (
-                _average_of_slope_batch(y)
-                if use_default
-                else _apply_derivative_batch(y, compute_derivative)
-            )
+        if use_default:
+            dx = _average_of_slope_batch(x)
+            if dx.shape[2] == 0:
+                return np.zeros((x.shape[0], y.shape[0]), dtype=np.float64)
+            dy = dx if symmetric else _average_of_slope_batch(y)
             if dy.shape[2] == 0:
                 return np.zeros((x.shape[0], y.shape[0]), dtype=np.float64)
-        return _pairwise_wdtw(dx, dy, symmetric, _rs, _re, _bm, _hh, g)
+            return _pairwise_wdtw(dx, dy, symmetric, _rs, _re, _bm, _hh, g)
+
+        dx_list = [compute_derivative(x[i]) for i in range(x.shape[0])]
+        dy_list = (
+            dx_list
+            if symmetric
+            else [compute_derivative(y[j]) for j in range(y.shape[0])]
+        )
+        if len(dx_list) == 0 or len(dy_list) == 0:
+            return np.zeros((x.shape[0], y.shape[0]), dtype=np.float64)
+
+        first_shape = dx_list[0].shape
+        if all(a.shape == first_shape for a in dx_list) and all(
+            a.shape == first_shape for a in dy_list
+        ):
+            if first_shape[1] == 0:
+                return np.zeros((x.shape[0], y.shape[0]), dtype=np.float64)
+            dx = np.stack(dx_list, axis=0)
+            dy = dx if symmetric else np.stack(dy_list, axis=0)
+            return _pairwise_wdtw(dx, dy, symmetric, _rs, _re, _bm, _hh, g)
+
+        from sktime.dists_kernels._numba_distances._wdtw_numba import (
+            _compute_weight_vector,
+            _wdtw_distance,
+            _wdtw_distance_nobound,
+        )
+
+        nobound = _rs.shape[0] == 0
+        nx, ny = x.shape[0], y.shape[0]
+        out = np.zeros((nx, ny), dtype=np.float64)
+        for i in range(nx):
+            dxi = dx_list[i]
+            j_start = i if symmetric else 0
+            for j in range(j_start, ny):
+                dyj = dy_list[j]
+                if dxi.shape[1] == 0 or dyj.shape[1] == 0:
+                    d = 0.0
+                else:
+                    wv = _compute_weight_vector(max(dxi.shape[1], dyj.shape[1]), g)
+                    if nobound:
+                        d = float(_wdtw_distance_nobound(dxi, dyj, wv))
+                    elif dxi.shape[1] == _bm.shape[0] and dyj.shape[1] == _bm.shape[1]:
+                        d = float(_wdtw_distance(dxi, dyj, _rs, _re, _bm, _hh, wv))
+                    else:
+                        bm_sub = np.asarray(_bm[: dxi.shape[1], : dyj.shape[1]])
+                        rs_sub = np.zeros(dxi.shape[1], dtype=np.int64)
+                        re_sub = np.full(dxi.shape[1], dyj.shape[1], dtype=np.int64)
+                        d = float(
+                            _wdtw_distance(dxi, dyj, rs_sub, re_sub, bm_sub, True, wv)
+                        )
+                out[i, j] = d
+                if symmetric:
+                    out[j, i] = d
+        return out

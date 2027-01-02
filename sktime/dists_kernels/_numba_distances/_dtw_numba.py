@@ -144,11 +144,30 @@ def _dtw_distance(
                 prev_j0 = j0
                 prev_j1 = j1
         else:
+            prev_j0 = 0
+            prev_j1 = 0
             for i in range(x_size):
                 xi = x0[i]
                 j0 = row_start[i]
                 j1 = row_end[i] if row_end[i] <= y_size else y_size
                 prev_up = row[j0] if j0 <= y_size else np.inf
+                if j0 >= j1:
+                    s_clr = prev_j0 + 1 if prev_j0 > 0 else 1
+                    e_clr = prev_j1 + 1 if prev_j1 <= y_size else y_size + 1
+                    for c_idx in range(s_clr, e_clr):
+                        row[c_idx] = np.inf
+                    row[0] = np.inf
+                    prev_j0 = y_size + 1
+                    prev_j1 = 0
+                    continue
+                if j0 > prev_j0:
+                    s_clr = prev_j0 + 1 if prev_j0 > 0 else 1
+                    for c_idx in range(s_clr, j0 + 1):
+                        row[c_idx] = np.inf
+                if j1 < prev_j1:
+                    s_clr = j1 + 1 if j1 > 0 else 1
+                    for c_idx in range(s_clr, prev_j1 + 1):
+                        row[c_idx] = np.inf
                 row[0] = np.inf
                 left = np.inf
                 for j in range(j0, j1):
@@ -166,6 +185,8 @@ def _dtw_distance(
                         row[j + 1] = np.inf
                         left = np.inf
                     prev_up = up
+                prev_j0 = j0
+                prev_j1 = j1
     else:
         if not use_bounds:
             for i in range(x_size):
@@ -228,10 +249,29 @@ def _dtw_distance(
                 prev_j0 = j0
                 prev_j1 = j1
         else:
+            prev_j0 = 0
+            prev_j1 = 0
             for i in range(x_size):
                 j0 = row_start[i]
                 j1 = row_end[i] if row_end[i] <= y_size else y_size
                 prev_up = row[j0] if j0 <= y_size else np.inf
+                if j0 >= j1:
+                    s_clr = prev_j0 + 1 if prev_j0 > 0 else 1
+                    e_clr = prev_j1 + 1 if prev_j1 <= y_size else y_size + 1
+                    for c_idx in range(s_clr, e_clr):
+                        row[c_idx] = np.inf
+                    row[0] = np.inf
+                    prev_j0 = y_size + 1
+                    prev_j1 = 0
+                    continue
+                if j0 > prev_j0:
+                    s_clr = prev_j0 + 1 if prev_j0 > 0 else 1
+                    for c_idx in range(s_clr, j0 + 1):
+                        row[c_idx] = np.inf
+                if j1 < prev_j1:
+                    s_clr = j1 + 1 if j1 > 0 else 1
+                    for c_idx in range(s_clr, prev_j1 + 1):
+                        row[c_idx] = np.inf
                 row[0] = np.inf
                 left = np.inf
                 for j in range(j0, j1):
@@ -252,6 +292,8 @@ def _dtw_distance(
                         row[j + 1] = np.inf
                         left = np.inf
                     prev_up = up
+                prev_j0 = j0
+                prev_j1 = j1
 
     return row[y_size]
 

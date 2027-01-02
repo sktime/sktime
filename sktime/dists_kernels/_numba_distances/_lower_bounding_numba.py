@@ -142,22 +142,13 @@ def sakoe_chiba(x: np.ndarray, y: np.ndarray, window: float) -> np.ndarray:
     x_size = x.shape[1]
     y_size = y.shape[1]
     bounding_matrix = np.full((x_size, y_size), np.inf)
-    sakoe_chiba_window_radius = ((x_size / 100) * window) * 100
+    if x_size == 0 or y_size == 0:
+        return bounding_matrix
 
-    x_upper_line_values = np.interp(
-        list(range(x_size)),
-        [0, x_size - 1],
-        [0 - sakoe_chiba_window_radius, y_size - sakoe_chiba_window_radius - 1],
-    )
-    x_lower_line_values = np.interp(
-        list(range(x_size)),
-        [0, x_size - 1],
-        [0 + sakoe_chiba_window_radius, y_size + sakoe_chiba_window_radius - 1],
-    )
-
-    bounding_matrix = create_shape_on_matrix(
-        bounding_matrix, x_upper_line_values, x_lower_line_values
-    )
+    row_start, row_end = _sakoe_chiba_bounds(x_size, y_size, window)
+    for i in range(x_size):
+        for j in range(row_start[i], row_end[i]):
+            bounding_matrix[i, j] = 0.0
 
     return bounding_matrix
 

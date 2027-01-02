@@ -1879,6 +1879,13 @@ def twe_alignment_path(
     )
 
 
+def _resolve_builtin_dist_instance(metric):
+    """Return built-in NumbaDistance instance without invoking custom factories."""
+    if not isinstance(metric, (str, NumbaDistance)):
+        return None
+    return _resolve_dist_instance(metric, None, None, _METRIC_INFOS)
+
+
 def distance(
     x: np.ndarray,
     y: np.ndarray,
@@ -1962,7 +1969,7 @@ def distance(
     _x = to_numba_timeseries(x)
     _y = to_numba_timeseries(y)
 
-    _dist_instance = _resolve_dist_instance(metric, _x, _y, _METRIC_INFOS, **kwargs)
+    _dist_instance = _resolve_builtin_dist_instance(metric)
     if (
         _dist_instance is not None
         and hasattr(_dist_instance, "distance")
@@ -2156,9 +2163,7 @@ def pairwise_distance(
         y = x
     _y = _make_3d_series(y)
     symmetric = np.array_equal(_x, _y)
-    _dist_instance = _resolve_dist_instance(
-        metric, _x[0], _y[0], _METRIC_INFOS, **kwargs
-    )
+    _dist_instance = _resolve_builtin_dist_instance(metric)
     if (
         _dist_instance is not None
         and hasattr(_dist_instance, "pairwise_distance")
