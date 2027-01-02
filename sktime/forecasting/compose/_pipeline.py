@@ -1260,6 +1260,15 @@ class TransformedTargetForecaster(_Pipeline):
         pred_int_transformed = self._get_inverse_transform(
             self.transformers_pre_, pred_int, mode="proba"
         )
+        # A decreasing inverse transform exchanges the interval endpoints.
+        for variable, coverage in pred_int_transformed.columns.droplevel(-1).unique():
+            lower_col = (variable, coverage, "lower")
+            upper_col = (variable, coverage, "upper")
+            lower = pred_int_transformed[lower_col].copy()
+            upper = pred_int_transformed[upper_col].copy()
+            inverted = lower > upper
+            pred_int_transformed[lower_col] = lower.where(~inverted, upper)
+            pred_int_transformed[upper_col] = upper.where(~inverted, lower)
         return pred_int_transformed
 
     def _predict_var(self, fh=None, X=None, cov=False):
