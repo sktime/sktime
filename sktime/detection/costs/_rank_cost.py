@@ -37,14 +37,13 @@ def _compute_ranks_and_pinv_cdf_cov(X):
         upper = np.searchsorted(X_sorted[:, col], X[:, col], side="right")
         data_ranks[:, col] = (lower + upper) / 2.0
 
-    cdf_values = data_ranks / n_samples
-    centered_cdf = cdf_values - 0.5
+    centered_data_ranks = data_ranks - (n_samples + 1) / 2.0
+    centered_cdf = centered_data_ranks / n_samples
 
     cdf_cov = 4.0 * (centered_cdf.T @ centered_cdf) / n_samples
     cdf_cov = cdf_cov.reshape(n_variables, n_variables)
     pinv_cdf_cov = pinvh(cdf_cov)
 
-    centered_data_ranks = data_ranks - (n_samples + 1) / 2.0
     return centered_data_ranks, pinv_cdf_cov
 
 
@@ -74,9 +73,9 @@ class RankCost(BaseCost):
     ...               [10., 5.], [12., 6.], [10., 6.], [12., 5.]])
     >>> cost = RankCost()
     >>> cost.evaluate(X, [[0, 4], [4, 8], [1, 5]]).round(2)
-    array([[-3.37],
-           [-3.37],
-           [-0.84]])
+    array([[-3.56],
+           [-3.56],
+           [-0.89]])
 
     The cost is based on rank statistics and is therefore distribution free.
     The first two intervals each cover a homogeneous part of the series and
