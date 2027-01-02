@@ -387,7 +387,9 @@ def _infer_common_freq(index: pd.MultiIndex) -> str | None:
             "series. Use `freq` to specify the frequency."
         )
     # multiple of 10, so that business days count as coarser than calendar days
-    return max(common_freqs, key=lambda freq: times[0] + 10 * to_offset(freq))
+    # fixed date, as adding to times[0] could go past the last possible timestamp
+    start = pd.Timestamp("2000-01-01")
+    return max(common_freqs, key=lambda freq: start + 10 * to_offset(freq))
 
 
 def _is_on_grid(times: pd.DatetimeIndex, freq: str) -> bool:
