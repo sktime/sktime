@@ -16,11 +16,10 @@ def test_readme_example():
 
     from sktime.libs.vmdpy import VMD
 
-    # Time Domain 0 to T
+    # Sample one second at 1000 Hz
     T = 1000
-    fs = 1 / T
-    t = np.arange(1, T + 1) / T
-    freqs = 2 * np.pi * (t - 0.5 - fs) / (fs)  # noqa: F841
+    sampling_rate_hz = 1000
+    t = np.arange(1, T + 1) / sampling_rate_hz
 
     # center frequencies of components
     f_1 = 2
@@ -62,3 +61,21 @@ def test_readme_example():
     plt.xlabel("time (s)")
     plt.legend(["Mode %d" % m_i for m_i in range(u.shape[0])])
     plt.tight_layout()
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed("sktime.libs.vmdpy"),
+    reason="skip test if module not changed",
+)
+def test_center_frequency_in_hz():
+    """Recover a known frequency from the last row of omega."""
+    import numpy as np
+
+    from sktime.libs.vmdpy import VMD
+
+    sampling_rate_hz = 1024
+    t = np.arange(2 * sampling_rate_hz) / sampling_rate_hz
+    signal = np.cos(2 * np.pi * 64 * t)
+    _, _, omega = VMD(signal, alpha=2000, tau=0, K=1, DC=0, init=1, tol=1e-7)
+
+    np.testing.assert_allclose(omega[-1] * sampling_rate_hz, [64], atol=1)
