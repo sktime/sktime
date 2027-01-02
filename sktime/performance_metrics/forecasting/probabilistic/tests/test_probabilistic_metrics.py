@@ -532,5 +532,5 @@ def test_probabilistic_metrics_nan_skip_and_integer_dtypes():
     assert np.isclose(ConstraintViolation()(y_t_u8, y_p_u8), 2.0)
     np.testing.assert_allclose(
         ConstraintViolation().evaluate_by_index(y_t_u8, y_p_u8).to_numpy(),
-        [[2.0], [1.0]],
+        [2.0, 2.0],
     )
