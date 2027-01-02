@@ -2,6 +2,8 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 """Mean absolute error percentage (MAE%) forecasting error metric."""
 
+import pandas as pd
+
 from sktime.performance_metrics.forecasting._base import BaseForecastingErrorMetricFunc
 
 
@@ -40,7 +42,9 @@ class MeanAbsoluteErrorPercentage(BaseForecastingErrorMetricFunc):
     :math:`n \cdot \text{MAE\%} - (n - 1) \cdot \text{MAE\%}_{-i}`,
     where :math:`\text{MAE\%}_{-i}` is MAE% computed with the
     :math:`i`-th time index removed, for all time indices
-    :math:`t_1, \dots, t_n` in the input.
+    :math:`t_1, \dots, t_n` in the input. For a single observation (:math:`n = 1`),
+    where leave-one-out jackknife pseudo-values are undefined, it returns the
+    pointwise error ratio :math:`\frac{|y_1 - \widehat{y}_1|}{|y_1|}`.
 
     Parameters
     ----------
@@ -170,10 +174,35 @@ class MeanAbsoluteErrorPercentage(BaseForecastingErrorMetricFunc):
             * pd.DataFrame if self.multioutput="raw_values";
               index and columns equal to those of y_true;
               i,j-th entry is metric at time i, at variable j.
+            * For ``n == 1``, returns the weighted pointwise error ratio
+              because leave-one-out jackknife pseudo-values are undefined.
         """
-        abs_err = (y_true - y_pred).abs()
+        n = y_true.shape[0]
+        if n == 1:
+            def _widen_int_cols(df):
+                cols = {}
+                for col in df.columns:
+                    dtype = df[col].dtype
+                    if (
+                        pd.api.types.is_integer_dtype(dtype)
+                        and getattr(dtype, "itemsize", 8) < 8
+                    ):
+                        cols[col] = (
+                            "Int64"
+                            if isinstance(dtype, pd.api.extensions.ExtensionDtype)
+                            else "int64"
+                        )
+                return df.astype(cols) if cols else df
 
-        n = abs_err.shape[0]
+            yt = _widen_int_cols(y_true)
+            yp = _widen_int_cols(y_pred)
+            num = (yt - yp).astype(float).abs()
+            den = y_true.astype(float).abs()
+            pseudo_values = num / den
+            pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
+            return self._handle_multioutput(pseudo_values, self.multioutput)
+
+        abs_err = (y_true - y_pred).abs()
 
         num_mean = abs_err.mean()
         denom_mean = y_true.mean()
