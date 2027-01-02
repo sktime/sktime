@@ -56,7 +56,10 @@ State:
 __author__ = ["mloning", "RNKuhns", "fkiraly"]
 __all__ = ["BaseEstimator", "BaseObject"]
 
+from collections.abc import Callable
 from copy import deepcopy
+from functools import wraps
+from time import perf_counter_ns
 
 from skbase.base import BaseEstimator as _BaseEstimator
 from skbase.base import BaseObject as _BaseObject
@@ -72,6 +75,19 @@ SERIALIZATION_FORMATS = {
     "pickle",
     "cloudpickle",
 }
+
+
+def _timed_fit(method: Callable) -> Callable:
+    """Record the duration of a successful fit in whole milliseconds."""
+
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        start = perf_counter_ns()
+        result = method(self, *args, **kwargs)
+        self.fit_time_ = (perf_counter_ns() - start) // 1_000_000
+        return result
+
+    return wrapper
 
 
 class BaseObject(_HTMLDocumentationLinkMixin, _BaseObject):

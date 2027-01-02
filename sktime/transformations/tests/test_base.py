@@ -12,6 +12,7 @@ __author__ = ["fkiraly"]
 __all__ = []
 
 from inspect import isclass
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -46,6 +47,47 @@ from sktime.utils.parallel import _get_parallel_test_fixtures
 
 # list of parallelization backends to test
 BACKENDS = _get_parallel_test_fixtures("config")
+
+
+@pytest.mark.parametrize("cls", [ExponentTransformer, BoxCoxTransformer])
+def test_transformer_fit_time(cls):
+    """Both empty and learned fits record milliseconds without timing transform."""
+    X = pd.Series([1.0, 2.0, 3.0, 4.0])
+    transformer = cls()
+    assert transformer.fit_time_ == 0
+    with patch("sktime.base._base.perf_counter_ns", side_effect=[0, 12_000_000]):
+        assert transformer.fit(X) is transformer
+    assert transformer.fit_time_ == 12
+    assert transformer.get_fitted_params()["fit_time"] == 12
+
+    transformer.transform(X)
+    assert transformer.fit_time_ == 12
+    with patch("sktime.base._base.perf_counter_ns", side_effect=[0, 3_000_000]):
+        transformer.fit_transform(X)
+    assert transformer.fit_time_ == 3
+    transformer.reset()
+    assert transformer.fit_time_ == 0
+
+
+def test_vectorized_fit_time():
+    """Expose the overall fit time alongside the individual column timings."""
+    X = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [2.0, 3.0, 5.0]})
+    transformer = BoxCoxTransformer().fit(X)
+    for deep in (True, False):
+        params = transformer.get_fitted_params(deep=deep)
+        assert params["fit_time"] == transformer.fit_time_
+        assert sum(key.endswith("__fit_time") for key in params) == 2
+
+
+def test_failed_fit_does_not_record_duration():
+    """A failed refit discards the previous fit time on reset."""
+    transformer = BoxCoxTransformer()
+    with patch("sktime.base._base.perf_counter_ns", side_effect=[0, 4_000_000]):
+        transformer.fit(pd.Series([1.0, 2.0, 3.0, 4.0]))
+    assert transformer.fit_time_ == 4
+    with pytest.raises(ValueError, match="requires .*X"):
+        transformer.fit(None)
+    assert transformer.fit_time_ == 0
 
 
 def inner_X_scitypes(est):
