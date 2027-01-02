@@ -156,13 +156,19 @@ class ProbabilityThresholdEarlyClassifier(BaseClassifier):
         return self
 
     def _predict(self, X) -> np.ndarray:
+        preds = self._select_classes(self._predict_proba(X))
+        return np.array([self.classes_[i] for i in preds])
+
+    def _select_classes(self, probabilities) -> list[int]:
+        """Select row maxima, breaking ties in row order for reproducibility."""
         rng = check_random_state(self.random_state)
-        return np.array(
-            [
-                self.classes_[int(rng.choice(np.flatnonzero(prob == prob.max())))]
-                for prob in self._predict_proba(X)
-            ]
-        )
+        probabilities = np.asarray(probabilities)
+        maxima = probabilities == probabilities.max(axis=1, keepdims=True)
+        preds = maxima.argmax(axis=1).tolist()
+        # Keep the original error on rows without a maximum (e.g. NaN).
+        for i in np.flatnonzero(np.count_nonzero(maxima, axis=1) != 1):
+            preds[i] = int(rng.choice(np.flatnonzero(maxima[i])))
+        return preds
 
     def _predict_proba(self, X) -> np.ndarray:
         _, _, series_length = X.shape
@@ -232,12 +238,7 @@ class ProbabilityThresholdEarlyClassifier(BaseClassifier):
         if idx == len(self._classification_points) - 1:
             return [True for _ in range(n_instances)], None
 
-        # find predicted class for each instance
-        rng = check_random_state(self.random_state)
-        preds = [
-            int(rng.choice(np.flatnonzero(prob == prob.max())))
-            for prob in X_probabilities
-        ]
+        preds = self._select_classes(X_probabilities)
 
         # make a decision based on probability threshold, record consecutive class
         # decisions
