@@ -416,6 +416,11 @@ class MCRecursiveProbaReductionForecaster(BaseProbaForecaster, _ReducerMixin):
         -------
         self : reference to self
         """
+        # the fitted estimator expects the column order seen in fit
+        y = y[self._cur_y.columns]
+        if X is not None and self._cur_X is not None:
+            X = X[self._cur_X.columns]
+
         # explicit, since the base class comes before _ReducerMixin in the MRO
         self._append_fit_data(y, X)
         if update_params and self.get_config()["remember_data"]:
