@@ -53,7 +53,9 @@ def _make_hierarchical(
     Returns
     -------
     pd.DataFrame
-        hierarchical mtype dataframe
+        Hierarchical mtype dataframe.
+        For datetime indices, use ``df.index.levels[-1].freq`` for the frequency.
+        ``df.index.get_level_values(-1)`` repeats dates across groups.
     """
     levels = [
         [f"h{i}_{j}" for j in range(hierarchy_levels[i])]
@@ -61,8 +63,8 @@ def _make_hierarchical(
     ]
     level_names = [f"h{i}" for i in range(len(hierarchy_levels))]
     rng = check_random_state(random_state)
+    time_index = _make_index(max_timepoints, index_type)
     if min_timepoints == max_timepoints:
-        time_index = _make_index(max_timepoints, index_type)
         index = pd.MultiIndex.from_product(
             levels + [time_index], names=level_names + ["time"]
         )
@@ -70,16 +72,19 @@ def _make_hierarchical(
         df_list = []
         for levels_tuple in product(*levels):
             n_timepoints = rng.randint(low=min_timepoints, high=max_timepoints)
-            if same_cutoff:
-                time_index = _make_index(max_timepoints, index_type)[-n_timepoints:]
-            else:
-                time_index = _make_index(n_timepoints, index_type)
             d = dict(zip(level_names, levels_tuple))
-            d["time"] = time_index
+            if same_cutoff:
+                d["time"] = time_index[-n_timepoints:]
+            else:
+                d["time"] = time_index[:n_timepoints]
             df_list.append(pd.DataFrame(d))
         index = pd.MultiIndex.from_frame(
             pd.concat(df_list), names=level_names + ["time"]
         )
+        # from_frame drops the frequency of the datetime level.
+        if isinstance(time_index, pd.DatetimeIndex):
+            dates = pd.DatetimeIndex(index.levels[-1], freq=time_index.freq)
+            index = index.set_levels(dates, level=-1)
 
     total_time_points = len(index)
     data = rng.normal(size=(total_time_points, n_columns))
