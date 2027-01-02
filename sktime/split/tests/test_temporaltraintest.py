@@ -154,3 +154,50 @@ def test_temporal_train_test_split_hierarchical():
     # put the last 20 indices of the hierarchical data frame in test
     assert len(y_train.index.get_level_values(-1).unique()) == 9
     assert len(y_test.index.get_level_values(-1).unique()) == 3
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "train_size, test_size, anchor, expected_train, expected_test",
+    [
+        (0, 3, "end", [], [7, 8, 9]),
+        (4, 0, "end", [6, 7, 8, 9], []),
+        (0, 0, "end", [], []),
+        (0, 3, "start", [], [0, 1, 2]),
+        (4, 0, "start", [0, 1, 2, 3], []),
+        (0, 0, "start", [], []),
+    ],
+)
+def test_temporal_train_test_split_zero_sizes(
+    train_size, test_size, anchor, expected_train, expected_test
+):
+    """Test zero test_size and train_size across start and end anchors."""
+    y_arr = np.arange(10)
+    tr, te = next(
+        TemporalTrainTestSplitter(
+            train_size=train_size, test_size=test_size, anchor=anchor
+        ).split(y_arr)
+    )
+    np.testing.assert_array_equal(tr, np.array(expected_train, dtype=int))
+    np.testing.assert_array_equal(te, np.array(expected_test, dtype=int))
+
+
+@pytest.mark.skipif(
+    not run_test_for_class([TemporalTrainTestSplitter, temporal_train_test_split]),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("zero", [0, 0.0])
+def test_temporal_train_test_split_fn_zero_sizes(zero):
+    """Test temporal_train_test_split with zero int and float sizes."""
+    y = pd.Series(np.arange(10))
+
+    y_train, y_test = temporal_train_test_split(y, test_size=zero)
+    pd.testing.assert_series_equal(y_train, y)
+    assert len(y_test) == 0
+
+    y_train, y_test = temporal_train_test_split(y, train_size=zero)
+    assert len(y_train) == 0
+    pd.testing.assert_series_equal(y_test, y)
