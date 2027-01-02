@@ -24,7 +24,11 @@ from sktime.forecasting.compose import (
     RecursiveTabularRegressionForecaster,
     make_reduction,
 )
-from sktime.forecasting.compose._reduce import _DirectReducer, _RecursiveReducer
+from sktime.forecasting.compose._reduce import (
+    _DirectReducer,
+    _RecursiveReducer,
+    _slice_global_direct_horizon,
+)
 from sktime.performance_metrics.forecasting import mean_absolute_percentage_error
 from sktime.split import temporal_train_test_split
 from sktime.tests.test_switch import run_test_for_class
@@ -463,3 +467,163 @@ def test_global_reduction_nan_inf_returns_nan(invalid_val, forecaster_cls):
     reducer._cur_y.iloc[-1, 0] = invalid_val
     res_invalid = reducer.predict(fh=fh)
     assert res_invalid.isna().all().all()
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DirectTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize(
+    "windows_identical,expected_counts", [(True, [3, 3]), (False, [7, 3])]
+)
+def test_direct_global_horizon_alignment_and_windows_identical(
+    windows_identical, expected_counts
+):
+    """Test horizon target alignment and windows_identical for global direct."""
+    y = pd.DataFrame({"y": np.arange(10, dtype=float)})
+    forecaster = make_reduction(
+        LinearRegression(),
+        window_length=3,
+        strategy="direct",
+        pooling="global",
+        windows_identical=windows_identical,
+    ).fit(y, fh=[1, 5])
+
+    yt, Xt = forecaster._transform(y)
+    max_horizon = 5 if windows_identical else None
+    for horizon, expected in zip([1, 5], expected_counts):
+        Xt_cut, yt_cut = _slice_global_direct_horizon(
+            Xt, yt, horizon=horizon, max_horizon=max_horizon
+        )
+        assert len(Xt_cut) == expected
+        assert len(yt_cut) == expected
+
+    np.testing.assert_allclose(
+        forecaster.predict().to_numpy().ravel(), [10.0, 14.0], atol=1e-10
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(DirectTabularRegressionForecaster),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+def test_direct_global_matches_local_univariate():
+    """Verify global direct tabular reduction matches local on univariate data."""
+    y = load_airline().iloc[:-12]
+    fh = list(range(1, 13))
+
+    f_local = make_reduction(
+        LinearRegression(), window_length=12, strategy="direct", pooling="local"
+    ).fit(y, fh=fh)
+    f_global = make_reduction(
+        LinearRegression(), window_length=12, strategy="direct", pooling="global"
+    ).fit(y, fh=fh)
+
+    np.testing.assert_allclose(
+        f_global.predict(fh=fh).to_numpy().ravel(),
+        f_local.predict(fh=fh).to_numpy().ravel(),
+        atol=1e-10,
+    )
+
+
+@pytest.mark.parametrize("max_horizon", [None, 2])
+def test_slice_global_direct_horizon_interleaved_panel(max_horizon):
+    """Ensure interleaved panel rows pair features and targets within each series."""
+    idx = pd.MultiIndex.from_tuples(
+        [
+            ("A", 0),
+            ("B", 0),
+            ("A", 1),
+            ("B", 1),
+            ("A", 2),
+            ("A", 3),
+            ("B", 2),
+            ("B", 3),
+        ],
+        names=["series", "time"],
+    )
+    Xt = pd.DataFrame({"x": np.arange(len(idx), dtype=float)}, index=idx)
+    yt = pd.DataFrame({"y": np.arange(len(idx), dtype=float)}, index=idx)
+
+    Xt_cut, yt_cut = _slice_global_direct_horizon(
+        Xt, yt, horizon=2, max_horizon=max_horizon
+    )
+    assert len(Xt_cut) == len(yt_cut) == 6
+    assert list(Xt_cut.index.get_level_values("series")) == list(
+        yt_cut.index.get_level_values("series")
+    )
+    assert list(Xt_cut.index.get_level_values("time") + 1) == list(
+        yt_cut.index.get_level_values("time")
+    )
+
+
+@pytest.mark.skipif(
+    not run_test_for_class(
+        [DirectTabularRegressionForecaster, RecursiveTabularRegressionForecaster]
+    ),
+    reason="run test only if softdeps are present and incrementally (if requested)",
+)
+@pytest.mark.parametrize("strategy", ["recursive", "direct"])
+@pytest.mark.parametrize("windows_identical", [True, False])
+def test_global_fit_with_extra_X_timestamps(strategy, windows_identical):
+    """Ensure extra exogenous timestamps outside y do not misalign or break fit."""
+    idx_y = pd.MultiIndex.from_product([["A", "B"], range(10)], names=["series", "t"])
+    idx_X = pd.MultiIndex.from_product(
+        [["A", "B"], range(-1, 13)], names=["series", "t"]
+    )
+    y = pd.DataFrame({"y": np.arange(len(idx_y), dtype=float)}, index=idx_y)
+    X = pd.DataFrame({"exog": np.arange(len(idx_X), dtype=float)}, index=idx_X)
+    X_pred_idx = pd.MultiIndex.from_product(
+        [["A", "B"], [10, 11]], names=["series", "t"]
+    )
+    X_pred = pd.DataFrame({"exog": [1.0, 2.0, 3.0, 4.0]}, index=X_pred_idx)
+
+    kwargs = {"windows_identical": windows_identical} if strategy == "direct" else {}
+    forecaster = make_reduction(
+        LinearRegression(),
+        window_length=3,
+        strategy=strategy,
+        pooling="global",
+        **kwargs,
+    ).fit(y, X=X, fh=[1, 2])
+    y_pred = forecaster.predict(fh=[1, 2], X=X_pred)
+
+    ref = make_reduction(
+        LinearRegression(),
+        window_length=3,
+        strategy=strategy,
+        pooling="global",
+        **kwargs,
+    ).fit(y, X=X.reindex(idx_y), fh=[1, 2])
+    y_pred_ref = ref.predict(fh=[1, 2], X=X_pred)
+
+    assert y_pred.shape == (4, 1)
+    assert not y_pred.isna().any().any()
+    pd.testing.assert_frame_equal(y_pred, y_pred_ref)
+
+
+def test_direct_global_skpro_index_alignment():
+    """Ensure direct global reduction aligns yt_cut.index to Xt_cut.index for skpro."""
+    from sktime.base import BaseObject
+
+    class _IndexCheckingRegressor(BaseObject):
+        _tags = {"object_type": "regressor_proba"}
+
+        def fit(self, X, y):
+            # Mirror skpro BootstrapRegressor._fit: index y using labels from X.
+            self.X_index_ = X.index
+            self.y_index_ = y.index
+            _ = y.loc[X.index]
+            return self
+
+    y = pd.DataFrame({"y": np.arange(10, dtype=float)}, index=range(10))
+    forecaster = DirectTabularRegressionForecaster(
+        estimator=_IndexCheckingRegressor(),
+        window_length=3,
+        pooling="global",
+        windows_identical=True,
+    )
+    forecaster.fit(y, fh=[1, 2])
+
+    for est in forecaster.estimators_:
+        pd.testing.assert_index_equal(est.y_index_, est.X_index_)
