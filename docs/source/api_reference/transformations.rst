@@ -985,6 +985,17 @@ The transformation depends on the specified hierarchy in a non-trivial way.
 
     Aggregator
 
+Use :class:`~sktime.transformations.hierarchical.squeeze_hierarchy.SqueezeHierarchy`
+to remove redundant levels from a hierarchy whose corresponding values agree.
+
+.. currentmodule:: sktime.transformations.hierarchical.squeeze_hierarchy
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: class.rst
+
+    SqueezeHierarchy
+
 .. currentmodule:: sktime.transformations.hierarchical.reconcile
 
 .. autosummary::
