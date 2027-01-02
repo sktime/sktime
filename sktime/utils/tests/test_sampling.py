@@ -1,6 +1,7 @@
 """Testing sampling utilities."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sktime.datasets import load_unit_test
@@ -78,3 +79,18 @@ def test_stratified_resample():
     unique_test_new, counts_test_new = np.unique(new_testy, return_counts=True)
     assert list(counts_train_new) == list(counts_train)
     assert list(counts_test_new) == list(counts_test)
+
+
+@pytest.mark.skipif(
+    not run_test_module_changed(["sktime.utils.sampling"]),
+    reason="Run if sampling module has changed.",
+)
+def test_stratified_resample_preserves_large_integer_labels():
+    """Consecutive integer class IDs must stay distinct above float64 precision."""
+    labels = np.array([2**53, 2**53 + 1], dtype=np.int64)
+    X = pd.DataFrame({"value": labels})
+    X_train, y_train, X_test, y_test = stratified_resample(X, labels, X, labels, 0)
+
+    for features, target in [(X_train, y_train), (X_test, y_test)]:
+        assert target.dtype == labels.dtype
+        np.testing.assert_array_equal(target, features["value"].to_numpy())

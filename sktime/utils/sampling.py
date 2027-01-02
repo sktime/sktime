@@ -45,9 +45,9 @@ def stratified_resample(X_train, y_train, X_test, y_test, random_state):
     # test but not in train
     # prepare outputs
     X_train = pd.DataFrame()
-    y_train = np.array([])
+    y_train = np.empty(0, dtype=all_labels.dtype)
     X_test = pd.DataFrame()
-    y_test = np.array([])
+    y_test = np.empty(0, dtype=all_labels.dtype)
     # for each class
     for label_index in range(0, len(unique_train)):
         # derive how many instances of this class from the counts
