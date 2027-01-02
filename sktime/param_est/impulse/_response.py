@@ -4,6 +4,7 @@ author = ["OldPatrick"]
 all = ["ImpulseResponseFunction"]
 
 import warnings
+from copy import deepcopy
 
 import numpy as np
 import pandas as pd
@@ -15,7 +16,7 @@ class ImpulseResponseFunction(BaseParamFitter):
     """Calculation of Impulse Response Parameters for various time-series forecasters.
 
     Direct interface to
-    ``statsmodels.tsa.statespace.[any_non_var_vecm_model].[MODEL_FROM_MODEL_MAPPING].impulse_responses``
+    ``statsmodels.tsa.statespace.mlemodel.MLEResults.impulse_responses``
     and
     ``statsmodels.tsa.vector_ar.irf.IRAnalysis``.
 
@@ -216,18 +217,6 @@ class ImpulseResponseFunction(BaseParamFitter):
         -------
         self : reference to self
         """
-        from statsmodels.tsa.api import VAR, VECM
-        from statsmodels.tsa.statespace.dynamic_factor import DynamicFactor
-        from statsmodels.tsa.statespace.varmax import VARMAX
-
-        MODEL_MAPPING = {
-            "DynamicFactor": DynamicFactor,
-            "VARMAX": VARMAX,
-            # IRFANALYSIS Methods from here
-            "VAR": VAR,
-            "VECM": VECM,
-        }
-
         model_name = self.model.__class__.__name__
         sm_wrapper = self.model._fitted_forecaster
 
@@ -257,36 +246,12 @@ class ImpulseResponseFunction(BaseParamFitter):
             self.irf_ = irf_slice[:, :, self.impulse]
             return self
 
-        ImportedModel = MODEL_MAPPING[model_name]
-        k_vars = sm_wrapper.model.k_endog
-        fitted_params = sm_wrapper.params
-        dummy_data = np.zeros((10, k_vars))
-        dummy_model = None
-
-        if model_name == "VARMAX":
-            p = sm_wrapper.model.k_ar
-            q = sm_wrapper.model.k_ma
-            trend_type = sm_wrapper.model.trend
-            dummy_model = ImportedModel(dummy_data, order=(p, q), trend=trend_type)
-
-        elif model_name == "DynamicFactor":
-            k_factors = sm_wrapper.model.k_factors
-            factor_order = sm_wrapper.model.factor_order
-            error_order = sm_wrapper.model.error_order
-
-            dummy_model = ImportedModel(
-                endog=dummy_data,
-                k_factors=k_factors,
-                factor_order=factor_order,
-                error_order=error_order,
-                enforce_stationarity=False,
-            )
-
-        else:
+        if model_name not in ("VARMAX", "DynamicFactor"):
             raise ValueError(f"Unknown model type: {model_name}")
 
-        irf_result = dummy_model.impulse_responses(
-            params=fitted_params,
+        # statsmodels updates state-space matrices during this calculation.
+        # Preserve the fitted model supplied as an estimator parameter.
+        irf_result = deepcopy(sm_wrapper).impulse_responses(
             steps=self.steps,
             orthogonalized=self.orthogonalized,
             cumulative=self.cumulative,
@@ -294,7 +259,7 @@ class ImpulseResponseFunction(BaseParamFitter):
             exog=y,
         )
 
-        self.irf_ = irf_result
+        self.irf_ = np.asarray(irf_result)
 
         return self
 
