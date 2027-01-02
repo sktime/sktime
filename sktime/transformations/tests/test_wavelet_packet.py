@@ -86,3 +86,26 @@ def test_haar_wavelet_energy_conservation():
     total_node_energy = result.iloc[0].sum()
     original_energy = np.sum(x**2)
     np.testing.assert_allclose(total_node_energy, original_energy, rtol=1e-5)
+
+
+def test_coefficients_preserve_custom_index():
+    """Coefficient output preserves custom index for both DataFrames and Series."""
+    idx = pd.date_range("2024-01-01", periods=16, freq="D")
+    df = pd.DataFrame(
+        {"a": np.arange(16, dtype=float), "b": np.arange(16, 32, dtype=float)},
+        index=idx,
+    )
+    out_df = WaveletPacketTransformer(
+        level=2, output_feature="coefficients"
+    ).fit_transform(df)
+    pd.testing.assert_index_equal(out_df.index, idx)
+    assert list(out_df.columns) == ["a", "b"]
+    assert not out_df.isna().any().any()
+
+    series = pd.Series(np.arange(16, dtype=float), index=idx, name="a")
+    out_s = WaveletPacketTransformer(
+        level=2, output_feature="coefficients"
+    ).fit_transform(series)
+    pd.testing.assert_index_equal(out_s.index, idx)
+    assert out_s.name == "a"
+    assert not out_s.isna().any()
