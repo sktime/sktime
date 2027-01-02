@@ -232,15 +232,21 @@ class ThetaForecaster(ExponentialSmoothing):
         return coefs[0, 0] / 2
 
     def _compute_drift(self):
-        fh = self.fh.to_relative(self.cutoff)
+        # number of periods after the cutoff, also if fh consists of time differences
+        # signed, as unsigned integers would wrap around when subtracting below
+        fh = self.fh.to_absolute_int(self.cutoff[0], self.cutoff)
+        fh = fh.to_numpy(dtype=np.int64)
         if np.isclose(self.initial_level_, 0.0):
             # SES was constant, so revert to simple trend
             drift = self.trend_ * fh
         else:
-            # Calculate drift from SES parameters
-            n_timepoints = len(self._cur_y)
+            # Calculate drift from SES parameters, see Hyndman & Billah (2003)
+            # the first step ahead is already contained in the term with alpha
+            steps = fh - 1
+            # in-sample values are one-step-ahead forecasts from fewer observations
+            n_timepoints = len(self._cur_y) + np.minimum(steps, 0)
             drift = self.trend_ * (
-                fh
+                np.maximum(steps, 0)
                 + (1 - (1 - self.initial_level_) ** n_timepoints) / self.initial_level_
             )
 
