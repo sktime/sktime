@@ -135,3 +135,33 @@ Estimator Validity Checking
     :template: function.rst
 
     check_estimator
+
+Profiling and Output Parity
+---------------------------
+
+Utilities to measure time, memory and call counts of estimators, and to check that
+two implementations have the same outputs.
+
+:mod:`sktime.utils.profiling`
+
+.. automodule:: sktime.utils.profiling
+    :no-members:
+    :no-inherited-members:
+
+.. currentmodule:: sktime.utils.profiling
+
+.. autosummary::
+    :toctree: auto_generated/
+    :template: function.rst
+
+    measure
+    check_parity
+    compare_outputs
+    compare_refs
+    profile_classifier
+
+``compare_refs`` is also available from the command line, and prints a markdown report:
+
+.. code-block:: bash
+
+    python -m sktime.utils.profiling compare main HEAD --estimator NaiveForecaster
