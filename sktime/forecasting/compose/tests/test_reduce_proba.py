@@ -623,3 +623,26 @@ def test_update_with_exogenous_uses_new_data():
     y_pred = forecaster.predict(fh=[1, 2, 3], X=X[23:])
 
     np.testing.assert_allclose(y_pred, y[23:], atol=1e-6)
+
+
+@pytest.mark.skipif(
+    not SKPRO_INSTALLED or not run_test_for_class(MCRecursiveProbaReductionForecaster),
+    reason="skpro required, and run only if forecaster changed",
+)
+def test_update_with_reordered_columns():
+    """The order of the columns in ``update`` does not matter."""
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.normal(size=(25, 2)), columns=["a", "b"])
+    y = pd.DataFrame({"u": X["a"] + 2 * X["b"], "v": X["a"] - X["b"]})
+
+    forecaster = MCRecursiveProbaReductionForecaster(
+        estimator=_make_probabilistic_regressor(),
+        window_length=1,
+        n_samples=5,
+        random_state=42,
+    )
+    forecaster.fit(y[:20], X=X[:20])
+    forecaster.update(y[20:23][["v", "u"]], X=X[20:23][["b", "a"]], update_params=False)
+    y_pred = forecaster.predict(fh=[1, 2], X=X[23:])
+
+    np.testing.assert_allclose(y_pred[["u", "v"]], y[23:], atol=1e-6)
