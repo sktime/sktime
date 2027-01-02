@@ -24,6 +24,8 @@ def _numba_squared_distance(x: np.ndarray, y: np.ndarray) -> float:
     distance: float
         Squared distance between the x and y.
     """
+    if x.shape != y.shape:
+        raise ValueError("x and y must have the same shape")
     dist = 0.0
     for i in range(x.shape[0]):
         dist += _local_squared_distance(x[i], y[i])
