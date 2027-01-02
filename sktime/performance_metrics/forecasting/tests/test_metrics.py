@@ -896,3 +896,17 @@ def test_sample_weight_is_weighted_average():
     res = MeanAbsoluteError()(y_true, y_pred, sample_weight=w)
 
     assert np.isclose(res, np.average(np.abs(y_true - y_pred), weights=w))
+
+
+def test_sample_weight_ignores_missing_rows():
+    """Weights of rows with missing errors should not affect the result."""
+    from sktime.performance_metrics.forecasting import MeanAbsoluteError
+
+    y_true = pd.DataFrame({"a": [1.0, 2.0, np.nan], "b": [1.0, np.nan, 3.0]})
+    y_pred = pd.DataFrame({"a": [2.0, 5.0, 0.0], "b": [3.0, 0.0, 4.0]})
+    w = np.array([1.0, 2.0, 3.0])
+
+    res = MeanAbsoluteError(multioutput="raw_values")(y_true, y_pred, sample_weight=w)
+
+    # a: (1 * 1 + 2 * 3) / (1 + 2), b: (1 * 2 + 3 * 1) / (1 + 3)
+    assert np.allclose(res, [7 / 3, 5 / 4])
