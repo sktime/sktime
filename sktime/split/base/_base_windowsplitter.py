@@ -216,16 +216,20 @@ class BaseWindowSplitter(BaseSplitter):
         split_points = (
             split_points if self._initial_window is None else split_points[1:]
         )
+        max_length = self.max_expanding_window_length
         for split_point in split_points:
             start = start if expanding else split_point
-            if self.max_expanding_window_length < split_point:
-                start = split_point + window_length - self.max_expanding_window_length
 
             train_start = self._get_train_start(
                 start=start,
                 window_length=window_length,
                 y=y,
             )
+            # cap the training window at max_length time points (iloc positions).
+            # This is done on the iloc train_start, rather than on start,
+            # since window_length may be a timedelta, while split_point is an int
+            if split_point - max_length > train_start:
+                train_start = split_point - max_length
             train = self._get_train_window(
                 y=y, train_start=train_start, split_point=split_point
             )
