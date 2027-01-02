@@ -322,7 +322,8 @@ AR/MA type forecasters
 
 Forecasters with AR or MA component.
 
-All "ARIMA" and "Auto-ARIMA" models below include SARIMAX capability.
+All "ARIMA" and "Auto-ARIMA" models below include SARIMAX capability, except
+``GlobalARIMA``, which fits non-seasonal models without exogenous data.
 
 (V)AR(I)MAX models
 ~~~~~~~~~~~~~~~~~~
@@ -342,6 +343,7 @@ All "ARIMA" and "Auto-ARIMA" models below include SARIMAX capability.
     :template: class.rst
 
     ARIMA
+    GlobalARIMA
     StatsModelsARIMA
 
 .. currentmodule:: sktime.forecasting.sarimax
