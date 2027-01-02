@@ -3,6 +3,7 @@
 # copyright: sktime developers, BSD-3-Clause License (see LICENSE file)
 
 import pytest
+from pandas.testing import assert_series_equal
 from skbase.utils.dependencies import _check_estimator_deps, _check_soft_dependencies
 
 from sktime.forecasting.compose import ForecastByLevel, TransformedTargetForecaster
@@ -206,3 +207,28 @@ def test_predict_quantiles_from_interval_multivariate():
             # lower end for alpha < 0.5, upper end for alpha >= 0.5
             expected = y[var].mean() + 10 * (j + 1) * (2 * a - 1)
             np.testing.assert_allclose(pred_q[(var, a)].values, expected)
+
+
+def test_predict_X_column_order():
+    """Check predict gives the same result when X columns are reordered.
+
+    Column order in predict may differ from fit, but the column names are the
+    same, so the forecasts should not change. See bug #12697.
+    """
+    from sklearn.linear_model import LinearRegression
+
+    from sktime.datasets import load_longley
+    from sktime.forecasting.compose import make_reduction
+    from sktime.split import temporal_train_test_split
+
+    y, X = load_longley()
+    y_train, _, X_train, X_test = temporal_train_test_split(y, X, test_size=3)
+
+    f = make_reduction(LinearRegression(), window_length=3, strategy="recursive")
+    f.fit(y_train, X=X_train, fh=[1, 2, 3])
+
+    X_reordered = X_test[X_test.columns[::-1]]
+    pred = f.predict(X=X_test)
+    pred_reordered = f.predict(X=X_reordered)
+
+    assert_series_equal(pred, pred_reordered)

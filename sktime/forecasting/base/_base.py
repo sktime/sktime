@@ -448,12 +448,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         if not self._state == "pretrained":
             self._reset_at("pretrained")
 
+        # a new fit must not align X against the column order of an earlier fit
+        self._X_columns_ = None
+
         # check and convert X/y
         X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y)
 
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
         self._update_y_X(y_inner, X_inner)
+
+        # remember the column order of X, so predict can align a reordered X
+        self._set_X_columns(X)
 
         # check forecasting horizon and coerce to ForecastingHorizon object
         fh = self._check_fh(fh)
@@ -647,6 +653,8 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         # if fit is called, fitted state is re-set
         self._is_fitted = False
+        # a new fit must not align X against the column order of an earlier fit
+        self._X_columns_ = None
 
         # check and convert X/y
         X_inner, y_inner, X_schema, y_schema = self._check_X_y(X=X, y=y)
@@ -654,6 +662,9 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         # update cutoff from y (subclasses may also pool data here, e.g. streams)
         # if remember_data is True, update internal X/y also
         self._update_y_X(y_inner, X_inner)
+
+        # remember the column order of X, so predict can align a reordered X
+        self._set_X_columns(X)
 
         # check fh and coerce to ForecastingHorizon
         fh = self._check_fh(fh)
@@ -1770,6 +1781,18 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
 
         return fitted_params
 
+    def _set_X_columns(self, X):
+        """Store the column order of X, used to align X in predict, see #12697.
+
+        Sets ``self._X_columns_`` to the list of column names if X has named,
+        unique columns, and to ``None`` otherwise.
+        """
+        X_columns = getattr(X, "columns", None)
+        if X_columns is None or len(set(X_columns)) != len(X_columns):
+            self._X_columns_ = None
+        else:
+            self._X_columns_ = list(X_columns)
+
     def _check_X_y(self, X=None, y=None, y_inner_mtype=None, multivariate=None):
         """Check and coerce X/y for fit/predict/update functions.
 
@@ -1822,6 +1845,19 @@ class BaseForecaster(_PretrainMixin, _PredictProbaMixin, BaseEstimator):
         """
         if X is None and y is None:
             return None, None, None, None
+
+        # align X to the column order seen in fit, if the columns are the same
+        # set but in a different order, see issue #12697
+        X_columns_fit = getattr(self, "_X_columns_", None)
+        X_columns = getattr(X, "columns", None)
+        if (
+            X_columns_fit is not None
+            and X_columns is not None
+            and len(set(X_columns)) == len(X_columns)
+            and list(X_columns) != X_columns_fit
+            and set(X_columns) == set(X_columns_fit)
+        ):
+            X = X[X_columns_fit]
 
         def _most_complex_scitype(scitypes, smaller_equal_than=None):
             """Return most complex scitype in a list of str."""
