@@ -28,9 +28,9 @@ class PCATransformer(BaseTransformer):
         See ``sklearn.decomposition.PCA`` documentation for further documentation.
 
     copy : bool, default=True
-        If False, data passed to fit are overwritten and running
-        fit(X).transform(X) will not yield the expected results,
-        use fit_transform(X) instead.
+        Whether the underlying PCA copies its working data. When False, fitting
+        uses a private buffer so that in-place PCA computations do not overwrite
+        the data subsequently used by transform or fit_transform.
 
     whiten : bool, default=False
         When True (False by default) the ``components_`` vectors are multiplied
@@ -155,7 +155,10 @@ class PCATransformer(BaseTransformer):
 
         # Transform the time series column into tabular format and
         # apply PCA to the tabular format
-        self.pca.fit(X)
+        # BaseTransformer.fit_transform calls fit followed by transform on X.
+        # PCA(copy=False) may center or otherwise overwrite its fitting buffer.
+        # Keep that buffer separate from the data used by the following transform.
+        self.pca.fit(X if self.copy else X.copy())
 
         return self
 
